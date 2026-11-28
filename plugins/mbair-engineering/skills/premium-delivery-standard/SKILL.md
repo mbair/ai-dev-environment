@@ -52,6 +52,18 @@ For code work, the standard is production-minded correctness.
 - Do not leave obvious console errors, broken loading states, avoidable slow calls, or inconsistent behavior untouched when they are part of the reported issue.
 - Separate generated or incidental file changes from intentional edits.
 
+### Risk and contract verification
+
+For nontrivial changes, especially money, authorization, persistence, concurrency, or cross-service behavior:
+
+- Before editing, identify the observable outcomes, highest-impact failure mode, and invariants that must hold. For stateful rules, make valid states, transitions, preconditions, and postconditions explicit; include liveness assumptions only when eventual completion matters.
+- Check the riskiest behavior early, then trace each affected contract seam through its actual inputs and outputs (for example: source calculation → UI draft → serialized request → server validation/persistence → derived report or export).
+- Choose checks proportionate to the risk and the project's existing tools. Use property or model checks when a meaningful invariant exists; do not add a framework or dependency without a concrete need.
+- Describe verification scope accurately: exhaustive means every state in the stated model was visited; bounded means limits left states unexplored; sampled means only selected or random cases were checked. Do not describe bounded or sampled evidence as proof.
+- Tie each acceptance outcome to observed evidence and name any unverified seam or assumption.
+
+Skip formal state modeling for isolated copy or style edits and other simple changes.
+
 ## Token Discipline
 
 Use tokens to raise quality, not to create noise.
