@@ -56,13 +56,15 @@ For code work, the standard is production-minded correctness.
 
 For nontrivial changes, especially money, authorization, persistence, concurrency, or cross-service behavior:
 
-- Before editing, identify the observable outcomes, highest-impact failure mode, and invariants that must hold. For stateful rules, make valid states, transitions, preconditions, and postconditions explicit; include liveness assumptions only when eventual completion matters.
-- Check the riskiest behavior early, then trace each affected contract seam through its actual inputs and outputs (for example: source calculation → UI draft → serialized request → server validation/persistence → derived report or export).
-- Choose checks proportionate to the risk and the project's existing tools. Use property or model checks when a meaningful invariant exists; do not add a framework or dependency without a concrete need.
-- Describe verification scope accurately: exhaustive means every state in the stated model was visited; bounded means limits left states unexplored; sampled means only selected or random cases were checked. Do not describe bounded or sampled evidence as proof.
-- Tie each acceptance outcome to observed evidence and name any unverified seam or assumption.
+- Before editing, identify the observable outcomes, the failure with the greatest impact, and what must always hold. For stateful rules, specify valid states, transitions, and what must be true before and after each relevant transition. State the assumptions behind any guarantee of eventual completion.
+- Check the riskiest behavior first with the project's existing tools when permitted. If a critical regression check is added, confirm it fails for the expected reason against the old behavior or a deliberately wrong variant in an isolated fixture, then passes with the fix. If the failing case cannot be demonstrated, report that limit.
+- At each affected boundary, check that the producer's actual output satisfies what the consumer requires. Exercise the normal path through the relevant layers when permitted. For example, if a calculation returns integer minor units, check that the request preserves those units and that the server stores and returns the intended amount.
+- Use property or model checks when they add coverage and fit the risk. An exhaustive result covers all reachable states and transitions of the stated model under its stated bounds and assumptions. A search stopped by a limit is incomplete. Selected or randomly generated cases provide sampled evidence.
+- Tie each acceptance outcome to fresh evidence from the final version. If a relevant change invalidates earlier evidence, rerun the affected check when permitted or mark it unverified. State what was exercised and any material assumptions or gaps.
 
 Skip formal state modeling for isolated copy or style edits and other simple changes.
+
+Adapted from the [100x Engineer verification guide](https://github.com/DeadInternetStudios/100x-engineer-skill/blob/007fe8e2c6ff607ece8f232a4ec8cd907c68d180/docs/verification.md).
 
 ## Token Discipline
 
