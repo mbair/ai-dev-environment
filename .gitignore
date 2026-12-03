@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .env
 .env.*
+!video/toolkits/research/tools/.env.example
 reports/
 *.log
 mcp/reserve-diagnostics/node_modules/

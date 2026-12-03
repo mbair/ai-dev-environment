@@ -80,6 +80,14 @@ class VideoTests(unittest.TestCase):
         lock = json.loads((ROOT / 'video/files.lock.json').read_text())
         self.assertTrue(all('\\' not in key for key in lock))
 
+    def test_locked_files_are_in_git_archive(self):
+        import subprocess
+        if not (ROOT / '.git').exists():
+            self.skipTest('Source archive has no Git index')
+        tracked = set(subprocess.check_output(['git', 'ls-files', '-z', 'video'], cwd=ROOT, text=True).split('\0'))
+        locked = set(json.loads((ROOT / 'video/files.lock.json').read_text(encoding='utf8')))
+        self.assertFalse(locked - tracked, 'Locked files missing from Git archive: ' + str(sorted(locked - tracked)))
+
     def test_caption_export_uses_creator_brand_and_unicode(self):
         import os
         import subprocess
