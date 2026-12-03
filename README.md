@@ -110,3 +110,7 @@ Both are discoverable when their described tasks arise. Original instructions an
 ## Building MCP integrations
 
 `$mcp-builder` from Anthropic provides guidance for custom TypeScript or Python MCP servers, tool schemas, pagination, transport selection, testing and evaluations. The complete upstream skill, references, helper scripts and Apache-2.0 license are retained unchanged at a pinned commit. Installation adds guidance only and does not configure or start an MCP server. The optional evaluation harness uses the Anthropic API and requires separate dependencies, credentials and authorized execution; it was not run during installation. Use current protocol and SDK documentation as the skill instructs, rather than treating its SDK or model examples as current version pins.
+
+## Portable video studio
+
+For the independent Windows/macOS creator profile, see [video studio setup](docs/video-studio.md). It adds research, Hungarian speech/edit tools and motion-graphics skills without installing the engineering toolchain. Preview with `bash scripts/setup-video.sh`, or use `scripts/setup-video.ps1` on native Windows.
