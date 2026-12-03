@@ -1,6 +1,8 @@
 """Portable video profile: no real accounts, downloads or app state required."""
 import importlib.util
+import io
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
 import sys
 import tempfile
@@ -16,7 +18,7 @@ spec.loader.exec_module(video)
 
 class VideoTests(unittest.TestCase):
     def test_preview_and_backup_and_repeat(self):
-        with tempfile.TemporaryDirectory(prefix='szimi ő ') as tmp, patch.object(video, 'external_archive', return_value={}):
+        with tempfile.TemporaryDirectory(prefix='szimi ő ') as tmp, patch.object(video, 'external_archive', return_value={}), redirect_stdout(io.StringIO()) as output:
             dest = Path(tmp) / 'skills'
             video.install(ROOT, dest, apply=False)
             self.assertFalse(dest.exists())
@@ -32,6 +34,8 @@ class VideoTests(unittest.TestCase):
             video.install(ROOT, dest, apply=True)
             self.assertEqual(len(list(dest.parent.glob('video-backups/*/design-system/SKILL.md'))), 1)
             self.assertEqual(config.read_text(), 'leave me alone')
+            self.assertIn('unchanged:', output.getvalue())
+            self.assertIn('szimi ő', output.getvalue())
 
     def test_lock_rejects_modified_and_unlisted_resources_before_copy(self):
         import shutil
