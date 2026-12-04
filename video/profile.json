@@ -1,0 +1,49 @@
+{
+  "version": "0.1.1",
+  "knowledge_revision": "2026-12-04",
+  "python": "3.12",
+  "node_major": 24,
+  "hyperframes": "0.10.10",
+  "remotion": "4.0.548",
+  "sources": [
+    {
+      "repo": "Mohcen56/ytb-research-skills",
+      "revision": "42a032db9c49612929e79a17aabdf111e2607e30",
+      "license": "MIT",
+      "changes": [
+        "research renamed ytb-research",
+        "Portable runner instructions",
+        "Project-local research outputs and optional tools/.env via VIDEO_PROJECT_ROOT",
+        "Project-local reel downloads and outro context"
+      ]
+    },
+    {
+      "repo": "Mohcen56/ytb-edit-kit",
+      "revision": "6da735a68fa9d61e982947c48236e34dc3a63488",
+      "license": "MIT",
+      "changes": [
+        "Multilingual small / hu defaults",
+        "Unicode word matching",
+        "HyperFrames 0.10.10 storyboard and template",
+        "Project-local brand via VIDEO_PROJECT_ROOT",
+        "Portable runner instructions",
+        "Project-local brand for caption and GIF tools"
+      ]
+    },
+    {
+      "repo": "heygen-com/hyperframes",
+      "revision": "792b8494b922c6748f8617c8e858ef8d9f2aaa83",
+      "license": "Apache-2.0; see included license",
+      "changes": [
+        "Portable exact-release invocation note"
+      ],
+      "tag": "v0.10.10"
+    },
+    {
+      "repo": "remotion-dev/skills",
+      "revision": "10b5cd071dbddba63e0cf14f651a0dea529eae53",
+      "license": "Not vendored: downloaded directly by the user installer at a pinned archive hash",
+      "changes": []
+    }
+  ]
+}

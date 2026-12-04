@@ -1,0 +1,39 @@
+---
+name: video-workflow
+description: Prepare a portable creator video workspace or edit speech-led videos with captions, receipt-based product cards and motion graphics; use for episode handoff, AI refinement, thumbnails or export troubleshooting.
+---
+
+# Portable video workflow
+
+Find the local checkout of `mbair/ai-dev-environment` (ask for its path only if unavailable); keep it separate from the creator project. The entry point is `<checkout>/scripts/video.py`. Run it with Python 3.12. Read `<checkout>/docs/video-studio.md` for setup and limitations.
+
+Run commands from the creator project. Keep `brand/`, `research/`, `videos/`, `sfx/`, source footage and render outputs in that project. Never store creator assets, keys or sessions in the environment repository.
+
+Translate upstream toolkit commands:
+- `python tools/yt.py ...` → `python3.12 <checkout>/scripts/video.py run research yt.py ...`
+- `python tools/transcribe.py ...` → `python3.12 <checkout>/scripts/video.py run edit transcribe.py ...`
+- `python tools/edit_kit/build.py ...` → `python3.12 <checkout>/scripts/video.py run edit edit_kit/build.py ...`
+- HyperFrames commands → `python3.12 <checkout>/scripts/video.py hyperframes ...`
+On Windows use `py -3.12` in place of `python3.12`.
+The runner preserves the current directory and resolves the installed toolchain without hard-coded drive letters. Select another project root with VIDEO_PROJECT_ROOT when needed.
+
+Read the named tool's source/help before running it: some are positional scripts, not argparse CLIs. `tighten.py` operates on the current audio directory and changes the timebase. Preserve originals and apply its cuts to the picture as well. Never mistake tightened audio for a finished talking-head edit.
+
+Use ChatCut for transcript-based episode assembly when selected by the user. Install its official Desktop app and bundled integration on each machine; do not copy credentials or assume its connection is working. Read the ChatCut skills supplied by that integration. Remotion and HyperFrames provide editable source and rendered graphics; importing a render into ChatCut does not make its source editable there.
+
+Default speech language is Hungarian and model is multilingual `small`. YTBE_LANGUAGE and YTBE_WHISPER_MODEL override these. Check Hungarian product names, accented words, prices and timings manually. English script heuristics are not validated for Hungarian. Never fabricate a price, opinion or product claim.
+
+Before editing, inspect footage and transcript, retain the requested episode length, and choose effects that support the speaker. Prepare captions, product-price graphics, restrained sound effects and platform-safe reframing. Show a short sample before applying a visual style throughout the episode. Keep audio intelligible; preserve useful pauses and product demonstrations.
+
+Verify the exported picture and sound together. Check captions and prices, crop/safe areas, duration, audio levels and several frames across every overlay. Export a full-length master and separately edited vertical clips. Publishing requires user authorization.
+
+## Production references
+
+Read the relevant reference before that phase:
+- Speech cut, B-roll and Hungarian captions: [speech-and-captions.md](references/speech-and-captions.md).
+- Receipt matching, product cards and animated overlays: [graphics-and-prices.md](references/graphics-and-prices.md).
+- Generated music, sound effects or an AI improvement pass: [ai-refinement.md](references/ai-refinement.md).
+- Render slowness, color, final QC, chapters or thumbnails: [delivery-and-troubleshooting.md](references/delivery-and-troubleshooting.md).
+- Continuing work on another computer: [handoff.md](references/handoff.md).
+
+Start a new episode with [episode-brief.md](templates/episode-brief.md). Keep creator preferences in the creator project's `brand/` and `AGENTS.md`; these references supply the reusable process, not a particular creator's brand or account IDs. Finish by updating the episode handoff and recording which outputs were actually checked.

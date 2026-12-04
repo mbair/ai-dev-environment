@@ -313,5 +313,11 @@
     "skill": "nfcreserve-finance-settlement-checks",
     "source": "wsl-user",
     "entry_sha256": "21206318c750d4663cfb8782e60d39df7983349f5661d884213acde94094ae0f"
+  },
+  {
+    "profile": "video",
+    "source_manifest": "video/profile.json",
+    "integrity_lock": "video/files.lock.json",
+    "install": "python3.12 scripts/video.py install --apply"
   }
 ]
