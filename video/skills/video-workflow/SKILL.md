@@ -1,6 +1,6 @@
 ---
 name: video-workflow
-description: Use when preparing a portable creator video workspace, locating the research/edit toolkit, checking video prerequisites, or choosing a workflow for speech-led video with captions and motion graphics.
+description: Prepare a portable creator video workspace or edit speech-led videos with captions, receipt-based product cards and motion graphics; use for episode handoff, AI refinement, thumbnails or export troubleshooting.
 ---
 
 # Portable video workflow
@@ -26,3 +26,14 @@ Default speech language is Hungarian and model is multilingual `small`. YTBE_LAN
 Before editing, inspect footage and transcript, retain the requested episode length, and choose effects that support the speaker. Prepare captions, product-price graphics, restrained sound effects and platform-safe reframing. Show a short sample before applying a visual style throughout the episode. Keep audio intelligible; preserve useful pauses and product demonstrations.
 
 Verify the exported picture and sound together. Check captions and prices, crop/safe areas, duration, audio levels and several frames across every overlay. Export a full-length master and separately edited vertical clips. Publishing requires user authorization.
+
+## Production references
+
+Read the relevant reference before that phase:
+- Speech cut, B-roll and Hungarian captions: [speech-and-captions.md](references/speech-and-captions.md).
+- Receipt matching, product cards and animated overlays: [graphics-and-prices.md](references/graphics-and-prices.md).
+- Generated music, sound effects or an AI improvement pass: [ai-refinement.md](references/ai-refinement.md).
+- Render slowness, color, final QC, chapters or thumbnails: [delivery-and-troubleshooting.md](references/delivery-and-troubleshooting.md).
+- Continuing work on another computer: [handoff.md](references/handoff.md).
+
+Start a new episode with [episode-brief.md](templates/episode-brief.md). Keep creator preferences in the creator project's `brand/` and `AGENTS.md`; these references supply the reusable process, not a particular creator's brand or account IDs. Finish by updating the episode handoff and recording which outputs were actually checked.

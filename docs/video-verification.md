@@ -1,5 +1,15 @@
 # Video profile verification — 2026-12-03
 
+## Production knowledge refresh — 2026-12-04
+
+Profile 0.1.1 updates the existing `video-workflow` skill with five production references and three prompt/brief templates. Tool pins, installer behavior and skill count are unchanged. Creator identity, receipts, actual subtitles, account IDs, graphics and media remain outside this public repository.
+
+Fresh checks on the updated checkout: all 18 repository tests passed under WSL; all 9 video tests passed with native Windows Python 3.12. Video integrity verified 313 files on both platforms. All relative Markdown links in the workflow skill resolve; `git diff --check` passed. Windows used the existing native test-runtime interpreter because a `py` launcher was not available on PATH.
+
+The private creator package has its own checksum inventory and verifier. Those files, large original media and native project transfers are not GitHub repository content. Actual MacBook rendering, application login/connection, the subsequent experimental AI export and creator acceptance remain separate checks.
+
+## Initial implementation evidence
+
 Verified locally before the initial review branch was published:
 
 - WSL / Python 3.12: 18 repository unit tests passed, including 9 video tests. The initial new test run failed because the video runner did not yet exist. Final coverage checks preview behavior, unchanged reinstall, backup of a changed skill, unrelated auth preservation, bundle tampering/extra resources, archive checksum and traversal rejection, paths containing spaces/accents, child executable lookup and actual branded Hungarian SRT/ASS export.

@@ -114,3 +114,5 @@ Both are discoverable when their described tasks arise. Original instructions an
 ## Portable video studio
 
 For the independent Windows/macOS creator profile, see [video studio setup](docs/video-studio.md). It adds research, Hungarian speech/edit tools and motion-graphics skills without installing the engineering toolchain. Preview with `bash scripts/setup-video.sh`, or use `scripts/setup-video.ps1` on native Windows.
+
+The installed [`video-workflow`](video/skills/video-workflow/SKILL.md) includes the production playbook: Hungarian captions, verified receipt prices, motion graphics, AI sound/refinement, final QC, publishing assets and cross-machine handoff. Its references and prompt templates transfer the reusable process; approved creator brands and episode files travel in the separate private creator package.

@@ -1,0 +1,13 @@
+# Speech, B-roll and captions
+
+1. Inspect source duration, frame rate, orientation, codec and color metadata. Watch representative footage and establish who speaks, which clip is the main presentation and which clips are B-roll. Retain the source files.
+2. Record the approved tone, destination, minimum length, exclusions, sponsorship and total-reveal preference in the episode brief. A duration minimum is a creator constraint, not a guarantee of YouTube performance.
+3. Transcribe Hungarian with a multilingual model and retain word timing. The portable tool defaults to `small`; a larger local model can be used for a difficult passage when available. Model size, download time and measured inference time belong to separate records. Verify distinctive product names and amounts by listening and inspecting packaging.
+4. Build a speech cut on its own timeline. Use a short hook from an authentic sentence, preserve meaningful pauses and demonstrations, remove repeated takes and dead time. Match every picture cut with its linked sound. Record source seconds, final timeline seconds and frames as distinct time domains.
+5. Add store entrance/shelf B-roll where it supports the actual subject; retain the main voice under it. A shelf shot from a different product is atmosphere, not proof of the product being discussed.
+6. Approve a short sample of the speech cut and one real-footage graphics sample before decorating the full episode. Preserve the approved timeline before experimentation.
+7. Generate continuous captions on the final speech timebase. Keep Hungarian accents, natural word boundaries and short readable phrases. Avoid breaking a word across caption cards. Keep captions clear of faces, packages and price cards; inspect long phrases at the output resolution and at phone size.
+8. Proofread uncertain speech against audio, with independent ASR as a second opinion where useful. A receipt proves a transaction amount, not the exact words spoken. When audio remains ambiguous, retain the uncertainty and seek a short targeted listening confirmation rather than silently replacing speech with the receipt value.
+9. After repairs, re-export the UTF-8 SRT from the final timing. Check numbering, monotonic positive intervals, accents, corrected amounts, and last timestamp against video duration. Compare a few entries with the visible captions in the delivered master.
+
+If captions are repaired after a costly render, prefer the application's native corrected range render when supported. A range-splice optimization requires consistent timebase/codecs, frame-count and boundary checks, continuous audio, and validation of the assembled file. A successful short preview does not validate the full export.

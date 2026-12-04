@@ -4,6 +4,12 @@ This separate profile installs 27 top-level video skills, the research/edit Pyth
 
 The bundle includes 11 research skills, 3 editing/design skills, 6 HyperFrames skills, 6 directly downloaded Remotion skills and the `video-workflow` guide. ChatCut's Desktop integration supplies its own skills; reinstall/connect the official application on each machine rather than copying an account plugin cache.
 
+## Production knowledge update — 2026-12-04
+
+The installed `video-workflow` skill now carries production references for Hungarian speech/caption review, receipt-to-product matching, animated graphics, experimental AI music/refinement, render diagnosis, final publishing assets and cross-machine handoff. Its templates supply a new-episode brief, a scoped ChatCut improvement prompt and an identity-preserving thumbnail brief. This changes guidance, not the pinned tool versions or the count of installed skills.
+
+Start the next episode from that skill and the creator project's current `AGENTS.md`/handoff. Creator-specific approved colors, graphic sources, receipts, subtitle corrections, thumbnail references and episode state belong to the separate private project package. A package manifest lists exactly which files are included; raw videos and a full native application timeline may require separate transfer/export.
+
 ## MacBook Air M4
 
 Install Codex Desktop, ChatCut Desktop and optionally HyperFrames Desktop from their official sources. Sign in separately on this Mac. A ChatCut subscription does not provision the local Desktop connection automatically.
