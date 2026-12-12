@@ -2,6 +2,7 @@
 
 - Creator project and brand reference:
 - Source presentation and B-roll filenames:
+- Recording sessions, camera/audio sources, synchronization evidence, offsets and drift:
 - Language, destinations and aspect ratios:
 - Story, authentic hook and total-reveal timing:
 - Desired/minimum duration and editing freedom:

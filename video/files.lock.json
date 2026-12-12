@@ -279,14 +279,14 @@
   "video/skills/style-sampling/SKILL.md": "39f1d17ba2f1e5edb61abae6db05e452688802e59df3535be146c53666d4d363",
   "video/skills/style-sampling/references/remix.md": "ce71a361b932b4837a26c8cdc02b9f9c00485ec80a4bfc22d837f6119e1a7f62",
   "video/skills/video-breakdown/SKILL.md": "a72847e7fe874876b68660c6214a1105253a8771e4b9785824a852497446ff6e",
-  "video/skills/video-workflow/SKILL.md": "b4894e6b38aa787f1fe7b10f0ea7065e6e567967eb1d8e39b783aa090e3d9b42",
+  "video/skills/video-workflow/SKILL.md": "c4002ee31fffe0d70a9c0789cf6b353cdd586f65b3301c76216a2ca1ad8c384c",
   "video/skills/video-workflow/references/ai-refinement.md": "18ae2b49b96ae153354cea19d78d224973ffab1e120800538462d028d097df62",
   "video/skills/video-workflow/references/delivery-and-troubleshooting.md": "a3d41c7483f06fc3351ca3fa1e6d48eb9f70c4329116c0d36916acdec65628fe",
   "video/skills/video-workflow/references/graphics-and-prices.md": "2221d2fb1b7cb44312afe3cc595d0751978001e927f3df9016c0b561ab8aa45a",
   "video/skills/video-workflow/references/handoff.md": "851eaea678bb6d54e84e5fc00334a109422ef385ed455f3ff6d64f170aaaf5d8",
   "video/skills/video-workflow/references/speech-and-captions.md": "4e5dab3dff456d45366944096b44b59e9d6c460f92b40ef0f68151963ec0a7ba",
   "video/skills/video-workflow/templates/chatcut-refinement.txt": "f26f829611d604a90e75bba415882adbcccb77797c1b9eb8db1cf40a1ad4db59",
-  "video/skills/video-workflow/templates/episode-brief.md": "df04dcaefd803611440816e6b351f7b70846f82f37e0eb97119121a79eaaf10a",
+  "video/skills/video-workflow/templates/episode-brief.md": "54bc43ad6ab3f136dcba5ba6e50340761176823917c68680661dae1dc46dfbf5",
   "video/skills/video-workflow/templates/thumbnail-brief.txt": "ddfd0f0f836512a89b0ce025b099a02fa8fc5e7690a7294ce9b019153353d433",
   "video/skills/ytb-research/SKILL.md": "efdd34988a113968e591f08f93b459a45e056ee0f1717650ce1a9d687b98e2f3",
   "video/toolkits/edit/LICENSE": "c31185ea437277a2c6e8d679f2930e923bf388ba53f49558ca3dd78fae049f88",
@@ -311,5 +311,6 @@
   "video/toolkits/research/tools/reel_fetch.py": "19738f6fe5ad57354a6eb9eeed754dc042166ee37123add8b3c789789d1b3bfd",
   "video/toolkits/research/tools/script_check.py": "1b4bbbc730358c694d74d3e49d059ab1ea965469b14680a726f91e0a5362799c",
   "video/toolkits/research/tools/thumbs.py": "a5e5612c6c0ec6cb625e5f368991f5c0871a455f3eb993018ad4d51de5364879",
-  "video/toolkits/research/tools/yt.py": "80eda0e4d56f3f72c1efd48d1cf99efd501b167fc43aa8b3a5b4781b36bcb4f2"
+  "video/toolkits/research/tools/yt.py": "80eda0e4d56f3f72c1efd48d1cf99efd501b167fc43aa8b3a5b4781b36bcb4f2",
+  "video/skills/video-workflow/references/multicam-sync.md": "82e7d7affe21467e8b1179199085247fc62302c911c80380c71f461ab5ce426b"
 }

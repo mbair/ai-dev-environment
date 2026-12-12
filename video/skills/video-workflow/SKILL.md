@@ -23,13 +23,14 @@ Use ChatCut for transcript-based episode assembly when selected by the user. Ins
 
 Default speech language is Hungarian and model is multilingual `small`. YTBE_LANGUAGE and YTBE_WHISPER_MODEL override these. Check Hungarian product names, accented words, prices and timings manually. English script heuristics are not validated for Hungarian. Never fabricate a price, opinion or product claim.
 
-Before editing, inspect footage and transcript, retain the requested episode length, and choose effects that support the speaker. Prepare captions, product-price graphics, restrained sound effects and platform-safe reframing. Show a short sample before applying a visual style throughout the episode. Keep audio intelligible; preserve useful pauses and product demonstrations.
+Before editing, identify clips from the same recording session and synchronize overlapping camera angles and recorders using [multicam-sync.md](references/multicam-sync.md). Inspect footage and transcript, retain the requested episode length, and choose effects that support the speaker. Prepare captions, product-price graphics, restrained sound effects and platform-safe reframing. Show a short sample before applying a visual style throughout the episode. Keep audio intelligible; preserve useful pauses and product demonstrations.
 
 Verify the exported picture and sound together. Check captions and prices, crop/safe areas, duration, audio levels and several frames across every overlay. Export a full-length master and separately edited vertical clips. Publishing requires user authorization.
 
 ## Production references
 
 Read the relevant reference before that phase:
+- Multiple cameras or recorders covering the same session: [multicam-sync.md](references/multicam-sync.md).
 - Speech cut, B-roll and Hungarian captions: [speech-and-captions.md](references/speech-and-captions.md).
 - Receipt matching, product cards and animated overlays: [graphics-and-prices.md](references/graphics-and-prices.md).
 - Generated music, sound effects or an AI improvement pass: [ai-refinement.md](references/ai-refinement.md).
