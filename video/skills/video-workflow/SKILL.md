@@ -32,6 +32,7 @@ Verify the exported picture and sound together. Check captions and prices, crop/
 Read the relevant reference before that phase:
 - Multiple cameras or recorders covering the same session: [multicam-sync.md](references/multicam-sync.md).
 - Speech cut, B-roll and Hungarian captions: [speech-and-captions.md](references/speech-and-captions.md).
+- Edit decisions, sound review and YouTube packaging: [editorial-review.md](references/editorial-review.md).
 - Shopping hauls and multi-product presentations: [shopping-haul.md](references/shopping-haul.md).
 - Receipt matching, product cards and animated overlays: [graphics-and-prices.md](references/graphics-and-prices.md).
 - Generated music, sound effects or an AI improvement pass: [ai-refinement.md](references/ai-refinement.md).

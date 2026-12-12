@@ -10,6 +10,8 @@ For performance comparison, use the same project segment, effects, output codec/
 
 ## Final quality checks
 
+Use the picture, sound and packaging checks in [editorial-review.md](editorial-review.md). Record what was actually observed, measured or remains unchecked.
+
 Record width, height, frame rate, frame count, duration, codec, color transfer/primaries/range and audio layout from the delivered file. Decode the complete final video and audio where practical. Check unintended black intervals, missing assets/fonts, representative overlay states, captions and lips/speech sync, cuts and the ending. Measure integrated loudness and true peak. Keep the tested native export and final-file identity in the handoff.
 
 Color labels are not a color conversion. Inspect iPhone HDR/SDR metadata before editing. Tone mapping needs an actual conversion; do not relabel HDR as SDR. A stream-copy metadata repair is only appropriate for independently confirmed SDR pixels with wrong labels. Codec bitstream filters used to repair one malformed export are a targeted fix, not a default render chain. After a repair, validate the full output again.
