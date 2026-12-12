@@ -8,7 +8,7 @@
 - Desired/minimum duration and editing freedom:
 - Tone and approved real-footage graphics sample:
 - Continuous captions, spelling glossary and safe areas:
-- Receipt/price evidence, units and uncertain matches:
+- Product appearances, shopping dates, receipt/price evidence, units and uncertain matches:
 - Sponsorship, exclusions and rights/consent notes:
 - Music preference, SFX and speech priorities:
 - Approved timeline; separate experimental timeline:
