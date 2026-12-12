@@ -2,9 +2,9 @@
 
 ## Product evidence
 
-Create a structured product table with receipt row, display name, packaging evidence, spoken mention, source time, final timeline time, quantity, unit, unit price, line total, deposit and confidence. Match speech, packaging and receipt together; abbreviated receipt labels alone are insufficient. Keep the receipt image and actual shopping data in the creator project.
+Create a structured product table with receipt row, display name, packaging evidence, spoken mention, source time, final timeline time, quantity, unit, unit price, line total, deposit and confidence. Match speech, packaging and receipt together; abbreviated receipt labels alone are insufficient. Keep the receipt image, actual shopping data, source date and evidence of the claimed price basis in the creator project. A dated listing supports the price it shows at that time; a receipt or order summary supports only what the document establishes.
 
-Price semantics must remain explicit: Ft/db, Ft/csomag and Ft/kg are distinct. Weighted products can display a kilogram price with the actual weight and charged line total underneath. Separate bottle deposits where relevant. Check arithmetic and the whole receipt, including products consumed before filming or never shown. Use confirmed values for cards; leave unresolved matches out of the picture until reviewed. Captions describe what was said even if the speaker rounded an amount.
+Price semantics must remain explicit: Ft/db, Ft/csomag and Ft/kg are distinct. Weighted products can display a kilogram price with the actual weight and charged line total underneath. Separate bottle deposits where relevant. Check arithmetic and the whole receipt, including products consumed before filming or never shown. Use substantiated values for cards; leave unresolved amounts out of the picture until reviewed. Follow the creator's preference on estimated prices and do not conceal uncertainty by displaying an unverified exact amount. Captions describe what was said even if the speaker rounded an amount.
 
 ## Graphics construction
 

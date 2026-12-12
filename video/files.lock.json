@@ -282,7 +282,7 @@
   "video/skills/video-workflow/SKILL.md": "f56a0b416b8897049ca421eb7e86e254ede812f60cca5cac0fa5ed775dec8973",
   "video/skills/video-workflow/references/ai-refinement.md": "18ae2b49b96ae153354cea19d78d224973ffab1e120800538462d028d097df62",
   "video/skills/video-workflow/references/delivery-and-troubleshooting.md": "3af0af5ab82bd65023b214cd7fe024044cdb27c3c6508f82c76bf8dbb83ee949",
-  "video/skills/video-workflow/references/graphics-and-prices.md": "2221d2fb1b7cb44312afe3cc595d0751978001e927f3df9016c0b561ab8aa45a",
+  "video/skills/video-workflow/references/graphics-and-prices.md": "f506635b1627943b97e1acff304e24ecca9bb2c6170d1f84a3703ab42c3a498f",
   "video/skills/video-workflow/references/handoff.md": "851eaea678bb6d54e84e5fc00334a109422ef385ed455f3ff6d64f170aaaf5d8",
   "video/skills/video-workflow/references/speech-and-captions.md": "107215b5a64f8713961effcda4edfb39be64975cfacdccc230580743f35b4084",
   "video/skills/video-workflow/templates/chatcut-refinement.txt": "f26f829611d604a90e75bba415882adbcccb77797c1b9eb8db1cf40a1ad4db59",
@@ -313,6 +313,6 @@
   "video/toolkits/research/tools/thumbs.py": "a5e5612c6c0ec6cb625e5f368991f5c0871a455f3eb993018ad4d51de5364879",
   "video/toolkits/research/tools/yt.py": "80eda0e4d56f3f72c1efd48d1cf99efd501b167fc43aa8b3a5b4781b36bcb4f2",
   "video/skills/video-workflow/references/multicam-sync.md": "82e7d7affe21467e8b1179199085247fc62302c911c80380c71f461ab5ce426b",
-  "video/skills/video-workflow/references/shopping-haul.md": "772510102aebe6bdaf2ca985a3c4e2250b2a2f8a74b9f2fa74a467017508c74e",
+  "video/skills/video-workflow/references/shopping-haul.md": "c6a0309d5f38d773dde1fdbb0ee724114bcf86d0312e961a0f25a964bacd00f6",
   "video/skills/video-workflow/references/editorial-review.md": "872884827a8ce36cf83df9dba25ec42987616724e515507c4074a90098e5cea7"
 }
