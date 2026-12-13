@@ -115,7 +115,7 @@ Both are discoverable when their described tasks arise. Original instructions an
 
 The portable creator profile is independent of the engineering toolchain. It installs the video skills, research/edit tools and pinned HyperFrames launcher. Its `video-workflow` skill includes the approved Beauty by Szimi YouTube subscribe animation, editable Remotion source and click/chime audio. This small branded asset is deliberately shared so the same CTA is available on Szimi's MacBook; original videos, receipts and other private project files stay in the creator project.
 
-The [video-workflow creative-resource guide](video/skills/video-workflow/references/creative-resources.md) maps ten reviewed libraries to use cases, with licensing and runtime notes. Install/update the video profile to carry this guide to the MacBook; tools are selected per scene rather than installed wholesale.
+The [video-workflow creative-resource guide](video/skills/video-workflow/references/creative-resources.md) maps ten reviewed libraries to use cases, with licensing and runtime notes. Install/update the video profile to carry this guide to the MacBook; tools are selected per scene rather than installed wholesale. The edit entry skill now routes shopping hauls into this workflow, and the Beauty by Szimi reference records the approved sync, audio, price, caption, graphics and CTA choices. After updating the profile on either computer, start a new Codex chat so it loads the updated skills.
 
 ### Install or update on macOS
 

@@ -7,6 +7,8 @@ description: Prepare a portable creator video workspace or edit speech-led and s
 
 Find the local checkout of `mbair/ai-dev-environment` (ask for its path only if unavailable); keep it separate from the creator project. The entry point is `<checkout>/scripts/video.py`. Run it with Python 3.12. Read `<checkout>/docs/video-studio.md` for setup and limitations.
 
+For Beauty by Szimi, read [beauty-by-szimi.md](references/beauty-by-szimi.md) before editing and follow its confirmed channel preferences. Editing requests enter here even when a generic `edit` skill was selected first. Read the relevant phase references below before performing that work; do not assume past conversation context is loaded.
+
 Run commands from the creator project. Keep `brand/`, `research/`, `videos/`, `sfx/`, source footage and render outputs in that project. Never store creator assets, keys or sessions in the environment repository.
 
 Translate upstream toolkit commands:

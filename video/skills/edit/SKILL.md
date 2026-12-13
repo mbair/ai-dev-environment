@@ -1,9 +1,15 @@
 ---
 name: edit
-description: Edit a long YouTube video (or a reel) in code from the creator's voiceover - word screens, website and app screens with markers, b-roll, GIFs and memes, versus cards, bars, gauges, flows, node diagrams, maps, re-created chats and terminals - in their own design system, rendered with HyperFrames. Use when the creator says "edit this video", "make the edit", "build the video", or drops a voiceover and assets for a new video.
+description: Edit a long YouTube video, reel or shopping haul in the creator's style with synchronized footage, graphics, captions and sound. Use when the creator asks to edit, build or render a video; multi-camera and Beauty by Szimi hauls route through the portable video-workflow skill.
 ---
 
 # Edit a video
+
+## Required routing for shopping hauls
+
+For Beauty by Szimi episodes, or any haul with multiple camera recordings, first read and follow the installed `video-workflow` skill and its phase references. The creator may ask for an "edit" or "render" and this skill may be selected first; that does not make the generic workflow sufficient. Before handling media, read the project `AGENTS.md`, `brand/design.md` and episode handoff; then read the applicable workflow references for camera sync, captions, prices, graphics, subscribe animation and final review. If the `video-workflow` skill is unavailable, inspect its source in the shared `ai-dev-environment/video/skills/video-workflow` checkout or install the shared video profile before proceeding. Do not rely on chat memory alone.
+
+For Beauty by Szimi, also read [`video-workflow/references/beauty-by-szimi.md`](../video-workflow/references/beauty-by-szimi.md). Treat the current approved graphic sample and existing source project as the visual authority. Do not replace a confirmed style or sound with a one-off recreation, and do not use a custom FFmpeg-only pipeline when it would discard the editable project and review steps.
 
 Engine: [HyperFrames](https://github.com/heygen-com/hyperframes) (HTML → MP4, run with `npx hyperframes`). The kit in `tools/edit_kit/` writes the HyperFrames project by default; only invent a new custom motion graphic (as a new kind in `tools/edit_kit/kinds.py`, using `theme.py` tokens) when the existing kinds in `KINDS.md` genuinely don't fit the beat. HyperFrames and its own skills are installed by the creator from the source ([github.com/heygen-com/hyperframes](https://github.com/heygen-com/hyperframes)); this kit never installs them. If `npx hyperframes` or its skills are missing, stop and send the creator to that link. With earshot installed, use it to pick sound effects and check the final mix.
 
