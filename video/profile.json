@@ -1,6 +1,6 @@
 {
-  "version": "0.1.1",
-  "knowledge_revision": "2026-12-04",
+  "version": "0.1.2",
+  "knowledge_revision": "2026-12-13",
   "python": "3.12",
   "node_major": 24,
   "hyperframes": "0.10.10",

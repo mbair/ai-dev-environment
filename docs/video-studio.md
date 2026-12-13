@@ -4,6 +4,8 @@ This separate profile installs 27 top-level video skills, the research/edit Pyth
 
 The bundle includes 11 research skills, 3 editing/design skills, 6 HyperFrames skills, 6 directly downloaded Remotion skills and the `video-workflow` guide. ChatCut's Desktop integration supplies its own skills; reinstall/connect the official application on each machine rather than copying an account plugin cache.
 
+The `video-workflow` skill also carries the creator-approved Beauty by Szimi subscribe animation source and its click/chime audio, as requested for cross-machine use. Applying the profile copies these assets with the skill; no footage or private sample video is included.
+
 ## Production knowledge update — 2026-12-04
 
 The installed `video-workflow` skill now carries production references for Hungarian speech/caption review, receipt-to-product matching, animated graphics, experimental AI music/refinement, render diagnosis, final publishing assets and cross-machine handoff. Its templates supply a new-episode brief, a scoped ChatCut improvement prompt and an identity-preserving thumbnail brief. This changes guidance, not the pinned tool versions or the count of installed skills.

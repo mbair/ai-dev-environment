@@ -36,6 +36,7 @@ Read the relevant reference before that phase:
 - Shopping hauls and multi-product presentations: [shopping-haul.md](references/shopping-haul.md).
 - Receipt matching, product cards and animated overlays: [graphics-and-prices.md](references/graphics-and-prices.md).
 - Generated music, sound effects or an AI improvement pass: [ai-refinement.md](references/ai-refinement.md).
+- The approved Beauty by Szimi YouTube subscribe animation and sound: [subscribe-animation.md](references/subscribe-animation.md).
 - Render slowness, color, final QC, chapters or thumbnails: [delivery-and-troubleshooting.md](references/delivery-and-troubleshooting.md).
 - Continuing work on another computer: [handoff.md](references/handoff.md).
 
