@@ -38,6 +38,7 @@ Read the relevant reference before that phase:
 - Generated music, sound effects or an AI improvement pass: [ai-refinement.md](references/ai-refinement.md).
 - The approved Beauty by Szimi YouTube subscribe animation and sound: [subscribe-animation.md](references/subscribe-animation.md).
 - Render slowness, color, final QC, chapters or thumbnails: [delivery-and-troubleshooting.md](references/delivery-and-troubleshooting.md).
+- Choosing reusable motion, handwriting, diagram and edit resources: [creative-resources.md](references/creative-resources.md).
 - Continuing work on another computer: [handoff.md](references/handoff.md).
 
 Start a new episode with [episode-brief.md](templates/episode-brief.md). Keep creator preferences in the creator project's `brand/` and `AGENTS.md`; these references supply the reusable process, not a particular creator's brand or account IDs. Finish by updating the episode handoff and recording which outputs were actually checked.

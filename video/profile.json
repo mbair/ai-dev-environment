@@ -45,5 +45,17 @@
       "license": "Not vendored: downloaded directly by the user installer at a pinned archive hash",
       "changes": []
     }
+  ],
+  "creative_libraries_reviewed": [
+    {"repo": "gongnyang/reelforge", "revision": "740bf70dc1f068734e054e922c0a602e50f69ebd", "license": "Apache-2.0", "use": "Optional motion-only short; not installed because its HyperFrames pin conflicts."},
+    {"repo": "gkurt/tegaki", "revision": "bf18556996d9683326e8f2130bd50e7632e9f187", "license": "MIT", "use": "Per-episode pinned CLI for occasional handwritten SVG accents."},
+    {"repo": "omkamal/animated-diagrams-skill", "revision": "3de812d90c94baa4f9761684f36c3c322f1fb38c", "license": "Apache-2.0", "use": "Diagram planning guidance; installer not run."},
+    {"repo": "agentsorg/design-engineering", "revision": "a79af5c5161dfa36a5cf2ab6423528936bc76df3", "license": "MIT", "use": "Already available in the shared engineering profile; not duplicated."},
+    {"repo": "alchaincyf/huashu-design", "revision": "43dc901889c24750a5661fd8defdd98695c57155", "license": "MIT", "use": "Optional visual research for custom standalone graphics."},
+    {"repo": "nateherkai/herk-edit-kit", "revision": "10511e5af86fc47756ea89803b397422e2d89284", "license": "MIT with NOTICE exclusions for AIS brand/example assets", "use": "Selected editorial/QC guidance; toolkit not installed wholesale."},
+    {"repo": "nutllwhy/hyperframes-motion-library", "revision": "98c40ca18f23d7dc021a5d84308ab10599482cff", "license": "MIT", "use": "Optional templates; migrate from upstream HyperFrames 0.6.115 to this profile's 0.10.10."},
+    {"repo": "tugrawork-creator/saas-motion-kit", "revision": "bc7a414d6b66ceb09dfaa511e6237f382571bc84", "license": "MIT", "use": "Motion pacing/variety guidance only."},
+    {"repo": "AbubakrChan/product-launch-motion", "revision": "edbfb105382f21507bad895d8b5f6e0faa67487c", "license": "MIT for code/skill; sample films and logos excluded", "use": "Optional short promo direction, not the haul edit."},
+    {"repo": "openai/plugins", "revision": "Reviewed repository page 2026-12-13", "license": "Repository-specific", "use": "Not applicable to video production; not installed."}
   ]
 }

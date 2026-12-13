@@ -6,6 +6,8 @@ The bundle includes 11 research skills, 3 editing/design skills, 6 HyperFrames s
 
 The `video-workflow` skill also carries the creator-approved Beauty by Szimi subscribe animation source and its click/chime audio, as requested for cross-machine use. Applying the profile copies these assets with the skill; no footage or private sample video is included.
 
+Its creative-resource guide maps ten reviewed libraries to suitable video scenes and records license/runtime cautions. The skill applies selected ideas and assets only when they fit the edit; it does not install conflicting renderers or unrelated toolchains. This guidance travels with the video profile to macOS and Windows.
+
 ## Production knowledge update — 2026-12-04
 
 The installed `video-workflow` skill now carries production references for Hungarian speech/caption review, receipt-to-product matching, animated graphics, experimental AI music/refinement, render diagnosis, final publishing assets and cross-machine handoff. Its templates supply a new-episode brief, a scoped ChatCut improvement prompt and an identity-preserving thumbnail brief. This changes guidance, not the pinned tool versions or the count of installed skills.

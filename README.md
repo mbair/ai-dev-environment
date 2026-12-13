@@ -115,6 +115,8 @@ Both are discoverable when their described tasks arise. Original instructions an
 
 The portable creator profile is independent of the engineering toolchain. It installs the video skills, research/edit tools and pinned HyperFrames launcher. Its `video-workflow` skill includes the approved Beauty by Szimi YouTube subscribe animation, editable Remotion source and click/chime audio. This small branded asset is deliberately shared so the same CTA is available on Szimi's MacBook; original videos, receipts and other private project files stay in the creator project.
 
+The [video-workflow creative-resource guide](video/skills/video-workflow/references/creative-resources.md) maps ten reviewed libraries to use cases, with licensing and runtime notes. Install/update the video profile to carry this guide to the MacBook; tools are selected per scene rather than installed wholesale.
+
 ### Install or update on macOS
 
 Use native Apple Silicon tools. The installer does not copy a Windows Python environment or `node_modules` to the Mac. Install missing prerequisites with Homebrew, then clone the shared branch:
