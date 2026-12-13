@@ -10,7 +10,7 @@ The `video-workflow` skill also carries the creator-approved Beauty by Szimi sub
 
 The installed `video-workflow` skill now carries production references for Hungarian speech/caption review, receipt-to-product matching, animated graphics, experimental AI music/refinement, render diagnosis, final publishing assets and cross-machine handoff. Its templates supply a new-episode brief, a scoped ChatCut improvement prompt and an identity-preserving thumbnail brief. This changes guidance, not the pinned tool versions or the count of installed skills.
 
-Start the next episode from that skill and the creator project's current `AGENTS.md`/handoff. Creator-specific approved colors, graphic sources, receipts, subtitle corrections, thumbnail references and episode state belong to the separate private project package. A package manifest lists exactly which files are included; raw videos and a full native application timeline may require separate transfer/export.
+Start the next episode from that skill and the creator project's current `AGENTS.md`/handoff. Creator-specific approved colors, other graphic sources, receipts, subtitle corrections, thumbnail references and episode state belong to the separate private project package. The approved reusable subscribe animation is the requested exception and is included in the shared skill. A package manifest lists exactly which files are included; raw videos and a full native application timeline may require separate transfer/export.
 
 ## MacBook Air M4
 
@@ -63,7 +63,7 @@ python3.12 /path/to/ai-dev-environment/scripts/video.py run edit captions.py wor
 python3.12 /path/to/ai-dev-environment/scripts/video.py hyperframes check --json
 ```
 
-Read each tool's usage before invocation. `captions.py` takes the word JSON path and output basename as arguments. The runner preserves the working directory. Brand and research outputs use the creator project root (`VIDEO_PROJECT_ROOT`, defaults to the current directory), not the verified environment repository. Set that variable to the creator root when running from a nested directory. Keep source footage, receipt images, fonts, licensed music, `.env`, renders and `brand/` in the creator project and its own backup. A separate local Szimi project package carries her graphics; they are not public environment assets.
+Read each tool's usage before invocation. `captions.py` takes the word JSON path and output basename as arguments. The runner preserves the working directory. Brand and research outputs use the creator project root (`VIDEO_PROJECT_ROOT`, defaults to the current directory), not the verified environment repository. Set that variable to the creator root when running from a nested directory. Keep source footage, receipt images, fonts, licensed music, `.env`, renders and `brand/` in the creator project and its own backup. The approved subscribe CTA is the only Szimi-specific graphic bundled in this profile, at the creator's request for cross-machine use.
 
 Language defaults: `YTBE_LANGUAGE=hu`, `YTBE_WHISPER_MODEL=small` (multilingual, CPU/int8). The first transcription downloads the model. Apple Silicon GPU acceleration is not configured. Override either variable explicitly for another language/model. `yt.py` transcript commands have their own language flag: pass `--lang hu`. The upstream English script checker and English number dictionary are not validated for Hungarian. Review accents, product names, prices and transcript timing.
 

@@ -113,6 +113,46 @@ Both are discoverable when their described tasks arise. Original instructions an
 
 ## Portable video studio
 
-For the independent Windows/macOS creator profile, see [video studio setup](docs/video-studio.md). It adds research, Hungarian speech/edit tools and motion-graphics skills without installing the engineering toolchain. Preview with `bash scripts/setup-video.sh`, or use `scripts/setup-video.ps1` on native Windows.
+The portable creator profile is independent of the engineering toolchain. It installs the video skills, research/edit tools and pinned HyperFrames launcher. Its `video-workflow` skill includes the approved Beauty by Szimi YouTube subscribe animation, editable Remotion source and click/chime audio. This small branded asset is deliberately shared so the same CTA is available on Szimi's MacBook; original videos, receipts and other private project files stay in the creator project.
 
-The installed [`video-workflow`](video/skills/video-workflow/SKILL.md) includes the production playbook: Hungarian captions, verified receipt prices, motion graphics, AI sound/refinement, final QC, publishing assets and cross-machine handoff. Its references and prompt templates transfer the reusable process; approved creator brands and episode files travel in the separate private creator package.
+### Install or update on macOS
+
+Use native Apple Silicon tools. The installer does not copy a Windows Python environment or `node_modules` to the Mac. Install missing prerequisites with Homebrew, then clone the shared branch:
+
+```bash
+brew install python@3.12 node@24 ffmpeg git
+git clone --branch codex/portable-video-studio https://github.com/mbair/ai-dev-environment.git
+cd ai-dev-environment
+bash scripts/setup-video.sh             # preview only
+bash scripts/setup-video.sh --apply     # install/update skills and isolated tools
+python3.12 scripts/video.py doctor
+```
+
+For an existing checkout, update and apply the new skill files:
+
+```bash
+git switch codex/portable-video-studio
+git pull --ff-only origin codex/portable-video-studio
+bash scripts/setup-video.sh             # preview changes
+bash scripts/setup-video.sh --apply
+python3.12 scripts/video.py verify
+python3.12 scripts/video.py doctor
+```
+
+The install places the skill under `~/.agents/skills/video-workflow/`. The subscribe animation source is in `assets/subscribe-szimi/src/SubscribeOverlay.tsx`; its sound files and Remotion instructions are beside it. In a Remotion project, copy the component into the source tree and the two MP3s into `public/szimi-subscribe/`. It is a 6-second, 1920×1080, 30 fps overlay; render with the project's pinned Remotion 4.0.548 and preserve VP9 alpha (`--codec=vp9 --pixel-format=yuva420p`). The effect is bundled as editable source and audio, not as the private review MP4 or source footage.
+
+Open a new Codex chat after installing so it discovers the updated skill. The profile does not install ChatCut Desktop or sign in to apps; install and connect those separately on the Mac. For the full workflow, isolation notes, native Windows commands and troubleshooting, see [video studio setup](docs/video-studio.md).
+
+### Install on native Windows
+
+From PowerShell, install or update the same branch and profile:
+
+```powershell
+git clone --branch codex/portable-video-studio https://github.com/mbair/ai-dev-environment.git
+cd ai-dev-environment
+powershell -File scripts/setup-video.ps1          # preview only
+powershell -File scripts/setup-video.ps1 -Apply    # install/update
+py -3.12 scripts/video.py doctor
+```
+
+Prerequisites and optional executable paths are described in [video studio setup](docs/video-studio.md). The installed [`video-workflow`](video/skills/video-workflow/SKILL.md) covers Hungarian captions, receipt-verified prices, motion graphics, sound/refinement, final QC, publishing assets and cross-machine handoff. Keep episode footage and private creator files in the separate creator project.
