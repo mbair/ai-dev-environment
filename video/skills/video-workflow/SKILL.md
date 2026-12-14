@@ -41,7 +41,38 @@ Read the relevant reference before that phase:
 - The approved Beauty by Szimi YouTube subscribe animation and sound: [subscribe-animation.md](references/subscribe-animation.md).
 - The reusable Beauty by Szimi Camera 02 overhead inset: [Camera 02 component](assets/camera02/README.md).
 - Render slowness, color, final QC, chapters or thumbnails: [delivery-and-troubleshooting.md](references/delivery-and-troubleshooting.md).
+- Beauty by Szimi GPU preparation and encoding: [gpu-rendering.md](references/gpu-rendering.md). Read before every long 4K render; NVENC alone does not establish an optimized pipeline.
 - Choosing reusable motion, handwriting, diagram and edit resources: [creative-resources.md](references/creative-resources.md).
 - Continuing work on another computer: [handoff.md](references/handoff.md).
 
 Start a new episode with [episode-brief.md](templates/episode-brief.md). Keep creator preferences in the creator project's `brand/` and `AGENTS.md`; these references supply the reusable process, not a particular creator's brand or account IDs. Finish by updating the episode handoff and recording which outputs were actually checked.
+
+## Mandatory Beauty by Szimi render gates
+
+- Every product visibly presented in a shopping video must have its own correctly timed, verified price card. Build a complete appearance-to-receipt coverage table first. No item may be silently omitted by a renderer filter, key exclusion, missing graphic, or incomplete JSON. If the receipt/product match or paid amount is unresolved, stop and ask Szimi; treat it as a render blocker until resolved.
+- Before rendering, compare the complete shown-product list against the generated card timeline and require 100% coverage. Confirm every card is actually scheduled and visible over the matching product shot. A receipt can contain unshown items; those do not require cards.
+- Use the currently approved editable Remotion components for Camera 02, product prices, and subscribe CTAs. A stale master, raster substitute, or old export cannot be the source of a revised review render. Keep the approved component source and runtime in the project.
+- Keep each price card visible long enough to read. Target at least 5 seconds total for product name, price, and detail, with at least 4 seconds fully settled; extend longer for dense text. Preserve enough matching product footage and inspect the card at 1080p and phone size.
+- A long-form video includes the approved subscribe animation at least twice; videos 30 minutes or longer include it at least three times. Verify each entrance, click, chime, exit, and alpha composite in the rendered timeline.
+- A review render must be rebuilt from the current editable project sources. Do not present a resize or cut-only derivative of a stale full master as proof that changed components were used.
+- Dialogue captions remain a separate, corrected UTF-8 SRT unless Szimi explicitly requests burned captions. Review transcription, punctuation, timing, and line breaks separately from the video picture.
+
+### Component provenance gate for every review render
+
+- Treat a reference MP4 as visual guidance only. Never transcode, resize, or cut a reference/export and present it as a preview of the current episode or as proof that an approved component was used.
+- The Camera 02 layer must be rendered from the current `Camera02Frame.tsx` component in `assets/camera02/src/Camera02Frame.tsx`. Before rendering, inspect the episode composition and verify that it imports and wraps the overhead footage with this component. A static PNG/SVG border or an older embedded frame fails the gate.
+- The price-card layer and subscribe CTA must likewise come from their current editable Remotion components. A 720p/1080p check render is a lower-resolution render of the current composition, not a converted sample or stale master.
+- Before sharing any render, inspect at least one frame from the actual output and verify the source component's distinctive details are visible (Camera 02 label, REC dot, warm rounded frame, and the matching live overhead image). If the component is absent or the frame is not verified, label the artifact invalid and do not ask for content approval.
+- Keep technical codec/resolution benchmarks separate from content previews. Mark benchmark outputs clearly and do not put stale/reference-derived files in the episode's review-render location.
+
+## Bundled reusable Szimi assets
+
+- `assets/gpu-rendering/`: portable NVIDIA preparation helper, render settings, instructions and benchmark JSON.
+- `assets/price-tag/`: approved editable hanging price card.
+- `assets/camera02/`: approved editable overhead camera frame.
+- `assets/title-card/`: approved title-card source and color tokens.
+- `assets/thank-you/`: reusable closing-card source.
+- `assets/motion-sfx/` and `assets/subscribe-szimi/`: channel motion cues and approved subscribe animation with click/chime.
+- `templates/publication-checklist.md`: reusable checklist. Copy it into each episode and check the actual export; do not inherit completed ticks.
+
+Read the asset READMEs for integration. Real footage, receipts, the non-generated intro and the music library stay in the creator workspace. Do not depend on discarded episode sample exports.
