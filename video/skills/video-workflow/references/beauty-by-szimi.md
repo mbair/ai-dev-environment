@@ -30,6 +30,8 @@ Read this for every Beauty by Szimi shopping haul or long-form video. These are 
 
 ## Subscribe animation and production tools
 
+- Before long rendering, follow the per-volume storage budget and resumable segment rules in [GPU rendering](gpu-rendering.md): budget media downloads plus all mux/encoding intermediates and final output, direct TEMP/TMP to the verified drive, preserve completed chunks, monitor a free-space reserve, and check picture/audio continuity at each join. A full drive must not silently erase hours of completed work.
+
 - Shared GPU rendering tools and settings live permanently in `D:\Szimi\Kozos\Rendering\Nvidia\` (`gpu_prepare.py`, `render-profile.json`, README and retained validation samples). Read the shared package and [GPU rendering](gpu-rendering.md) for future episodes; deleting a finished episode must not remove the reusable render implementation.
 
 - For every long render, follow [GPU rendering](gpu-rendering.md): use the NVIDIA hardware decoder, resize the high-resolution camera image on CUDA before downloading it to CPU filters, and use NVENC for output. Preserve the approved HDR-to-SDR conversion unless a GPU alternative passes both picture and elapsed-time comparison. Check actual CPU, GPU encoder/decoder and memory usage; report the real bottleneck. Benchmark before changing long jobs, reuse all completed pieces, and apply the proven faster profile to unfinished work. Remotion exports must request hardware encoding explicitly; record the actual profile and progress rather than claiming the entire renderer runs on the GPU.

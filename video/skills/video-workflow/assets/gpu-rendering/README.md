@@ -27,3 +27,7 @@ RTX 3070 Laptop GPU + Ryzen 7 5800H gépen, azonos 6 s-os, 60 fps-es részlettel
 A megosztott előfeldolgozó az epizódban ténylegesen ellenőrzött filterlánc paraméterezett kiemelése. Ezt az önálló CLI-csomagot külön nem futtattuk le. Új gépen vagy új forrásnál először rövid részleten ellenőrizd a képet, színeket, tájolást, sebességet és kimeneti formátumot.
 
 Remotionban a hardveres kódolás nem teszi automatikusan GPU-ssá a Chromium/JavaScript képelőállítás minden lépését. A 15 GB-os forrásfájlok első proxy-betöltése külön szakasz: a rövid alap timeout elégtelen lehet. A tényleges renderhibát azonnal hibaként kell rögzíteni, és a várakozó folytatásnak is át kell adni. Sikert csak létező és ellenőrzött kimenetre szabad jelezni.
+
+## Disk space and resumability
+
+Before a long render, budget temporary asset copies, encoding/mux intermediates, final output and a reserve separately per volume. Direct TEMP/TMP to a checked drive. Render and persist validated, independently decodable, synchronized chunks with exact frame ranges; stop safely before the disk fills. Recheck frame and audio continuity at every join, including AAC padding and timestamps. Preserve intermediate files until the final delivery is verified. See the skill GPU rendering reference for the full safeguards.
