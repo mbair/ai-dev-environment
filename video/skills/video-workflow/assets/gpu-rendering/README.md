@@ -33,3 +33,5 @@ Remotionban a hardveres kódolás nem teszi automatikusan GPU-ssá a Chromium/Ja
 Before a long render, budget temporary asset copies, encoding/mux intermediates, final output and a reserve separately per volume. Direct TEMP/TMP to a checked drive. Render and persist validated, independently decodable, synchronized chunks with exact frame ranges; stop safely before the disk fills. Recheck frame and audio continuity at every join, including AAC padding and timestamps. Preserve intermediate files until the final delivery is verified. See the skill GPU rendering reference for the full safeguards.
 
 A `benchmark_remotion.py` eszköz a véglegeshez azonos kompozíció és képkockatartomány mellett méri a lehetséges munkásszámokat. A 2026-12-15-i 60 képkockás, kisebb proxy forrású, hang nélküli 4K próba 2/4/6 munkással 19,64/17,30/16,12 s lett. Ez előzetes jelzés: a teljes forrású és hangos epizódon hosszabb méréssel kell választani.
+
+On the Windows creator machine call `render_environment.configure()` before launching the render; it configures process-scoped temp and caches on D:. Verify resolved paths and space per volume; binaries may still be read from C:.

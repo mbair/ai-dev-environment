@@ -5,7 +5,9 @@ def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('--project',required=True,type=Path);p.add_argument('--entry',required=True);p.add_argument('--composition',required=True);p.add_argument('--frames',required=True);p.add_argument('--output-dir',required=True,type=Path);p.add_argument('--temp-dir',required=True,type=Path);p.add_argument('--workers',default='2,4,6');p.add_argument('--bitrate',default='55M')
  a=p.parse_args();a.output_dir.mkdir(parents=True,exist_ok=True);a.temp_dir.mkdir(parents=True,exist_ok=True)
- env=os.environ.copy();env['TEMP']=env['TMP']=str(a.temp_dir.resolve());results=[]
+ from render_environment import configure
+ configure()
+ env=os.environ.copy();env['TEMP']=env['TMP']=env['TMPDIR']=str(a.temp_dir.resolve());results=[]
  for workers in map(int,a.workers.split(',')):
   if workers<1 or workers>16:raise ValueError('worker count must be between 1 and 16')
   out=a.output_dir/f'workers-{workers}.mp4';log=a.output_dir/f'workers-{workers}.log'
