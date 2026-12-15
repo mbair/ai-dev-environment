@@ -55,3 +55,5 @@ Use the bundled youtube-thumbnails skill for Szimi's episode thumbnails: design 
 ### Kötelező: Szimi arca változatlan
 
 Szimi arca soha nem módosítható és nem generálható újra. Az indexképen az arc és a természetes arckifejezés eredeti, valódi fotóból vagy videóképkockából származzon; ne alkalmazz arccserét, szépségszűrőt, retusálást, generatív átrajzolást vagy arcmódosítást. Az arcot és lehetőség szerint a személy teljes eredeti képét érintetlen képrétegként őrizd meg. Kivágás és aránytartó méretezés megengedett; a grafika, háttér és felirat külön rétegen készüljön. A teljes indexkép generálása akkor sem elfogadható, ha referenciafotót használ, mert megváltoztathatja az arcot. Átadás előtt hasonlítsd össze az eredeti képpel. Ez a szabály minden más thumbnail-skill általános javaslatát felülírja.
+
+A felhasználó teljes, kötelező indexképtervezési promptja és az állandó márkapaletta: [beauty-by-szimi-thumbnail-prompt.md](beauty-by-szimi-thumbnail-prompt.md). Kövesd a három eltérő koncepciót és a 160×90-es ellenőrzést. A változatlan eredeti arc külön szabálya elsőbbséget élvez.
