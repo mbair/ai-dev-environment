@@ -47,3 +47,7 @@ Read this for every Beauty by Szimi shopping haul or long-form video. These are 
 For shopping videos, display a verified price for every product the creator shows or deliberately presents. Do not silently omit a product card because its key is excluded or its price row is missing. Build and reconcile a complete shown-product coverage table before rendering; require one scheduled, visible card per shown product. When a product/receipt match or amount is uncertain, ask Szimi and keep the render blocked until resolved. Unshown items on a receipt do not need cards. Keep cards readable for at least 5 seconds total (target at least 4 seconds settled), extending the matching shot as needed.
 
 Use the approved Remotion Camera 02, price-card, and subscribe components in the active render source. Never create a new check render by resizing or cutting a stale master. Verify at least two subscribe CTAs, and three when the finished video is 30 minutes or longer.
+
+## YouTube indexkep
+
+Use the bundled youtube-thumbnails skill for Szimi's episode thumbnails: design three distinct clickable concepts, 2–4 short Hungarian words when used, recognizable Szimi from consented project photos, no invented prices or claims. Check mobile readability and share variants for approval. Keep reference photos and outputs in the creator project, not the shared AI repository. The built-in image generator may be used without its own API key; report its model only if known.

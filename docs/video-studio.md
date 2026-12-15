@@ -94,3 +94,7 @@ Doctor reports missing prerequisites or differing installed resources with a non
 ## Reusable Szimi render assets — 2026-12-14
 
 The video-workflow bundle now includes the NVIDIA/CUDA preparation helper and render profile, hanging price tag, opening and closing card sources, Camera 02 frame, motion cues and a reusable publication checklist. The standing speech-under-CTA and delayed-inset synchronization rules travel with the skill. GPU comparison records include JSON only; private footage is not stored in this repository. On a new machine, read `video/skills/video-workflow/assets/gpu-rendering/README.md` and restore the reusable helper/settings into the creator shared Rendering/Nvidia directory. Rotation, crop, timing and GPU support still require validation for the new setup. The helper is an extraction of the measured filter chain; the standalone CLI has not been separately executed.
+
+## YouTube thumbnails
+
+The portable profile includes ContentFries/youtube-thumbnails at revision af591db4b143bb87032d6c7f23105da095826fdd, MIT. Its original instructions and license are in video/skills/youtube-thumbnails. Use it with the available image-generation tool for three distinct concepts, preserving the creator's identity and truthfully representing the video. Keep private reference photos and finished images in the creator project, not this repository. Apply the video profile on each machine; start a new session to load the skill.
