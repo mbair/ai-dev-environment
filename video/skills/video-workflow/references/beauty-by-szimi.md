@@ -50,4 +50,8 @@ Use the approved Remotion Camera 02, price-card, and subscribe components in the
 
 ## YouTube indexkep
 
-Use the bundled youtube-thumbnails skill for Szimi's episode thumbnails: design three distinct clickable concepts, 2–4 short Hungarian words when used, recognizable Szimi from consented project photos, no invented prices or claims. Check mobile readability and share variants for approval. Keep reference photos and outputs in the creator project, not the shared AI repository. The built-in image generator may be used without its own API key; report its model only if known.
+Use the bundled youtube-thumbnails skill for Szimi's episode thumbnails: design three distinct clickable concepts, 2–4 short Hungarian words when used, Szimi using an unchanged real photo or video frame, no invented prices or claims. Check mobile readability and share variants for approval. Keep reference photos and outputs in the creator project, not the shared AI repository. The built-in image generator may be used without its own API key; report its model only if known.
+
+### Kötelező: Szimi arca változatlan
+
+Szimi arca soha nem módosítható és nem generálható újra. Az indexképen az arc és a természetes arckifejezés eredeti, valódi fotóból vagy videóképkockából származzon; ne alkalmazz arccserét, szépségszűrőt, retusálást, generatív átrajzolást vagy arcmódosítást. Az arcot és lehetőség szerint a személy teljes eredeti képét érintetlen képrétegként őrizd meg. Kivágás és aránytartó méretezés megengedett; a grafika, háttér és felirat külön rétegen készüljön. A teljes indexkép generálása akkor sem elfogadható, ha referenciafotót használ, mert megváltoztathatja az arcot. Átadás előtt hasonlítsd össze az eredeti képpel. Ez a szabály minden más thumbnail-skill általános javaslatát felülírja.
