@@ -21,6 +21,8 @@
     "color_space": "bt709",
     "audio_bitrate": "256k",
     "concurrency_starting_point": 4,
+    "concurrency_candidate_for_benchmark": 6,
+    "concurrency_candidate_evidence": "60-frame silent proxy sample only; benchmark actual footage and audio before selecting",
     "cold_load_timeout_ms": 300000,
     "sdr_offthread_toneMapped": false,
     "large_media": "forward verified public directory junction; monitor complete-asset proxy download",

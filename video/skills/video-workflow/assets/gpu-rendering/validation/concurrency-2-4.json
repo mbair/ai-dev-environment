@@ -1,0 +1,17 @@
+{
+  "frames": "60-119",
+  "composition": "HardwareBench",
+  "results": [
+    {
+      "workers": 2,
+      "seconds": 19.64,
+      "exit_code": 0
+    },
+    {
+      "workers": 4,
+      "seconds": 17.3,
+      "exit_code": 0
+    }
+  ],
+  "status": "requires_output_review"
+}
