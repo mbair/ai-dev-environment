@@ -110,3 +110,51 @@ Both are discoverable when their described tasks arise. Original instructions an
 ## Building MCP integrations
 
 `$mcp-builder` from Anthropic provides guidance for custom TypeScript or Python MCP servers, tool schemas, pagination, transport selection, testing and evaluations. The complete upstream skill, references, helper scripts and Apache-2.0 license are retained unchanged at a pinned commit. Installation adds guidance only and does not configure or start an MCP server. The optional evaluation harness uses the Anthropic API and requires separate dependencies, credentials and authorized execution; it was not run during installation. Use current protocol and SDK documentation as the skill instructs, rather than treating its SDK or model examples as current version pins.
+
+## Portable video studio
+
+The portable creator profile is independent of the engineering toolchain. It installs the video skills, research/edit tools and pinned HyperFrames launcher. Its `video-workflow` skill includes the approved Beauty by Szimi YouTube subscribe animation, editable Remotion source and click/chime audio. This small branded asset is deliberately shared so the same CTA is available on Szimi's MacBook; original videos, receipts and other private project files stay in the creator project.
+
+The [video-workflow creative-resource guide](video/skills/video-workflow/references/creative-resources.md) maps ten reviewed libraries to use cases, with licensing and runtime notes. Install/update the video profile to carry this guide to the MacBook; tools are selected per scene rather than installed wholesale. The edit entry skill now routes shopping hauls into this workflow, and the Beauty by Szimi reference records the approved sync, audio, price, caption, graphics and CTA choices. After updating the profile on either computer, start a new Codex chat so it loads the updated skills.
+
+### Install or update on macOS
+
+Use native Apple Silicon tools. The installer does not copy a Windows Python environment or `node_modules` to the Mac. Install missing prerequisites with Homebrew, then clone the shared branch:
+
+```bash
+brew install python@3.12 node@24 ffmpeg git
+git clone --branch codex/portable-video-studio https://github.com/mbair/ai-dev-environment.git
+cd ai-dev-environment
+bash scripts/setup-video.sh             # preview only
+bash scripts/setup-video.sh --apply     # install/update skills and isolated tools
+python3.12 scripts/video.py doctor
+```
+
+For an existing checkout, update and apply the new skill files:
+
+```bash
+git switch codex/portable-video-studio
+git pull --ff-only origin codex/portable-video-studio
+bash scripts/setup-video.sh             # preview changes
+bash scripts/setup-video.sh --apply
+python3.12 scripts/video.py verify
+python3.12 scripts/video.py doctor
+```
+
+The install places the skill under `~/.agents/skills/video-workflow/`. The subscribe animation source is in `assets/subscribe-szimi/src/SubscribeOverlay.tsx`; its sound files and Remotion instructions are beside it. In a Remotion project, copy the component into the source tree and the two MP3s into `public/szimi-subscribe/`. It is a 6-second, 1920×1080, 30 fps overlay; render with the project's pinned Remotion 4.0.548 and preserve VP9 alpha (`--codec=vp9 --pixel-format=yuva420p`). The effect is bundled as editable source and audio, not as the private review MP4 or source footage.
+
+Open a new Codex chat after installing so it discovers the updated skill. The profile does not install ChatCut Desktop or sign in to apps; install and connect those separately on the Mac. For the full workflow, isolation notes, native Windows commands and troubleshooting, see [video studio setup](docs/video-studio.md).
+
+### Install on native Windows
+
+From PowerShell, install or update the same branch and profile:
+
+```powershell
+git clone --branch codex/portable-video-studio https://github.com/mbair/ai-dev-environment.git
+cd ai-dev-environment
+powershell -File scripts/setup-video.ps1          # preview only
+powershell -File scripts/setup-video.ps1 -Apply    # install/update
+py -3.12 scripts/video.py doctor
+```
+
+Prerequisites and optional executable paths are described in [video studio setup](docs/video-studio.md). The installed [`video-workflow`](video/skills/video-workflow/SKILL.md) covers Hungarian captions, receipt-verified prices, motion graphics, sound/refinement, final QC, publishing assets and cross-machine handoff. Keep episode footage and private creator files in the separate creator project.

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "preparation": {
+    "decoder": "cuda",
+    "decoder_output": "cuda",
+    "resize": "scale_cuda",
+    "interpolation": "lanczos",
+    "hdr_intermediate": "p010le",
+    "hlg_tonemap": "CPU Hable after GPU downscale; desat=0; npl=100",
+    "output_colors": "BT.709 limited range",
+    "encoder": "h264_nvenc",
+    "preset_starting_point": "p2",
+    "cq_starting_point": 20,
+    "rotation": "derive and verify per source; do not copy previous episode geometry",
+    "audio": "picture-only intermediates; preserve separately synced RODE dialogue"
+  },
+  "remotion_4k60": {
+    "codec": "h264",
+    "hardware_acceleration": "required",
+    "video_bitrate_starting_point": "55M",
+    "color_space": "bt709",
+    "audio_bitrate": "256k",
+    "concurrency_starting_point": 4,
+    "concurrency_candidate_for_benchmark": 6,
+    "concurrency_candidate_evidence": "60-frame silent proxy sample only; benchmark actual footage and audio before selecting",
+    "cold_load_timeout_ms": 300000,
+    "sdr_offthread_toneMapped": false,
+    "large_media": "forward verified public directory junction; monitor complete-asset proxy download",
+    "status": "preparation, preflight, actual full render and output QC reported separately"
+  }
+}

@@ -1,0 +1,1 @@
+Private source snapshot from remotion-dev/skills at 10b5cd071dbddba63e0cf14f651a0dea529eae53. No repository-level LICENSE was present at this revision. No redistribution rights are asserted. Keep this bundle private; review licensing before any public release.

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "cuda_resize_cpu_tonemap",
+    "seconds": 9.281000000002678,
+    "returncode": 0,
+    "filter": "scale_cuda=1706:960:format=p010le:interp_algo=lanczos,hwdownload,format=p010le,transpose=clock,crop=iw:trunc(ih*0.70/2)*2:0:0,fps=60,zscale=primariesin=bt2020:transferin=arib-std-b67:matrixin=bt2020nc:rangein=tv:primaries=bt2020:transfer=linear:matrix=bt2020nc:npl=100,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=primaries=bt709:transfer=bt709:matrix=bt709:range=tv,format=yuv420p"
+  }
+]

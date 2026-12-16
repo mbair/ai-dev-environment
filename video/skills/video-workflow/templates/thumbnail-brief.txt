@@ -1,0 +1,9 @@
+Episode premise and source evidence: [one authentic surprise, result or question]
+Exact headline: [two to five mobile-readable words]
+Hero image: [genuine frame file and source timestamp]
+Face constraint: preserve the original photographic face, skin, age and expression; do not invent a reaction. Generative face similarity does not establish pixel preservation. Use the original photograph for the protected face and review the result.
+Brand: [approved colors, type and composition reference]
+Supporting objects/logo: [actual products from this episode; only relevant brand marks]
+Layout: strong face/headline hierarchy, generous text-safe margins, duration-badge space.
+Delivery: current YouTube-compatible landscape image plus editable prompt/source references; inspect final crop, text and mobile-scale readability.
+Status: generated / technically checked / creator approved / uploaded, recorded separately.
