@@ -32,7 +32,10 @@ struct ExportFiles {
  var stem:String {"Final-v\(id)/Haul-v\(id)-4K60"}
  var video:URL {file(stem+".mp4")}
  var subtitle:URL {file(stem+".hu.srt")}
- var thumbnail:URL? { ["jpg","jpeg","png"].map{file("YouTube/Szimi-Haul-v\(id)-indexkep."+$0)}.first(where:available) }
+ var thumbnail:URL? {
+  if let saved=UserDefaults.standard.string(forKey:"studio.thumbnail."+day+".v"+String(id)){let url=URL(fileURLWithPath:saved);if available(url){return url}}
+  return ["jpg","jpeg","png"].map{file("YouTube/Szimi-Haul-v\(id)-indexkep."+$0)}.first(where:available)
+ }
  func available(_ url:URL)->Bool {
   guard let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey]) else{return false}
   return info.isRegularFile==true && info.isSymbolicLink != true && (info.fileSize ?? 0)>0
@@ -53,9 +56,9 @@ struct ExportFiles {
 }
 let notes = file("Munka/Jelenetkeresek")
 let rose = Color(red:0.63,green:0.21,blue:0.32)
-let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Végleges export","YouTube"]
-let hints = ["Kamerák és eredetik","Magyar szöveg","Blokkok egyeztetése","Lejátszás és kérés","Videó és felirat","Feltöltés és közzététel"]
-let icons = ["video","waveform","tag","play.rectangle","film","play.tv"]
+let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Végleges export","YouTube","AI-feladatok"]
+let hints = ["Kamerák és eredetik","Magyar szöveg","Blokkok egyeztetése","Lejátszás és kérés","Videó és felirat","Feltöltés és közzététel","Automatikus modellválasztás"]
+let icons = ["video","waveform","tag","play.rectangle","film","play.tv","cpu"]
 func stamp(_ t:Double)->String { String(format:"%02d:%02d.%03d",Int(t)/60,Int(t)%60,Int(t*1000)%1000) }
 final class DeskModel: ObservableObject {
  @Published var page = 3
@@ -178,6 +181,7 @@ struct Desk:View {
  }
  func refresh(){
   model.scan()
+  ThumbnailJobs.shared.tick(model.cuts.first)
   model.status = read(queue.appendingPathComponent("allapot.txt"))
   if model.status.contains(" • 20") { model.status = model.status.hasPrefix("Kész") ? "Feladatsor · Utolsó művelet kész" : "Hiba • Nézd meg a feladatsort" }
   model.saved = ((try? fm.contentsOfDirectory(atPath:notes.path)) ?? []).filter{$0.hasSuffix(".txt") && read(notes.appendingPathComponent($0)).hasPrefix(movie.lastPathComponent+" • ")}.sorted().reversed()
@@ -258,6 +262,7 @@ struct Desk:View {
     }
    }
   case 3:review
+  case 6:StudioAIPanel(subtitle:subs,version:model.current?.id).id(model.current?.id)
   case 5:if let cut=model.current {YouTubePanel(version:cut.id).id(cut.id)} else {Text("Nincs kiválasztott verzió.")}
   default:
    if let cut=model.current {
@@ -281,7 +286,7 @@ struct Desk:View {
    VStack(alignment:.leading,spacing:10){
     Text("Beauty by Szimi").font(.system(size:24,weight:.bold,design:.serif)).foregroundStyle(rose)
     Text("VIDEÓSTÚDIÓ").tracking(3).font(.caption).padding(.bottom,18)
-    ForEach(0..<6){i in
+    ForEach(stages.indices,id:\.self){i in
      Button{model.player.pause();model.page=i;model.message=""}label:{
       HStack(spacing:12){Image(systemName:icons[i]).frame(width:22);VStack(alignment:.leading,spacing:4){Text("\(i+1). "+stages[i]).bold();Text(hints[i]).font(.caption)};Spacer()}.padding(12).background(model.page==i ? rose : Color.clear,in:RoundedRectangle(cornerRadius:12)).foregroundStyle(model.page==i ? Color.white : Color.primary)
      }.buttonStyle(.plain)
@@ -300,7 +305,7 @@ struct Desk:View {
        .padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:10))
      }
      Text(stages[model.page]).font(.system(size:30,weight:.bold,design:.serif))
-     HStack{ForEach(0..<6){i in Capsule().fill(i==model.page ? rose : rose.opacity(0.13)).frame(height:4)}}
+     HStack{ForEach(stages.indices,id:\.self){i in Capsule().fill(i==model.page ? rose : rose.opacity(0.13)).frame(height:4)}}
      if !model.message.isEmpty{Text(model.message).foregroundStyle(rose)}
      content
      if model.page<5{HStack{Spacer();Button("Tovább  →  "+stages[model.page+1]){model.player.pause();model.page+=1;model.message=""}.controlSize(.large)}}

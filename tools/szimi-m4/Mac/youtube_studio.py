@@ -3,6 +3,7 @@ import sys,json,os,re,subprocess as sp,fcntl,hashlib
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'.local/youtube'))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from google.auth.transport.requests import Request
 from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
@@ -128,6 +129,9 @@ def main(d):
  lock=(home/'lock').open('a');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
  api,ch,name=account(d['client'] if op=='connect' else None)
  if op in ('connect','account'):return 'Csatlakoztatva • '+name+' • '+ch
+ if op=='references':
+  from thumbnail_refs import collect
+  return f'Referenciaindexképek letöltve • {collect(api,ch)} db'
  require(d['channel']==ch,'A kiválasztott csatorna megváltozott.')
  store=home/(hashlib.sha256((ch+str(p)+"/v"+str(d["version"])).encode()).hexdigest()+'.json')
  state=json.loads(store.read_text()) if store.exists() else {}

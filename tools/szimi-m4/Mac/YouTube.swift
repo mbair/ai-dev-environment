@@ -20,6 +20,16 @@ final class PublisherModel:ObservableObject {
  @Published var adsChecked=false
  @Published var remoteID=""
  @Published var polls=0
+ var selectedKey:String {"studio.thumbnail."+day+".v"+String(version)}
+ func chooseThumbnail(_ url:URL){image=url.path;approved=false;UserDefaults.standard.set(url.path,forKey:selectedKey)}
+ var candidates:[URL] {
+  let dir=file("YouTube/Valtozatok-v\(version)");return ((try? fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil)) ?? []).filter{["jpg","png","jpeg"].contains($0.pathExtension.lowercased()) && !$0.lastPathComponent.hasPrefix(".")}.sorted{$0.lastPathComponent<$1.lastPathComponent}
+ }
+ var references:[URL] {
+  let dir=root.appendingPathComponent(".local/thumbnail-references")
+  guard let data=try? Data(contentsOf:dir.appendingPathComponent("manifest.json")),let manifest=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let rows=manifest["references"] as? [[String:String]] else{return []}
+  return rows.compactMap{row in guard let name=row["file"],name==URL(fileURLWithPath:name).lastPathComponent else{return nil};return dir.appendingPathComponent(name)}.filter{exists($0)}
+ }
  var videoReady:Bool {ExportFiles(version).hasVideo}
  var subtitlesReady:Bool {ExportFiles(version).hasSubtitle}
  func resetReview(){confirmedID="";reviewed=false;adsChecked=false}
@@ -76,6 +86,7 @@ final class PublisherModel:ObservableObject {
 struct YouTubePanel:View {
  let version:Int
  @StateObject private var m:PublisherModel
+ @ObservedObject private var thumbnails=ThumbnailJobs.shared
  init(version:Int){self.version=version;_m=StateObject(wrappedValue:PublisherModel(version))}
  var body:some View {
   VStack(alignment:.leading,spacing:12){
@@ -87,12 +98,47 @@ struct YouTubePanel:View {
     Link("Google Cloud",destination:URL(string:"https://console.cloud.google.com/auth/clients")!)
    }
    Divider()
+   Text("Márkaindexképek és választható változatok").font(.headline)
+   HStack{Button("Korábbi indexképek összegyűjtése"){m.run("references")};Text("\(m.references.count) csatornareferencia").foregroundStyle(.secondary)}
+   if !m.references.isEmpty{ScrollView(.horizontal){HStack{ForEach(m.references,id:\.self){u in if let pic=NSImage(contentsOf:u){Image(nsImage:pic).resizable().scaledToFit().frame(width:125,height:76).onTapGesture{NSWorkspace.shared.open(u)}}}}}}
+   HStack{Button("Változatok frissítése"){m.objectWillChange.send()};Button("Mappa megnyitása"){let u=file("YouTube/Valtozatok-v\(version)");try? fm.createDirectory(at:u,withIntermediateDirectories:true);NSWorkspace.shared.open(u)};Button("Indexkép szabályai"){NSWorkspace.shared.open(root.appendingPathComponent("Kozos/Branding/BeautyBySzimi_indexkep_prompt.md"))}}
+   Toggle("Automatikus három indexkép minden új videóhoz",isOn:Binding(get:{thumbnails.enabled},set:{thumbnails.enabled=$0}))
+   Picker("Indexkép-készítő",selection:Binding(get:{thumbnails.creative},set:{thumbnails.creative=$0})){
+    Text("Kreatív · ChatGPT").tag(true);Text("Takarékos · helyi").tag(false)
+   }.pickerStyle(.segmented).disabled(thumbnails.running != nil)
+   Text(thumbnails.creative ? "A ChatGPT az előfizetési keretből készít három különböző grafikai hátteret. Egy helyi előszűrés után a ChatGPT a kis méretű portréjelölteket rangsorolja; az eredeti kép helyben marad. Fizetős API nincs.":"A helyi készítő nem fogyaszt ChatGPT-keretet.").font(.caption).foregroundStyle(.secondary)
+
+   HStack{
+    Button("Három új indexkép készítése"){thumbnails.manual(version,String(m.draft.prefix(while:{$0 != "\n"})))}.buttonStyle(.borderedProminent).disabled(thumbnails.running != nil || m.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+    if thumbnails.canRepair(version){Button("Jobb portrék keresése"){thumbnails.repair(version)}.disabled(thumbnails.running != nil)}
+    if !thumbnails.portraitIDs(version).isEmpty{Button("Portréjelöltek megtekintése"){thumbnails.showPortraits(version)}}
+    if thumbnails.running==version {ProgressView().controlSize(.small)}
+    Text(thumbnails.messages[version] ?? (thumbnails.candidates(version).isEmpty ? "A mentett cím és a kész előzetes után indul." : "Három automatikus változat elérhető.")).font(.caption).foregroundStyle(.secondary)
+   }
+   if !thumbnails.candidates(version).isEmpty{
+    HStack{Text("Automatikusan készített változatok").font(.subheadline.bold());Spacer();Button("Automatikus képek mappája"){NSWorkspace.shared.open(thumbnails.base(version))}}
+    LazyVGrid(columns:[GridItem(.adaptive(minimum:200))],spacing:12){ForEach(thumbnails.candidates(version),id:\.self){u in
+     VStack(alignment:.leading,spacing:4){if let pic=NSImage(contentsOf:u){Image(nsImage:pic).resizable().scaledToFit()};Text(u.deletingPathExtension().lastPathComponent).font(.caption.bold());HStack{Button(m.image==u.path ? "Kiválasztva ✓":"Ezt választom"){m.chooseThumbnail(u)};Button("Nagyítás"){NSWorkspace.shared.open(u)}}
+      if let slot=ThumbnailJobs.names.firstIndex(of:u.lastPathComponent),!thumbnails.portraitIDs(version).isEmpty{
+       Menu("Portré csere"){ForEach(thumbnails.portraitIDs(version),id:\.self){i in Button("Képkocka \(i)"){thumbnails.swapPortrait(version,slot,i)}}}.disabled(thumbnails.running != nil)
+      }
+     }.padding(6).background(m.image==u.path ? Color.green.opacity(0.13):Color.white,in:RoundedRectangle(cornerRadius:10))
+    }}
+    Text("Ellenőrizd, hogy valóban Szimi szerepel rajta, a felirat hiteles és az egész arc látható.").font(.caption).foregroundStyle(.secondary)
+   }
+   if !m.candidates.isEmpty{
+    Text("Korábban készített változatok").font(.subheadline.bold())
+    LazyVGrid(columns:[GridItem(.adaptive(minimum:200))],spacing:12){ForEach(m.candidates,id:\.self){u in
+     VStack(alignment:.leading,spacing:4){if let pic=NSImage(contentsOf:u){Image(nsImage:pic).resizable().scaledToFit()};Text(u.deletingPathExtension().lastPathComponent).font(.caption.bold());HStack{Button(m.image==u.path ? "Kiválasztva ✓":"Ezt választom"){m.chooseThumbnail(u)};Button("Nagyítás"){NSWorkspace.shared.open(u)}}}.padding(6).background(m.image==u.path ? Color.green.opacity(0.13):Color.white,in:RoundedRectangle(cornerRadius:10))
+    }}
+   }else if thumbnails.candidates(version).isEmpty{Text("A kiválasztott verzióhoz még nincs három indexképváltozat.").font(.caption)}
+   Divider()
    Text("2. A v\(version) feltöltési csomagja").font(.headline)
    Text("Első sor a cím, alatta a leírás és a fejezetek. Csak az azonos verziójú 4K videó és magyar felirat tölthető fel.")
    TextEditor(text:$m.draft).frame(height:165).padding(6).background(.white).onChange(of:m.draft){_,_ in m.approved=false}
    HStack{
     Button("Piszkozat mentése"){_=m.save()}
-    Button("Indexkép…"){if let path=m.pick([.png,.jpeg]){m.image=path;m.approved=false}}
+    Button("Indexkép…"){if let path=m.pick([.png,.jpeg]){m.chooseThumbnail(URL(fileURLWithPath:path))}}
     Text(m.image.isEmpty ? "JPG vagy PNG":URL(fileURLWithPath:m.image).lastPathComponent)
     Button("Előzetes próbája"){m.run("preview")}
     Button("Végleges ellenőrzés"){m.run("check")}
@@ -129,7 +175,7 @@ struct YouTubePanel:View {
    }
    if m.busy {ProgressView().controlSize(.small)}
    Text(m.feedback).foregroundStyle(rose).textSelection(.enabled)
-  }.disabled(m.busy) .onAppear{if m.image.isEmpty{m.image=ExportFiles(version).thumbnail?.path ?? ""};if m.draft.isEmpty{m.draft=read(m.destination)};if m.channel.isEmpty{m.run("account")}}
+  }.disabled(m.busy) .onAppear{if m.image.isEmpty{let saved=UserDefaults.standard.string(forKey:m.selectedKey);m.image=saved.flatMap{exists(URL(fileURLWithPath:$0)) ? $0:nil} ?? ExportFiles(version).thumbnail?.path ?? ""};if m.draft.isEmpty{m.draft=read(m.destination)};if m.channel.isEmpty{m.run("account")}}
   .task(id:m.polls){
    guard m.polls>0 else{return}
    do{try await Task.sleep(for:.seconds(30))}catch{return}
