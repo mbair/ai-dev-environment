@@ -11,6 +11,6 @@ The official OpenAI guidance supports personal skills in `~/.agents/skills` and 
 
 ## Mandatory subscribe coverage • 2026-12-23
 
-Beauty by Szimi long-form YouTube edits require at least two separated appearances of the approved six-second subscribe animation, or at least three for 30 minutes and up. Cover every spoken subscription or notification-bell prompt, including in shorter edits. Use edited word times and listen for prompts missed by ASR. A single visible instance can cover consecutive mentions. Add non-overlapping instances at clear moments when needed, including an early reminder if prompts are clustered at the end. Preserve the Hungarian design and original click and chime. Verify the actual rendered picture, uninterrupted speech, effects and prompt coverage before handing off any preview or export.
+For long Hauls use the approved six-second subscribe animation near the beginning, middle and end. Show it once per continuous appeal including repeated wording and bell reminders. Cover separate appeals independently. Move redundant closing reminders to a clear midpoint away from price cards and product close-ups. Move the original effects with the overlay. Check edited speech, picture and audio. For other long formats keep at least two appearances, three from 30 minutes. In short videos follow each distinct appeal.
 
 For Apple Silicon, see tools/szimi-m4/README.md. Commit reusable workflow changes and tests to the shared video branch, excluding private media, receipts, transcripts, identifying logs and local environments.

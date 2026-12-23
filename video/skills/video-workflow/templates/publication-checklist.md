@@ -19,7 +19,7 @@
 - [ ] Minden bemutatott termékhez a helyes árcédula jelenik meg a megfelelő időpontban; nincs hiányzó vagy téves ár.
 - [ ] Az árcédulák a jóváhagyott dizájnt és színeket használják, jól olvashatók, megfelelő ideig látszanak, és a kért animációval lépnek be, majd távoznak.
 - [ ] A Tesco-logó és minden más márkajelzés helyesen, tisztán jelenik meg.
-- [ ] A feliratkozó animációk külön időpontokban, megfelelő hanggal jelennek meg: legalább 2 alkalommal; 30 perces vagy hosszabb videónál 3 alkalommal.
+- [ ] A hosszú Haul videóban az elején, a közepe táján és a végén jelenjen meg a jóváhagyott hatmásodperces feliratkozási animáció. Egy összefüggő kéréshez egyetlen megjelenés tartozik, az ismétlés és a csengő említése nem indítja újra. Önálló új felhívást külön kövess. A középső emlékeztető természetes szünetre essen, ne takarja a terméket és ne ütközzön az árral. A hanghatásokat együtt mozgasd a képpel. Ellenőrizd a kész kép és hang időzítését.
 - [ ] A feliratkozó animációk nem takarják a termékbemutatást, és nem fedik egymást.
 - [ ] Az átmenetek és hangeffektek illenek a képhez; a beszédet nem nyomják el.
 - [ ] Halk háttérzene hallható a videó alatt, a beszédnél megfelelően halkítva, természetes ismétlésekkel és lezárással.
@@ -57,4 +57,4 @@ Megjegyzések: [ide írd a nyitott pontokat vagy a „Nem alkalmazható” téte
 - [ ] Preflight and full-render errors propagate to the shared status immediately. Preparation is not reported as full-render progress.
 - [ ] Large media loads were verified; the final export was checked independently of source-code presence.
 
-- [ ] A Beauty by Szimi hosszú YouTube-videóiban legalább két külön időpontban, 30 perctől legalább háromszor jelenjen meg a jóváhagyott hatmásodperces feliratkozási animáció. Minden feliratkozásra vagy csengőre vonatkozó szóbeli felhíváskor legyen látható, rövid videóban is. Egy megjelenés több közeli említést is lefedhet. Ha a felhívások a végén vannak, kerüljön egy korai emlékeztető is. A vágott szóidőket és a tényleges hangot ellenőrizd. Ne legyen átfedés, terméktakarás vagy beszédkimaradás. Őrizd meg az eredeti grafikát, kattintást és csilingelést. Minden előzetes és export kész képén és hangján ellenőrizd az összes megjelenést.
+- [ ] A hosszú Haul videóban az elején, a közepe táján és a végén jelenjen meg a jóváhagyott hatmásodperces feliratkozási animáció. Egy összefüggő kéréshez egyetlen megjelenés tartozik, az ismétlés és a csengő említése nem indítja újra. Önálló új felhívást külön kövess. A középső emlékeztető természetes szünetre essen, ne takarja a terméket és ne ütközzön az árral. A hanghatásokat együtt mozgasd a képpel. Ellenőrizd a kész kép és hang időzítését.

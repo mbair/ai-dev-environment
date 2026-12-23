@@ -19,7 +19,10 @@ def build(p,d):
  ctas=[t*2 for t in a['ctas']]
  assert all(type(t)==int and 300<=t<=length-720 for t in ctas)
  assert len(ctas)>=(3 if length>=108000 else 2) and all(j-i>=360 for i,j in zip(ctas,ctas[1:]))
- assert all(any(.45<=s-t/60<=5.5 for t in ctas) for s in a['spokenSeconds'])
+ import runpy
+ validate=runpy.run_path(str(Path(__file__).with_name('cta.py')))['validate']
+ errors=validate(length/60,[t/60 for t in ctas],a['spokenSeconds'],True,a.get('promptStarts'))
+ if errors:raise ValueError(errors)
  sel='+'.join(f'between(n,{2*i},{2*j-1})' for i,j in spans)
  pts='N';k=last=0;en=[]
  for t,n in a['events']:
