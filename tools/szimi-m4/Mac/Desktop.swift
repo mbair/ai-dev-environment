@@ -40,6 +40,8 @@ final class DeskModel: ObservableObject {
  @Published var cuts:[Cut]=[]
  @Published var current:Cut?
  var drafts:[Int:(String,Double?)]=[:]
+ var sizes:[Int:Int]=[:]
+ var maps:[Int:Scenes]=[:]
  var checked:[URL:(Date,Bool)]=[:]
  func scan(){
   let ready=Cut.list().filter { cut in
@@ -47,20 +49,68 @@ final class DeskModel: ObservableObject {
    if let cached=checked[cut.url], cached.0==date {return cached.1}
    let asset=AVURLAsset(url:cut.url)
    let ok=asset.isPlayable && asset.duration.seconds>0 && !asset.tracks(withMediaType:.video).isEmpty
+   if ok {
+    let count=Int((asset.duration.seconds*30).rounded())
+    sizes[cut.id]=count
+    maps[cut.id]=Scenes(project,cut.id,count)
+   }
    checked[cut.url]=(date,ok)
    return ok
   }
   if cuts != ready {cuts=ready}
   if current == nil || !ready.contains(where:{$0==current}) {select(ready.first)}
  }
+ var pending:(frame:Int,rate:Float)?
+ var anchor:(origin:Int,frame:Int,key:Int,landed:Int)?
+ var observer:NSKeyValueObservation?
  func select(_ cut:Cut?){
   guard cut != current else{return}
+  let seconds=player.currentTime().seconds
+  let frame=pending?.frame ?? (seconds.isFinite ? max(0,Int(floor(seconds*30+0.0001))) : 0)
+  let rate=pending?.rate ?? player.rate
+  observer=nil
   player.pause()
-  if let old=current {drafts[old.id]=(note,mark)}
+  player.currentItem?.cancelPendingSeeks()
+  pending=nil
+  let previous=current
+  if let old=previous {drafts[old.id]=(note,mark)}
   current=cut
   let draft=drafts[cut?.id ?? 0]
   note=draft?.0 ?? ""; mark=draft?.1; message="";saved=[]
-  player.replaceCurrentItem(with:cut.map{AVPlayerItem(url:$0.url)})
+  guard let target=cut else{player.replaceCurrentItem(with:nil);anchor=nil;return}
+  let item=AVPlayerItem(url:target.url)
+  player.replaceCurrentItem(with:item)
+  guard let old=previous else{return}
+  var dest=min(frame,max(0,(sizes[target.id] ?? 1)-1))
+  if let from=maps[old.id],let to=maps[target.id] {
+   let index=min(frame,from.frames.count-1)
+   if anchor?.landed != index {anchor=(old.id,index,from.frames[index],index)}
+   if let point=anchor {
+    let (pos,exact)=to.locate(point.key)
+    dest=target.id==point.origin ? point.frame : pos
+    anchor?.landed=dest
+    if !exact {message="Ezt a részt kivágtuk. A legközelebbi megmaradt képkockát mutatom."}
+   }
+  } else {
+   anchor=nil
+   message="Nincs pontos vágási lista. Az azonos időponthoz ugrottam."
+  }
+  let landing=dest
+  pending=(landing,rate)
+  observer=item.observe(\.status,options:[.initial,.new]){[weak self] item,_ in
+   DispatchQueue.main.async {
+    guard let self=self,self.player.currentItem === item,self.observer != nil,item.status != .unknown else{return}
+    self.observer=nil
+    guard item.status == .readyToPlay else{self.pending=nil;self.message="Az előzetes nem tölthető be.";return}
+    self.player.seek(to:CMTime(value:Int64(landing),timescale:30),toleranceBefore:.zero,toleranceAfter:.zero){[weak self] ok in
+     DispatchQueue.main.async {
+      guard let self=self,self.player.currentItem === item else{return}
+      self.pending=nil
+      if ok && rate>0 && self.page==3 {self.player.rate=rate}
+     }
+    }
+   }
+  }
  }
  @Published var note = ""
  @Published var mark:Double?
@@ -138,7 +188,7 @@ struct Desk:View {
  var review:some View {
   VStack(alignment:.leading,spacing:10){
    if model.current != nil {
-    MoviePane(player:model.player).id(model.current?.id).aspectRatio(16/9,contentMode:.fit).frame(maxHeight:410).background(.black).clipShape(RoundedRectangle(cornerRadius:14))
+    MoviePane(player:model.player).aspectRatio(16/9,contentMode:.fit).frame(maxHeight:410).background(.black).clipShape(RoundedRectangle(cornerRadius:14))
     HStack{
      Button("Jelenet megjelölése"){
       model.player.pause();let t=model.player.currentTime().seconds

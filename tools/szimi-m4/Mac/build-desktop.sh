@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 app="$(mktemp -d)/Szimi Studio.app"
 mkdir -p "$app/Contents/MacOS"
-swiftc -target arm64-apple-macos14.0 -parse-as-library -swift-version 5 -module-cache-path "$PWD/.local/modules-menu" Mac/Desktop.swift -o "$app/Contents/MacOS/SzimiStudio"
+swiftc -target arm64-apple-macos14.0 -parse-as-library -swift-version 5 -module-cache-path "$PWD/.local/modules-menu" Mac/Desktop.swift Mac/Scenes.swift -o "$app/Contents/MacOS/SzimiStudio"
 cat > "$app/Contents/Info.plist" <<'PL'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

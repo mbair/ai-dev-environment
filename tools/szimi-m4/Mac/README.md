@@ -46,3 +46,8 @@ A .hang/bin/python Mac/awake.py preview az aktív helyi projekt ellenőrzött Mu
 
 ## Előzetesek váltása
 A Studio megnyitáskor az aktív epizód 04-Elozetes könyvtárában található legnagyobb sorszámú, lejátszható Szimi-Haul-vN.mp4 fájlt választja. A verziószám pozitív egész szám. A lista két másodpercenként frissül. Az Előzetes menüből választhatsz, a Legfrissebb gomb visszavisz a legújabbhoz. A program új fájl érkezésekor nem szakítja meg a megtekintést. A Szimi-Haul-vN.hu.srt, Arak-vN.tsv és a jelenetkérések a kiválasztott verzióhoz tartoznak. Az el nem mentett piszkozatok csak az ablak nyitva tartása alatt maradnak meg. A Kész videó oldalon továbbra is a külön v4 export található.
+
+## Jelenet összehasonlítása
+Az Előzetes menü és a Legfrissebb gomb az eredeti felvétel képkockáját követi. A szünet megmarad, lejátszás közben a váltás után folytatódik a videó. A kivágott részhez a legközelebbi megmaradt képkocka tartozik, erről jelzés jelenik meg. Megállított képnél az eredeti változatra visszatérve a kiinduló képkocka áll vissza, ismételt bevágásoknál is.
+
+A Scenes.swift a v1–v4 előzeteshez a Munka/v1 szerkesztési listáit, az újabbakhoz a Munka/vN/plan.json fájlt olvassa. A jelenlegi Haul séma 30 fps, 150 képkocka intró és 180 képkocka zárás. A hook az áthelyezett tartomány, a montage elemei egyenként húsz képkockás bevágások. Eltérő vágási sémánál bővítsd a leképezést. Hiányzó lista vagy eltérő hossz esetén az azonos időpontra váltásról üzenet jelenik meg. A bash Mac/test-scenes.sh a v1–v5 Haul helyi regressziós próbája, a személyes felvételek a gépen maradnak.
