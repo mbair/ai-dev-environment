@@ -20,9 +20,8 @@ final class PublisherModel:ObservableObject {
  @Published var adsChecked=false
  @Published var remoteID=""
  @Published var polls=0
- var base:String {"Final-v\(version)/Haul-v\(version)-4K60"}
- var videoReady:Bool {exists(file(base+".mp4"))}
- var subtitlesReady:Bool {exists(file(base+".hu.srt"))}
+ var videoReady:Bool {ExportFiles(version).hasVideo}
+ var subtitlesReady:Bool {ExportFiles(version).hasSubtitle}
  func resetReview(){confirmedID="";reviewed=false;adsChecked=false}
  var destination:URL {file("YouTube/v\(version).txt")}
  func pick(_ types:[UTType])->String? {
@@ -99,9 +98,9 @@ struct YouTubePanel:View {
     Button("Végleges ellenőrzés"){m.run("check")}
    }
    HStack(spacing:18){
-    ForEach(["4K60 videó","Magyar SRT","Indexkép"].indices,id:\.self){i in
+    ForEach(["Végleges 4K60","Végleges SRT","Indexkép"].indices,id:\.self){i in
      let found=[m.videoReady,m.subtitlesReady,!m.image.isEmpty && exists(URL(fileURLWithPath:m.image))][i]
-     Label(["4K60 videó","Magyar SRT","Indexkép"][i],systemImage:found ? "checkmark.circle.fill":"minus.circle").foregroundStyle(found ? Color.green:Color.secondary)
+     Label(["Végleges 4K60","Végleges SRT","Indexkép"][i],systemImage:found ? "checkmark.circle.fill":"minus.circle").foregroundStyle(found ? Color.green:Color.secondary)
     }
    }
    Text("Az előzetes próbája a fejezeteket és a felirat időzítését vizsgálja. Egyik ellenőrzés sem tölt fel fájlt.").font(.caption)
@@ -130,7 +129,7 @@ struct YouTubePanel:View {
    }
    if m.busy {ProgressView().controlSize(.small)}
    Text(m.feedback).foregroundStyle(rose).textSelection(.enabled)
-  }.disabled(m.busy) .onAppear{if m.draft.isEmpty{m.draft=read(m.destination)};if m.channel.isEmpty{m.run("account")}}
+  }.disabled(m.busy) .onAppear{if m.image.isEmpty{m.image=ExportFiles(version).thumbnail?.path ?? ""};if m.draft.isEmpty{m.draft=read(m.destination)};if m.channel.isEmpty{m.run("account")}}
   .task(id:m.polls){
    guard m.polls>0 else{return}
    do{try await Task.sleep(for:.seconds(30))}catch{return}

@@ -26,11 +26,34 @@ struct Cut: Identifiable, Hashable {
   }.sorted{$0.id > $1.id}
  }
 }
-let finalMovie=file("Final-v4/Haul-v4-4K60.mp4")
-let finalSubs=finalMovie.deletingPathExtension().appendingPathExtension("hu.srt")
+struct ExportFiles {
+ let id:Int
+ init(_ id:Int){self.id=id}
+ var stem:String {"Final-v\(id)/Haul-v\(id)-4K60"}
+ var video:URL {file(stem+".mp4")}
+ var subtitle:URL {file(stem+".hu.srt")}
+ var thumbnail:URL? { ["jpg","jpeg","png"].map{file("YouTube/Szimi-Haul-v\(id)-indexkep."+$0)}.first(where:available) }
+ func available(_ url:URL)->Bool {
+  guard let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey]) else{return false}
+  return info.isRegularFile==true && info.isSymbolicLink != true && (info.fileSize ?? 0)>0
+ }
+ var hasSubtitle:Bool {available(subtitle)}
+ var hasVideo:Bool {
+  guard available(video),let info=try? video.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey]),let date=info.contentModificationDate,let size=info.fileSize else{return false}
+  if let last=Self.cache[video],last.0==date,last.1==size{return last.2}
+  let asset=AVURLAsset(url:video)
+  let valid=asset.isPlayable && asset.duration.seconds>0 && asset.tracks(withMediaType:.video).contains{t in
+   t.naturalSize==CGSize(width:3840,height:2160) && abs(t.nominalFrameRate-60)<0.1
+  } && !asset.tracks(withMediaType:.audio).isEmpty
+  Self.cache[video]=(date,size,valid)
+  return valid
+ }
+ private static var cache:[URL:(Date,Int,Bool)]=[:]
+ var status:String {hasVideo ? "v\(id) · Előzetes és végleges 4K60 elkészült" : "v\(id) · Csak az előzetes készült el"}
+}
 let notes = file("Munka/Jelenetkeresek")
 let rose = Color(red:0.63,green:0.21,blue:0.32)
-let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Kész videó","YouTube"]
+let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Végleges export","YouTube"]
 let hints = ["Kamerák és eredetik","Magyar szöveg","Blokkok egyeztetése","Lejátszás és kérés","Videó és felirat","Feltöltés és közzététel"]
 let icons = ["video","waveform","tag","play.rectangle","film","play.tv"]
 func stamp(_ t:Double)->String { String(format:"%02d:%02d.%03d",Int(t)/60,Int(t)%60,Int(t*1000)%1000) }
@@ -140,7 +163,7 @@ struct Desk:View {
    Text(project.lastPathComponent+"   /   HAUL").font(.caption.bold()).tracking(1).foregroundStyle(rose)
    Spacer()
    if let active=model.current {
-    Picker("Előzetes",selection:Binding(get:{active.id},set:{ n in
+    Picker("Verzió",selection:Binding(get:{active.id},set:{ n in
      if let choice=model.cuts.first(where:{$0.id==n}) {model.select(choice);refresh()}
     })){
      ForEach(model.cuts){ c in
@@ -156,7 +179,7 @@ struct Desk:View {
  func refresh(){
   model.scan()
   model.status = read(queue.appendingPathComponent("allapot.txt"))
-  if model.status.contains(" • 20") { model.status = model.status.hasPrefix("Kész") ? "Az utolsó feladat elkészült" : "Hiba • Nézd meg a feladatsort" }
+  if model.status.contains(" • 20") { model.status = model.status.hasPrefix("Kész") ? "Feladatsor · Utolsó művelet kész" : "Hiba • Nézd meg a feladatsort" }
   model.saved = ((try? fm.contentsOfDirectory(atPath:notes.path)) ?? []).filter{$0.hasSuffix(".txt") && read(notes.appendingPathComponent($0)).hasPrefix(movie.lastPathComponent+" • ")}.sorted().reversed()
  }
  func reveal(_ url:URL){ NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -237,9 +260,20 @@ struct Desk:View {
   case 3:review
   case 5:if let cut=model.current {YouTubePanel(version:cut.id).id(cut.id)} else {Text("Nincs kiválasztott verzió.")}
   default:
-   if exists(finalMovie){card("film","4K · 60 fps","A kész Haul videó megnyitása a Finderben. Feltöltés nem indul.","Videó mutatása"){reveal(finalMovie)}}
-   if exists(finalSubs){card("text.bubble","Magyar felirat","Ezt a fájlt külön töltsd fel a YouTube felirataihoz.","SRT mutatása"){reveal(finalSubs)}}
-   card("checklist","Publikálás előtt","Nézd át az ellenőrzőlistát és a mentett kéréseket. A kérések végrehajtása külön lépés.","Lista mutatása"){reveal(file("Kész anyag/Checklista.md"))}
+   if let cut=model.current {
+    let files=ExportFiles(cut.id)
+    card("play.rectangle","v\(cut.id) · Előzetes",cut.url.lastPathComponent,"Átnézés"){model.page=3}
+    if files.hasVideo {
+     card("film","v\(cut.id) · Végleges 4K60",files.video.lastPathComponent,"Videó mutatása"){reveal(files.video)}
+    } else {
+     Label(files.available(files.video) ? "A 4K60 fájl még nem lejátszható vagy nem megfelelő formátumú." : "A v\(cut.id) végleges 4K60 videója még nem készült el.",systemImage:"film")
+    }
+    if files.hasSubtitle {
+     card("text.bubble","v\(cut.id) · Végleges magyar felirat",files.subtitle.lastPathComponent,"SRT mutatása"){reveal(files.subtitle)}
+    } else {Label("A v\(cut.id) végleges magyar felirata még hiányzik.",systemImage:"captions.bubble")}
+    if let image=files.thumbnail {card("photo","v\(cut.id) · YouTube-indexkép",image.lastPathComponent,"Kép mutatása"){reveal(image)}}
+   } else {Text("Nincs kiválasztott verzió.")}
+   if exists(file("Kész anyag/Checklista.md")) {card("checklist","Közös ellenőrzőlista","Nézd át az ellenőrzőlistát és a mentett kéréseket. A kérések végrehajtása külön lépés.","Lista mutatása"){reveal(file("Kész anyag/Checklista.md"))}}
   }
  }
  var body:some View {
@@ -258,7 +292,13 @@ struct Desk:View {
    }.padding(20).frame(width:255).background(.white)
    ScrollView{
     VStack(alignment:.leading,spacing:15){
-     if model.page != 4 {versionBar} else {Text("Végleges export · v4").foregroundStyle(rose)}
+     versionBar
+     if let cut=model.current {
+      let files=ExportFiles(cut.id)
+      Label(files.status,systemImage:files.hasVideo ? "checkmark.circle.fill":"clock").font(.headline)
+       .foregroundStyle(files.hasVideo ? Color.green : rose)
+       .padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:10))
+     }
      Text(stages[model.page]).font(.system(size:30,weight:.bold,design:.serif))
      HStack{ForEach(0..<6){i in Capsule().fill(i==model.page ? rose : rose.opacity(0.13)).frame(height:4)}}
      if !model.message.isEmpty{Text(model.message).foregroundStyle(rose)}
