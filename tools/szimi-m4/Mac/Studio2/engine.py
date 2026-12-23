@@ -1,0 +1,379 @@
+"""Local Studio 2 worker. No network, no shell commands from project data."""
+from __future__ import annotations
+import argparse, contextlib, datetime, fcntl, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BIN = ROOT / ".local/bin"
+VIDEO = {".mov", ".mp4", ".m4v", ".mts"}
+PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
+ID = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[a-f0-9]{8})?")
+ACTIVE = {"queued", "running"}
+SCHEMA = 1
+
+def now(): return datetime.datetime.now(datetime.timezone.utc).isoformat()
+def digest(p):
+    with p.open("rb") as f: return hashlib.file_digest(f, "sha256").hexdigest()
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+def atomic(p, value):
+    with tempfile.NamedTemporaryFile(dir=p.parent, mode="w", encoding="utf-8", prefix=".state-", delete=False) as f:
+        json.dump(value, f, ensure_ascii=False, indent=2); f.flush(); os.fsync(f.fileno())
+    os.replace(f.name, p)
+    fd = os.open(p.parent, os.O_RDONLY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+def project(base, ident):
+    if not ID.fullmatch(ident): raise ValueError("Érvénytelen projektazonosító")
+    datetime.date.fromisoformat(ident[:10])
+    base = base.resolve(strict=True)
+    p = base / ident
+    if p.is_symlink() or p.resolve().parent != base: raise ValueError("Nem megengedett projektútvonal")
+    return p
+
+def child(p, relative):
+    r = p / relative
+    if not r.resolve().is_relative_to(p.resolve()) or any(x.is_symlink() for x in [r, *r.parents] if x != p and x.is_relative_to(p)):
+        raise ValueError("Nem megengedett fájlútvonal")
+    return r
+
+@contextlib.contextmanager
+def lock(p):
+    with child(p, ".lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+def load(p):
+    s = json.loads(child(p, "state.json").read_text())
+    if s.get("schema") != SCHEMA or s.get("id") != p.name or not isinstance(s.get("assets"), list) or not isinstance(s.get("jobs"), list) or not isinstance(s.get("revisions"), list):
+        raise ValueError("Ismeretlen vagy hibás projektállapot")
+    return s
+
+def save(p, s):
+    path = child(p, "state.json")
+    if path.exists(): atomic(child(p, "state.previous.json"), load(p))
+    atomic(path, s)
+
+def create(base, title):
+    base.mkdir(parents=True, exist_ok=True)
+    ident = datetime.date.today().isoformat() + "-" + uuid.uuid4().hex[:8]
+    p = project(base, ident); p.mkdir(mode=0o700)
+    for name in ("sources", "work", "revisions"): (p/name).mkdir()
+    s = dict(schema=SCHEMA, id=ident, title=title.strip()[:120] or "Új videó", created=now(), assets=[], jobs=[], revisions=[], activeRevision=None, decisions=[], approvals=[], deliveries=[])
+    save(p,s); return s
+
+def command(args, **kw):
+    return subprocess.run([str(x) for x in args], check=True, **kw)
+
+def probe(p):
+    return json.loads(command([BIN/"ffprobe","-v","error","-show_format","-show_streams","-of","json",p],capture_output=True).stdout)
+
+def check_media(p, info):
+    duration = float(info.get("format",{}).get("duration",0))
+    if duration <= 0 or not any(x["codec_type"]=="video" for x in info["streams"]): raise ValueError("Nem lejátszható videó")
+    for pos in (0, max(0,duration-.5)):
+        command([BIN/"ffmpeg","-nostdin","-v","error","-ss",str(pos),"-i",p,"-map","0:v:0","-frames:v","1","-f","null","-"],capture_output=True)
+    return duration
+
+def import_one(p, s, source):
+    src=Path(source)
+    if src.is_symlink() or not src.is_file(): raise ValueError("A forrás nem érhető el vagy nem normál fájl")
+    ext=src.suffix.lower()
+    if ext not in VIDEO|PHOTO: raise ValueError("Nem támogatott fájlformátum")
+    size=src.stat().st_size
+    if size<=0: raise ValueError("Üres forrás")
+    if shutil.disk_usage(p).free < size*2+2_000_000_000: raise ValueError("Kevés szabad hely")
+    h=digest(src)
+    if any(a["sha256"]==h for a in s["assets"]): return
+    local=f"sources/{h}{ext}"; dst=child(p,local)
+    if not dst.exists():
+        fd,temp=tempfile.mkstemp(dir=dst.parent,prefix=".import-",suffix=ext)
+        with os.fdopen(fd,"wb") as out, src.open("rb") as inp:
+            shutil.copyfileobj(inp,out,4*1024*1024); out.flush(); os.fsync(out.fileno())
+        tmp=Path(temp)
+        if tmp.stat().st_size!=size or digest(tmp)!=h or digest(src)!=h: raise ValueError("Megváltozott forrás vagy másolási hiba")
+        if ext in VIDEO:
+            info=probe(tmp); check_media(tmp,info)
+        else:
+            meta=command(["/usr/bin/sips","-g","pixelWidth","-g","pixelHeight",tmp],capture_output=True).stdout.decode(errors="replace")
+            if not all(re.search(rf"{k}:\s*[1-9]\d*",meta) for k in ("pixelWidth","pixelHeight")): raise ValueError("A kép nem olvasható")
+        os.link(tmp,dst); tmp.unlink()
+    if digest(dst)!=h: raise ValueError("Sérült helyi másolat")
+    info=probe(dst) if ext in VIDEO else {}
+    duration=check_media(dst,info) if ext in VIDEO else 0
+    tags=info.get("format",{}).get("tags",{})
+    device=tags.get("com.apple.quicktime.model",tags.get("model","Ismeretlen"))
+    s["activeRevision"]=None
+    s["assets"].append(dict(id=h,sha256=h,path=local,name=src.name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,duration=duration,media=info.get("streams",[]),verified=True))
+    save(p,s)
+
+def finish(p,s,j,status,detail):
+    j.update(status=status,detail=detail,updated=now()); save(p,s)
+
+def progress(p,s,j,detail,done,total):
+    j.update(detail=detail,done=done,total=total,updated=now()); save(p,s)
+
+def task(p,s,kind,inputs,fn):
+    key=fingerprint(inputs)
+    for j in s["jobs"]:
+        if j["kind"]==kind and j["inputHash"]==key and j["status"]=="succeeded":
+            outputs=j.get("outputs")
+            if outputs is not None and all(child(p,x["path"]).is_file() and digest(child(p,x["path"]))==x["sha256"] for x in outputs): return
+        if j["status"] in ACTIVE: j.update(status="interrupted",detail="A korábbi munkamenet megszakadt.")
+    j=dict(id=uuid.uuid4().hex,projectID=s["id"],kind=kind,inputHash=key,status="running",detail="Előkészítés",done=0,total=1,updated=now())
+    s["jobs"].append(j); save(p,s)
+    try:
+        msg=fn(j)
+        j.setdefault("outputs",[])
+        finish(p,s,j,"succeeded",msg)
+    except Exception as e:
+        finish(p,s,j,"failed",str(e)[:800]); raise
+
+def import_files(p,s,paths):
+    # Repeated selection is always reverified; no reliance on source paths alone.
+    def run(j):
+        for i,path in enumerate(paths):
+            progress(p,s,j,f"Másolás és ellenőrzés ({i+1}/{len(paths)})",i,len(paths))
+            import_one(p,s,path)
+        j["outputs"]=[{"path":a["path"],"sha256":a["sha256"]} for a in s["assets"]]
+        progress(p,s,j,"Helyi másolatok ellenőrizve",len(paths),len(paths))
+        return "Biztonságosan leválaszthatod az importált forrást."
+    task(p,s,"import",dict(paths=paths,request=uuid.uuid4().hex),run)
+
+def ranges(segments,duration):
+    # Keep speech plus breathing room; only long interior silence is a cut candidate.
+    d=int(duration*1000)
+    intervals=[]
+    for seg in segments:
+        a=max(0,int(seg["start"]*1000)-350); b=min(d,int(seg["end"]*1000)+450)
+        if b<=a: continue
+        if intervals and a-intervals[-1][1]<2200: intervals[-1][1]=max(b,intervals[-1][1])
+        else: intervals.append([a,b])
+    if not intervals: raise ValueError("Nem találtam magyar beszédet.")
+    # Keep intro/outro and avoid excessive clipping near edges.
+    intervals[0][0]=0; intervals[-1][1]=d
+    return intervals
+
+def timestamp(ms):
+    h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); sec,ms=divmod(ms,1000)
+    return f"{h:02}:{m:02}:{sec:02},{ms:03}"
+
+def captions(segments, spans, excluded=()):
+    out=[]; offset=0
+    for a,b in spans:
+        for seg in segments:
+            if any(round(seg["start"]*1000)<y and round(seg["end"]*1000)>x for x,y in excluded): continue
+            start=max(a,round(seg["start"]*1000)); end=min(b,round(seg["end"]*1000))
+            if end<=start or not seg["text"].strip(): continue
+            start=offset+start-a; end=offset+end-a
+            if out: start=max(start,out[-1][1])
+            if end>start: out.append((start,end,seg["text"].strip()))
+        offset+=b-a
+    return "\n\n".join(f"{i}\n{timestamp(a)} --> {timestamp(b)}\n{t}" for i,(a,b,t) in enumerate(out,1))+"\n"
+
+def encode(p,source,spans,out,profile,progress_cb=lambda i,n:None):
+    pieces=[]
+    width,height,fps=(1280,720,30) if profile=="review" else (3840,2160,60)
+    codec=["-c:v","h264_videotoolbox","-b:v","5M"] if profile=="review" else ["-c:v","hevc_videotoolbox","-b:v","45M","-tag:v","hvc1"]
+    for i,(a,b) in enumerate(spans):
+        progress_cb(i,len(spans)); piece=out.parent/f"part-{i:04d}.mp4"
+        command([BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",str(a/1000),"-i",source,"-t",str((b-a)/1000),
+            "-map","0:v:0","-map","0:a:0","-vf",f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p",
+            *codec,"-allow_sw","0","-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-movflags","+faststart",piece],capture_output=True)
+        check_media(piece,probe(piece)); pieces.append(piece)
+    playlist=out.parent/"concat.txt"; playlist.write_text("".join(f"file '{x.name}'\n" for x in pieces))
+    command([BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-c","copy","-movflags","+faststart",out],capture_output=True)
+    info=probe(out); check_media(out,info)
+    command([BIN/"ffmpeg","-nostdin","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
+    return info
+
+def draft(p,s):
+    vids=[a for a in s["assets"] if a["role"]=="video"]
+    if len(vids)!=1: raise ValueError("Az új motor egykamerás technikai próbája támogatott. Több kamerához a szinkronizálási kapu még hiányzik.")
+    asset=vids[0]; source=child(p,asset["path"])
+    if digest(source)!=asset["sha256"]: raise ValueError("A forrás ellenőrzőösszege eltér.")
+    def run(j):
+        rev=max([r["id"] for r in s["revisions"]]+[0])+1
+        folder=child(p,f"revisions/v{rev}-{j['id'][:8]}"); folder.mkdir()
+        progress(p,s,j,"Magyar beszédfelismerés · helyi MLX",0,4)
+        env=dict(os.environ,PATH=str(BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
+        try:
+            command([sys.executable,ROOT/"Mac/mlx_job.py",source,folder],env=env,capture_output=True)
+        except subprocess.CalledProcessError as exc:
+            detail=exc.stderr.decode(errors="replace")
+            if "No Metal device" in detail: raise RuntimeError("A Metal GPU ebben a környezetben nem elérhető. Indítsd a Studio natív alkalmazásából.") from exc
+            raise RuntimeError("A magyar átírás nem sikerült: "+detail[-500:]) from exc
+        r=json.loads((folder/"transcript.json").read_text())
+        spans=ranges(r["segments"],asset["duration"])
+        plan=dict(schema=1,asset=asset["id"],timebase=1000,spans=spans,kind="technical",excluded=[])
+        atomic(folder/"plan.json",plan)
+        progress(p,s,j,"Blokkfotók helyi beolvasása (nyers OCR)",1,4)
+        for a in s["assets"]:
+            if a["role"]=="receiptCandidate":
+                text=command([BIN/"vision-ocr",child(p,a["path"])],capture_output=True).stdout.decode()
+                (folder/(a["id"]+".ocr.tsv")).write_text(text)
+        progress(p,s,j,"Beszéd és kép vágási próbája",2,4)
+        mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
+        start=time.monotonic()
+        info=encode(p,source,spans,mp4,"review")
+        srt.write_text(captions(r["segments"],spans),encoding="utf-8")
+        progress(p,s,j,"Dekódolás és ellenőrzőösszeg kész",3,4)
+        artifacts=[]
+        for kind,path in [("technicalPreview",mp4),("draftSubtitle",srt)]:
+            artifacts.append(dict(kind=kind,path=str(path.relative_to(p)),size=path.stat().st_size,sha256=digest(path),verified=True))
+        s["revisions"].append(dict(id=rev,parent=s["activeRevision"],plan=plan,inputHash=fingerprint(plan),artifacts=artifacts,renderSeconds=round(time.monotonic()-start,2),duration=float(info["format"]["duration"]),contentApproved=False,transcript=str((folder/"transcript.json").relative_to(p))))
+        s["activeRevision"]=rev
+        j["outputs"]=artifacts
+        progress(p,s,j,"Technikai vágási próba elkészült",4,4)
+        return "Megnézhető. Arculat, árak, nyitány és tartalmi ellenőrzés még hiányzik; nem publikálható."
+    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"engine":1},run)
+
+def exclusion(spans, start, end):
+    """Project a half-open edited-time interval onto immutable source spans."""
+    total=sum(b-a for a,b in spans)
+    if not 0<=start<end<=total or total-(end-start)<1000:
+        raise ValueError("A kivágás határai nem megfelelőek; maradjon legalább 1 másodperc.")
+    offset=0; kept=[]; removed=[]
+    for a,b in spans:
+        n=b-a
+        lo=max(0,start-offset); hi=min(n,end-offset)
+        if lo<hi:
+            removed.append([a+lo,a+hi])
+            if lo>0: kept.append([a,a+lo])
+            if hi<n: kept.append([a+hi,b])
+        else: kept.append([a,b])
+        offset+=n
+    return kept,removed
+
+def edit(p,s,revision,start,end):
+    parent=next((r for r in s["revisions"] if r["id"]==revision),None)
+    if not parent or s["activeRevision"]!=revision: raise ValueError("A kijelölt változat már nem aktív")
+    plan=parent["plan"]; spans,removed=exclusion(plan["spans"],start,end)
+    asset=next(a for a in s["assets"] if a["id"]==plan["asset"])
+    source=child(p,asset["path"])
+    if digest(source)!=asset["sha256"]: raise ValueError("A forrás megváltozott")
+    transcript_path=parent.get("transcript") or str(Path(parent["artifacts"][0]["path"]).parent/"transcript.json")
+    prior=child(p,transcript_path)
+    transcript=json.loads(prior.read_text())
+    newplan={**plan,"spans":spans,"excluded":plan["excluded"]+removed}
+    def run(j):
+        rev=max(r["id"] for r in s["revisions"])+1
+        folder=child(p,f"revisions/v{rev}-{j['id'][:8]}");folder.mkdir()
+        atomic(folder/"plan.json",newplan)
+        progress(p,s,j,"Kivágás alkalmazása az eredeti képhez és hanghoz",0,3)
+        mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
+        begin=time.monotonic(); info=encode(p,source,spans,mp4,"review")
+        progress(p,s,j,"Felirattartományok frissítése",1,3)
+        srt.write_text(captions(transcript["segments"],spans,newplan["excluded"]),encoding="utf-8")
+        artifacts=[dict(kind=k,path=str(f.relative_to(p)),size=f.stat().st_size,sha256=digest(f),verified=True) for k,f in [("technicalPreview",mp4),("draftSubtitle",srt)]]
+        s["revisions"].append(dict(id=rev,parent=revision,plan=newplan,inputHash=fingerprint(newplan),artifacts=artifacts,renderSeconds=round(time.monotonic()-begin,2),duration=float(info["format"]["duration"]),contentApproved=False,transcript=transcript_path))
+        s["activeRevision"]=rev
+        j["outputs"]=artifacts
+        s["decisions"].append(dict(kind="exclude",revision=revision,result=rev,source=removed,time=now()))
+        progress(p,s,j,"Új változat ellenőrizve · a korábbi megmaradt",3,3)
+        return "Kivágás elkészült; ellenőrizd a vágáshatárokat és a feliratot."
+    task(p,s,"edit",{"parent":revision,"plan":newplan},run)
+
+def restore(p,s,revision):
+    if any(j["status"] in ACTIVE for j in s["jobs"]): raise ValueError("Először várd meg a futó munkát.")
+    if not any(r["id"]==revision for r in s["revisions"]): raise ValueError("Ismeretlen változat")
+    s["activeRevision"]=revision
+    s["decisions"].append(dict(kind="restore",revision=revision,time=now()))
+    save(p,s)
+
+
+def benchmark(p,s):
+    vids=[a for a in s["assets"] if a["role"]=="video"]
+    if len(vids)!=1: raise ValueError("A rövid hardverpróbához egyetlen forrásvideó szükséges")
+    asset=vids[0];source=child(p,asset["path"])
+    if digest(source)!=asset["sha256"]:raise ValueError("Megváltozott forrás")
+    stream=next(x for x in asset["media"] if x["codec_type"]=="video")
+    if stream.get("color_transfer") in {"smpte2084","arib-std-b67"}:raise ValueError("HDR forrás: külön színkonverziós ellenőrzés szükséges")
+    def run(j):
+        folder=child(p,f"work/benchmark-{j['id']}");folder.mkdir()
+        progress(p,s,j,"Legfeljebb 5 mp · HEVC VideoToolbox 4K60",0,2)
+        out=folder/"benchmark-only.mp4"
+        begin=time.monotonic()
+        result=encode(p,source,[[0,min(5000,round(asset["duration"]*1000))]],out,"benchmark")
+        elapsed=time.monotonic()-begin
+        v=next(x for x in result["streams"] if x["codec_type"]=="video")
+        a=next(x for x in result["streams"] if x["codec_type"]=="audio")
+        if (v["width"],v["height"],v["codec_name"],v["codec_tag_string"],v["avg_frame_rate"])!=(3840,2160,"hevc","hvc1","60/1"):raise ValueError("Nem megfelelő 4K60 kimenet")
+        if abs(float(v["duration"])-float(a["duration"]))>0.05:raise ValueError("Hang és kép hossza eltér")
+        measured=dict(seconds=round(elapsed,3),frames=int(v["nb_frames"]),fps=round(int(v["nb_frames"])/elapsed,2),size=out.stat().st_size,sha256=digest(out),hardware="VideoToolbox (allow_sw=0)",sourceResolution=[stream["width"],stream["height"]])
+        atomic(folder/"measure.json",measured)
+        j["outputs"]=[{"path":str(out.relative_to(p)),"sha256":measured["sha256"]},{"path":str((folder/"measure.json").relative_to(p)),"sha256":digest(folder/"measure.json")}]
+        progress(p,s,j,"A rövid 4K60 próba dekódolása sikerült",2,2)
+        return f"4K60 próba: {measured['frames']} képkocka, {measured['seconds']} mp, {measured['fps']} fps. Nem végleges export."
+    task(p,s,"benchmark",{"asset":asset["id"],"profile":"4k60-test-v1"},run)
+
+
+def analyze(p,s):
+    from multicam import sound,align,levels
+    vids=[a for a in s["assets"] if a["role"]=="video" and any(t["codec_type"]=="audio" for t in a["media"])]
+    if len(vids)<2:raise ValueError("A kamera-összehasonlításhoz két hangos videó szükséges")
+    def run(j):
+        folder=child(p,f"work/analysis-{j['id']}");folder.mkdir()
+        sounds={}
+        for i,a in enumerate(vids):
+            progress(p,s,j,f"Hangforrás vizsgálata {i+1}/{len(vids)}",i,len(vids)+1)
+            path=child(p,a["path"])
+            if digest(path)!=a["sha256"]:raise ValueError("Megváltozott forrás")
+            sounds[a["id"]]=sound(BIN/"ffmpeg",path)
+        comparisons=[]
+        for i,a in enumerate(vids):
+            for b in vids[i+1:]:
+                result=align(sounds[a["id"]],sounds[b["id"]])
+                result.update(first=a["id"],second=b["id"])
+                comparisons.append(result)
+        report=dict(sync=comparisons,sources=[dict(id=a["id"],levels=levels(sounds[a["id"]])) for a in vids],verified=False)
+        atomic(folder/"analysis.json",report)
+        j["outputs"]=[{"path":str((folder/"analysis.json").relative_to(p)),"sha256":digest(folder/"analysis.json")}]
+        s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons)}
+        progress(p,s,j,"Kamerák összevetése elkészült",len(vids)+1,len(vids)+1)
+        return f"{s['analysis']['strongPairs']}/{len(comparisons)} erős hangegyezés. A kép és a főhang ellenőrzése szükséges; nem választok mikrofont pusztán hangerő alapján."
+    task(p,s,"analysis",{"sources":[a["id"] for a in vids]},run)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--base",required=True,type=Path)
+    sub=parser.add_subparsers(dest="action",required=True)
+    sub.add_parser("create").add_argument("title")
+    imp=sub.add_parser("import"); imp.add_argument("id"); imp.add_argument("paths",nargs="+")
+    prep=sub.add_parser("prepare");prep.add_argument("id");prep.add_argument("paths",nargs="+")
+    dr=sub.add_parser("draft"); dr.add_argument("id")
+    rec=sub.add_parser("recover"); rec.add_argument("id")
+    ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
+    ana=sub.add_parser("analyze");ana.add_argument("id")
+    bm=sub.add_parser("benchmark");bm.add_argument("id")
+    rs=sub.add_parser("restore"); rs.add_argument("id"); rs.add_argument("revision",type=int)
+    args=parser.parse_args()
+    base=args.base
+    if args.action=="create": print(json.dumps(create(base,args.title),ensure_ascii=False)); return
+    p=project(base,args.id)
+    with lock(p):
+        s=load(p)
+        if args.action in {"import","prepare"}:
+            import_files(p,s,args.paths)
+            if args.action=="prepare":
+                with (base/".model.lock").open("a") as model_lock:
+                    fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    if len([a for a in s["assets"] if a["role"]=="video"])==1: draft(p,s)
+                    else: analyze(p,s)
+        elif args.action=="draft":
+            with (base/".model.lock").open("a") as model_lock:
+                fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                draft(p,s)
+        elif args.action=="benchmark": benchmark(p,s)
+        elif args.action=="analyze": analyze(p,s)
+        elif args.action=="edit": edit(p,s,args.revision,args.start,args.end)
+        elif args.action=="restore": restore(p,s,args.revision)
+        elif args.action=="recover":
+            for j in s["jobs"]:
+                if j["status"] in ACTIVE: j.update(status="interrupted",detail="A folyamat megszakadt; indítsd újra a feladatot.")
+            save(p,s)
+if __name__=="__main__":
+    try: main()
+    except Exception as e: print(str(e),file=sys.stderr); sys.exit(1)
