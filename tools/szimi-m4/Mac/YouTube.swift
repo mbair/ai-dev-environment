@@ -17,6 +17,13 @@ final class PublisherModel:ObservableObject {
  @Published var synthetic=false
  @Published var approved=false
  @Published var reviewed=false
+ @Published var adsChecked=false
+ @Published var remoteID=""
+ @Published var polls=0
+ var base:String {"Final-v\(version)/Haul-v\(version)-4K60"}
+ var videoReady:Bool {exists(file(base+".mp4"))}
+ var subtitlesReady:Bool {exists(file(base+".hu.srt"))}
+ func resetReview(){confirmedID="";reviewed=false;adsChecked=false}
  var destination:URL {file("YouTube/v\(version).txt")}
  func pick(_ types:[UTType])->String? {
   let dialog=NSOpenPanel()
@@ -35,9 +42,9 @@ final class PublisherModel:ObservableObject {
  func run(_ op:String){
   guard !busy else{return}
   let lines=draft.components(separatedBy:"\n")
-  let data:[String:Any]=["action":op,"project":day,"version":version,"title":lines.first ?? "","description":lines.dropFirst().joined(separator:"\n"),"image":image,"client":client,"channel":channel.components(separatedBy:" • ").last ?? "","kids":kids,"paid":paid,"synthetic":synthetic,"approved":op=="publish" ? reviewed:approved,"confirmedID":confirmedID]
+  let data:[String:Any]=["action":op,"project":day,"version":version,"title":lines.first ?? "","description":lines.dropFirst().joined(separator:"\n"),"image":image,"client":client,"channel":channel.components(separatedBy:" • ").last ?? "","kids":kids,"paid":paid,"synthetic":synthetic,"approved":op=="publish" ? (reviewed && adsChecked):approved,"confirmedID":confirmedID]
   guard let payload=try? JSONSerialization.data(withJSONObject:data) else{return}
-  if op=="connect" || op=="account"{channel="";confirmedID=""}
+  if op=="connect" || op=="account"{channel="";remoteID="";polls=0;resetReview();approved=false}
   busy=true;feedback=op=="connect" ? "Folytasd a Google bejelentkezési ablakában.":"Folyamatban… Maradjon nyitva a Studio."
   DispatchQueue.global(qos:.userInitiated).async { [self] in
    let p=Process(),input=Pipe(),output=Pipe()
@@ -51,8 +58,17 @@ final class PublisherModel:ObservableObject {
     DispatchQueue.main.async{ [self] in
      busy=false;feedback=msg.isEmpty ? "A YouTube modul nem válaszolt.":msg
      if p.terminationStatus==0 && msg.hasPrefix("Csatlakoztatva • "){channel=msg}
-     if op=="status" {confirmedID=p.terminationStatus==0 && msg.contains("private • processed • magyar felirat kész") ? String(msg.prefix(while:{$0 != " "})):"";reviewed=false}
-     if op=="publish"{reviewed=false;confirmedID=""}
+     if op=="upload" && p.terminationStatus==0 {
+      resetReview()
+      remoteID=msg.components(separatedBy:" • ").dropFirst().first ?? ""
+      polls=20
+     }
+     if op=="status" {
+      resetReview()
+      if p.terminationStatus==0 {remoteID=String(msg.prefix(while:{$0 != " "}))}
+      if p.terminationStatus != 0 || !msg.contains("private •") || msg.contains("failed") || msg.contains("rejected"){polls=0}
+      confirmedID=p.terminationStatus==0 && msg.contains("private • processed • magyar felirat kész") ? String(msg.prefix(while:{$0 != " "})):"";if !confirmedID.isEmpty{polls=0}}
+     if op=="publish"{resetReview()}
     }
    }catch{DispatchQueue.main.async{ [self] in busy=false;feedback="Nem indult a helyi YouTube modul."}}
   }
@@ -79,29 +95,49 @@ struct YouTubePanel:View {
     Button("Piszkozat mentése"){_=m.save()}
     Button("Indexkép…"){if let path=m.pick([.png,.jpeg]){m.image=path;m.approved=false}}
     Text(m.image.isEmpty ? "JPG vagy PNG":URL(fileURLWithPath:m.image).lastPathComponent)
-    Button("Ellenőrzés"){m.run("check")}
+    Button("Előzetes próbája"){m.run("preview")}
+    Button("Végleges ellenőrzés"){m.run("check")}
    }
+   HStack(spacing:18){
+    ForEach(["4K60 videó","Magyar SRT","Indexkép"].indices,id:\.self){i in
+     let found=[m.videoReady,m.subtitlesReady,!m.image.isEmpty && exists(URL(fileURLWithPath:m.image))][i]
+     Label(["4K60 videó","Magyar SRT","Indexkép"][i],systemImage:found ? "checkmark.circle.fill":"minus.circle").foregroundStyle(found ? Color.green:Color.secondary)
+    }
+   }
+   Text("Az előzetes próbája a fejezeteket és a felirat időzítését vizsgálja. Egyik ellenőrzés sem tölt fel fájlt.").font(.caption)
    if let pic=NSImage(contentsOfFile:m.image){Image(nsImage:pic).resizable().scaledToFit().frame(height:105)}
    Toggle("Gyerekeknek készült",isOn:$m.kids)
    Toggle("Fizetett promóciót tartalmaz",isOn:$m.paid)
    Toggle("Valósághű módosított vagy szintetikus tartalmat tartalmaz",isOn:$m.synthetic)
+   .onChange(of:[m.kids,m.paid,m.synthetic]){_,_ in m.approved=false}
    Toggle("Ellenőriztem a három nyilatkozatot, a jogokat és a feltöltési csomagot.",isOn:$m.approved)
-   Button("Privát feltöltés…"){m.confirm="upload"}.disabled(!m.approved || m.channel.isEmpty || m.image.isEmpty || !exists(file("Final-v\(version)/Haul-v\(version)-4K60.mp4")))
+   Button("Privát feltöltés…"){m.confirm="upload"}.disabled(!m.approved || m.channel.isEmpty || m.image.isEmpty || !m.videoReady || !m.subtitlesReady)
    Divider()
    Text("3. Közzététel").font(.headline)
-   Text("A hirdetéseket, a szerzői jogi és a hirdetőbarát tartalom ellenőrzését a YouTube Studióban nézd meg.")
+   Text("A privát feltöltés után a Studio 30 másodpercenként ellenőrzi a feldolgozást és a magyar feliratot, legfeljebb 10 percig, amíg ez a lap nyitva van. A hirdetéseket videónként ellenőrizd a YouTube Studióban.")
    HStack{
     Button("Állapot ellenőrzése"){m.run("status")}.disabled(m.channel.isEmpty)
     Link("YouTube Studio",destination:URL(string:"https://studio.youtube.com/")!)
    }
+   if m.remoteID.range(of:"^[A-Za-z0-9_-]{11}$",options:.regularExpression) != nil {
+    Link("Feltöltött videó megnyitása • Bevételszerzés és ellenőrzések",destination:URL(string:"https://studio.youtube.com/video/\(m.remoteID)/edit")!)
+   }
    if !m.confirmedID.isEmpty {
     Text("Videóazonosító • "+m.confirmedID)
-    Toggle("A bevételszerzést és a jogi ellenőrzéseket átnéztem.",isOn:$m.reviewed)
-    Button("Nyilvános közzététel…"){m.confirm="publish"}.disabled(!m.reviewed)
+    Toggle("Ellenőriztem a bevételszerzés állapotát és a tartalom közbeni hirdetéseket.",isOn:$m.adsChecked)
+    Toggle("Átnéztem a szerzői jogokat, a hirdetőbarát besorolást és a 4K minőséget.",isOn:$m.reviewed)
+    Button("Nyilvános közzététel…"){m.confirm="publish"}.disabled(!m.reviewed || !m.adsChecked)
    }
    if m.busy {ProgressView().controlSize(.small)}
    Text(m.feedback).foregroundStyle(rose).textSelection(.enabled)
-  }.disabled(m.busy).onAppear{m.draft=read(m.destination)}
+  }.disabled(m.busy) .onAppear{if m.draft.isEmpty{m.draft=read(m.destination)};if m.channel.isEmpty{m.run("account")}}
+  .task(id:m.polls){
+   guard m.polls>0 else{return}
+   do{try await Task.sleep(for:.seconds(30))}catch{return}
+   guard !Task.isCancelled,m.polls>0 else{return}
+   m.polls-=1
+   if !m.busy{m.run("status")}
+  }
   .alert(m.confirm=="upload" ? "Privát feltöltés a YouTube-ra?":"Nyilvánosan megjelenhet a videó?",isPresented:Binding(get:{!m.confirm.isEmpty},set:{_ in})){
    Button("Mégsem",role:.cancel){m.confirm=""}
    Button(m.confirm=="upload" ? "Privát feltöltés":"Közzététel"){let op=m.confirm;m.confirm="";m.run(op)}

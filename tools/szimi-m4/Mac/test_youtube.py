@@ -27,3 +27,14 @@ with TemporaryDirectory() as t:
   req=getattr(getattr(real,name)(),method)(**params)
   assert req.uri.startswith('https://')
 print('Offline checks OK')
+with TemporaryDirectory() as t:
+ f=Path(t)/'check.srt'
+ cue='1\n00:00:00,000 --> 00:00:01,000\nPróba'
+ f.write_text(cue)
+ assert validate_srt(f,2)==1
+ for bad in ('',cue+'\n\n2\nhibás',cue+'\n\n'+cue,cue.replace('01,000','03,000')):
+  f.write_text(bad)
+  try:validate_srt(f,2)
+  except Problem:pass
+  else:raise AssertionError
+print('SRT checks OK')

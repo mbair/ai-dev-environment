@@ -68,15 +68,34 @@ def check(p,d):
  duration=float(info['format']['duration'])
  require(any(x.get('width')==3840 and x.get('height')==2160 and x.get('avg_frame_rate')=='60/1' for x in info['streams']) and any(x['codec_type']=='audio' for x in info['streams']),'Ellenőrizd a 4K60 videót és a hangot.')
  require(chapters[-1]+10<=duration,'Túl rövid az utolsó fejezet.')
- times=re.findall(r'(?m)^(\d\d):(\d\d):(\d\d),(\d{3}) --> (\d\d):(\d\d):(\d\d),(\d{3})',srt.read_text(encoding='utf-8-sig'))
- end=0
- def sec(h,m,s,x):return int(h)*3600+int(m)*60+int(s)+int(x)/1000
- for t in times:
-  begin,stop=sec(*t[:4]),sec(*t[4:])
-  require(end<=begin<stop<=duration+.05,'Hibás felirat-időzítés.')
-  end=stop
- require(times,'Üres vagy hibás SRT.')
+ validate_srt(srt,duration)
  return video,srt,img,snippet
+def validate_srt(srt,duration):
+ text=srt.read_text(encoding='utf-8-sig').strip()
+ blocks=re.split(r'\n[ \t]*\n+',text)
+ end=0
+ stamp=r'(\d\d):([0-5]\d):([0-5]\d),(\d{3})'
+ def sec(h,m,s,x):return int(h)*3600+int(m)*60+int(s)+int(x)/1000
+ for i,block in enumerate(blocks,1):
+  lines=block.splitlines()
+  m=re.fullmatch(stamp+' --> '+stamp,lines[1]) if len(lines)>2 else None
+  require(m and lines[0].strip().isdigit() and block.count('-->')==1 and any(x.strip() for x in lines[2:]),f'Hibás SRT blokk ({i}).')
+  t=m.groups()
+  begin,stop=sec(*t[:4]),sec(*t[4:])
+  require(end<=begin<stop<=duration+.05,f'Hibás felirat-időzítés ({i}).')
+  end=stop
+ return len(blocks)
+def preview(p,d):
+ _,chapters=metadata(d)
+ v=d['version']
+ require(type(v)==int and v>0,'Nincs előzetes.')
+ base=p/'04-Elozetes'/f'Szimi-Haul-v{v}'
+ movie=base.with_suffix('.mp4')
+ require(movie.is_file(),'Nincs ilyen előzetes.')
+ duration=float(sp.check_output([root/'.local/bin/ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',movie]))
+ require(chapters[-1]+10<=duration,'A fejezetek túlnyúlnak az előzetesen.')
+ count=validate_srt(base.with_suffix('.hu.srt'),duration)
+ return f'Előzetes • {duration:.1f} mp • {len(chapters)} fejezet • {count} feliratblokk. A szöveg és az időzítések formátuma rendben.'
 def deliver(api,store,state,d,files):
  video,srt,img,snippet=files
  body=dict(snippet=snippet,status=dict(privacyStatus='private',selfDeclaredMadeForKids=d['kids'],containsSyntheticMedia=d['synthetic'],license='youtube'),paidProductPlacementDetails={'hasPaidProductPlacement':d['paid']})
@@ -102,6 +121,7 @@ def main(d):
  op=d['action']
  p=(root/d['project']).resolve()
  require(p.parent==root/'Videok' and p.is_dir(),'Hibás projekt.')
+ if op=='preview':return preview(p,d)
  if op=='check':
   check(p,d);return 'A fájlok és a fejezetek technikai ellenőrzése sikerült.'
  home.mkdir(parents=True,exist_ok=True)
@@ -117,11 +137,14 @@ def main(d):
   return 'Feltöltve • '+vid+' • Ellenőrizd a feldolgozást.'
  require(op in ['status','publish'] and state.get('caption'),'Még nincs teljes feltöltés.')
  vid=state['id']
- item=api.videos().list(part='snippet,status',id=vid).execute()['items'][0]
+ items=api.videos().list(part='snippet,status',id=vid).execute()['items']
+ require(len(items)==1,'A videó nem található a csatornán.')
+ item=items[0]
  require(item['snippet']['channelId']==ch,'Eltérő csatorna.')
  track=api.captions().list(part='snippet',videoId=vid).execute()['items']
- ok=any(x['id']==state['caption'] and x['snippet']['status']=='serving' for x in track)
+ ok=any(x['id']==state['caption'] and x['snippet'].get('language')=='hu' and not x['snippet'].get('isDraft',False) and x['snippet']['status']=='serving' for x in track)
  status=item['status']
+ if op=='status' and status.get('publishAt'):return f'{vid} • A videó már időzítve van.'
  if op=='status':return f"{vid} • {status['privacyStatus']} • {status['uploadStatus']} • magyar felirat "+('kész' if ok else 'ellenőrizendő')
  require(d['confirmedID']==vid and d['approved'] and ok and status['uploadStatus']=='processed' and status['privacyStatus']=='private' and 'publishAt' not in status,'Csak ellenőrzött, feldolgozott privát videó tehető közzé.')
  writable={k:status[k] for k in ['license','embeddable','publicStatsViewable','selfDeclaredMadeForKids','containsSyntheticMedia'] if k in status}
