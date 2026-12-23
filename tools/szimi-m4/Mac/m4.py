@@ -134,20 +134,25 @@ def runjob(d):
  if kind in ('bench','ocr'):step('Vision',vision)
  if kind in ('bench','animation'):step('Chromium',chrome)
  atom(d/'result.json',dict(ok=all(r['ok'] for r in results.values()),seconds=round(time.monotonic()-t0,2),steps=results))
+def awake_job(d):
+ # Release at job end or when the worker dies, including unexpected termination.
+ with sp.Popen(['/usr/bin/caffeinate','-i','-w',str(os.getpid())]) as guard:
+  try:runjob(d)
+  finally:guard.terminate()
 def serve(parent):
  lock=(q/'.lock').open('a')
  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
  def dirs():return sorted(x for x in q.iterdir() if re.fullmatch(r'\d{8}-\d{6}-[a-f0-9]{8}',x.name) and not x.is_symlink() and x.is_dir())
  for d in dirs():
   if (d/'running').exists() and not (d/'result.json').exists():atom(d/'result.json',dict(ok=False,error='Megszakadt, küldd újra.'))
- atom(q/'worker.txt','master-v1 '+str(os.getpid()))
+ atom(q/'worker.txt','master-v2 '+str(os.getpid()))
  msg='Készen áll';last=''
  while os.getppid()==parent:
   if msg!=last:atom(q/'allapot.txt',msg);last=msg
   for d in dirs():
    if not (d/'job.json').is_file() or (d/'result.json').exists():continue
    try:
-    (d/'running').touch(exist_ok=False);runjob(d)
+    (d/'running').touch(exist_ok=False);awake_job(d)
    except Exception as e:atom(d/'result.json',dict(ok=False,error=str(e)[:600]))
    last=''
    msg=('Kész' if json.loads((d/'result.json').read_text())['ok'] else 'Hiba')+' • '+d.name
