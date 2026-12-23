@@ -1,0 +1,32 @@
+import unittest,tempfile
+from pathlib import Path
+import engine as e
+import receipts as r
+class ReceiptTests(unittest.TestCase):
+ def test_ocr(self):
+  raw="0.1\t0.2\t0.018\t0.9\tMinta termék\n0.8\t0.201\t0.018\t0.8\t1000 Ft\n0.2\t0.4\t0.01\t0.9\tKupon"
+  a=r.rows(raw);self.assertEqual(len(a),2);self.assertEqual(a[0]["text"],"Minta termék 1000 Ft");self.assertFalse(a[0]["verified"])
+ def test_suggestions(self):
+  raw=[dict(text="TESCO-GLOBAL"),dict(text="2,000 db * 799,00 Ft /db"),dict(text="HABTEJSZÍN 1 598 B00"),dict(text="KLUBKÁRTYA KEDVEZMÉNY 500 B00")]
+  result=r.suggestions(raw)
+  self.assertEqual(result[2]["suggestion"]["printedTotal"],"1598")
+  self.assertEqual(result[2]["suggestion"]["quantity"],"2.000")
+  self.assertNotIn("suggestion",result[3])
+  self.assertNotIn("suggestion",r.suggestions([dict(text="HAB 100 B00")])[0])
+ def test_money(self):
+  self.assertEqual(str(r.money("2,5")),"2.5")
+  for x in ["-3","1 000","NaN","1e3","Ft 500"]:
+   with self.assertRaises(ValueError):r.money(x)
+ def test_record(self):
+  with tempfile.TemporaryDirectory() as d:
+   base=Path(d);s=e.create(base,"Teszt");p=e.project(base,s["id"])
+   file=p/"sources"/"test.png";file.write_bytes(b"synthetic")
+   h=e.digest(file);s["assets"]=[dict(id=h,role="receiptCandidate",sha256=h,path="sources/test.png")]
+   report=p/"work"/"receipts.json";e.atomic(report,[dict(asset=h,lines=[dict(index=0,y=.5,text="Kitalált áru")])])
+   s["receiptScan"]=dict(path="work/receipts.json",sha256=e.digest(report));e.save(p,s)
+   with self.assertRaises(ValueError):r.record(p,s,h,0,"Minta","Tesztbolt","300","2","db","product","pending")
+   row=r.record(p,s,h,0,"Minta","Tesztbolt","300","2","db","product","confirmed")
+   self.assertTrue(row["verified"]);self.assertEqual(row["paid"],"300")
+   r.record(p,s,h,0,"Minta","Tesztbolt","200","2","db","product","confirmed")
+   self.assertEqual(len(s["receiptRows"]),1);self.assertEqual(len(s["decisions"]),2)
+if __name__=="__main__":unittest.main()

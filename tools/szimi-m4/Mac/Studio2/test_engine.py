@@ -58,6 +58,25 @@ class StudioTest(unittest.TestCase):
   with self.assertRaises(ValueError):e.selected_source(self.s,"b")
   with self.assertRaises(ValueError):e.selected_source(self.s,"unknown")
   self.assertEqual(e.selected_source(self.s,"a")["id"],"a")
+ def test_correction_revision(self):
+  folder=self.p/"revisions"/"seed";folder.mkdir()
+  video=folder/"technical-preview.mp4";video.write_bytes(b"synthetic-test")
+  original=folder/"transcript.json";e.atomic(original,{"segments":[{"start":1,"end":2,"text":"Hibás név"},{"start":3,"end":4,"text":"Marad"}]})
+  artifact={"kind":"technicalPreview","path":str(video.relative_to(self.p)),"size":video.stat().st_size,"sha256":e.digest(video),"verified":True}
+  plan={"asset":"a","spans":[[0,5000]],"excluded":[]}
+  self.s["revisions"]=[dict(id=1,plan=plan,artifacts=[artifact],duration=5,transcript=str(original.relative_to(self.p)))]
+  self.s["activeRevision"]=1;e.save(self.p,self.s)
+  with self.assertRaises(ValueError):e.correct(self.p,self.s,1,1000,1900,"Nem pontos")
+  e.correct(self.p,self.s,1,1000,2000,"Helyes név")
+  new=self.s["revisions"][-1]
+  self.assertEqual(self.s["activeRevision"],2)
+  self.assertEqual(new["artifacts"][0],artifact)
+  self.assertIn("Helyes név",e.child(self.p,new["artifacts"][1]["path"]).read_text())
+  self.assertIn("Hibás név",original.read_text())
+  seg=json.loads(e.child(self.p,new["transcript"]).read_text())["segments"]
+  self.assertIn("Helyes név",e.captions(seg,[[0,2500]]))
+  self.assertNotIn("Helyes név",e.captions(seg,[[2500,5000]]))
+  with self.assertRaises(ValueError):e.correct(self.p,self.s,1,1000,2000,"Régi")
  def test_task(self):
   fn=lambda j:"ok"
   e.task(self.p,self.s,"test",{"a":1},fn)

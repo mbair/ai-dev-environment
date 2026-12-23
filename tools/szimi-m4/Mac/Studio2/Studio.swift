@@ -33,8 +33,9 @@ struct CaptionLine:Identifiable,Equatable{
 struct Asset:Decodable,Identifiable,Equatable { let id:String; let name:String;let path:String;let role:String;let device:String;let size:Int64;let duration:Double;let verified:Bool }
 struct Job:Decodable,Identifiable,Equatable {let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
-struct Revision:Decodable,Identifiable,Equatable {let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool}
-struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?}
+struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
+struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool}
+struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
  var final:URL {project.appendingPathComponent("Final-v\(id)/Haul-v\(id)-4K60.mp4")}
@@ -57,6 +58,9 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var error=""
  @Published var newTitle=""
  @Published var creating=false
+ @Published var importingDevice=false
+ @Published var reviewingReceipts=false
+ @Published var editingPackage=false
  @Published var technical=false
  @Published var selections:[URL]=[]
  @Published var finalReady=false
@@ -65,6 +69,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var lines:[CaptionLine]=[]
  @Published var selectedLine:CaptionLine?
  @Published var editConfirmation=false
+ @Published var correctingCaption=false
+ @Published var correctedText=""
  @Published var playTime:Double=0
  @Published var duration:Double=0
  @Published var maps:[Int:Scenes]=[:]
@@ -74,9 +80,12 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  private var pendingSeek:NSKeyValueObservation?
  private var mediaToken=UUID()
  private var shownURL:URL?
+ private var shownSubtitle:URL?
+ private var shownPlan:EditPlan?
  private var child:Process?
  let player=AVPlayer()
  var project:Project? {projects.first{$0.id==selected}}
+ var localPackage:LocalPackage?{project?.packages?.last(where:{$0.revision==project?.activeRevision})}
  var activeRevision:Revision? {project?.revisions.first{$0.id==project?.activeRevision}}
  var currentJob:Job? {project?.jobs.last}
  var isWorking:Bool {busy || currentJob?.status=="running" || currentJob?.status=="queued"}
@@ -104,8 +113,20 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
    if self.legacyURL==nil, let r=self.activeRevision, let p=self.project,
       let a=r.artifacts.first(where:{$0.kind=="technicalPreview" && $0.verified}){
     let u=base.appendingPathComponent(p.id).appendingPathComponent(a.path)
-    if self.shownURL != u {self.install(u);self.duration=r.duration
-     if let sub=r.artifacts.first(where:{$0.kind=="draftSubtitle"}) {self.setSubtitle(read(base.appendingPathComponent(p.id).appendingPathComponent(sub.path)))}
+    if self.shownURL != u {
+     let previously=self.shownPlan, seconds=self.player.currentTime().seconds, rate=self.player.rate
+     self.install(u);self.duration=r.duration
+     if let old=previously,let next=r.plan,old.asset==next.asset,seconds.isFinite{
+      let (position,exact)=Self.mapPosition(seconds,from:old,to:next)
+      let token=self.mediaToken
+      Task{await self.player.seek(to:CMTime(seconds:min(max(0,position),max(0,r.duration-0.05)),preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero);if token==self.mediaToken && rate>0{self.player.play()}}
+      if !exact{self.error="Ez a mondat már nincs a változatban; a legközelebbi megtartott részhez ugrottam."}
+     }
+    }
+    self.shownPlan=r.plan
+    if let sub=r.artifacts.first(where:{$0.kind=="draftSubtitle"}) {
+     let path=base.appendingPathComponent(p.id).appendingPathComponent(sub.path)
+     if self.shownSubtitle != path {self.shownSubtitle=path;self.setSubtitle(read(path))}
     }
    }
   }
@@ -123,7 +144,18 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   if project?.activeRevision != nil {stage = .review}
   else if project?.jobs.last?.status=="running" {stage = .processing}
  }
- func stop(){auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
+ static func mapPosition(_ seconds:Double,from old:EditPlan,to new:EditPlan)->(Double,Bool){
+  var remaining=max(0,Int(seconds*1000)), source=old.spans.last?.last ?? 0
+  for s in old.spans where s.count==2{let length=s[1]-s[0];if remaining<length{source=s[0]+remaining;break};remaining-=length}
+  var offset=0,nearest=0,distance=Int.max
+  for s in new.spans where s.count==2{
+   if s[0]<=source && source<s[1]{return(Double(offset+source-s[0])/1000,true)}
+   for (t,pos) in [(s[0],offset),(s[1]-1,offset+s[1]-s[0]-1)]{if abs(t-source)<distance{distance=abs(t-source);nearest=pos}}
+   offset+=s[1]-s[0]
+  }
+  return(Double(nearest)/1000,false)
+ }
+ func stop(){shownSubtitle=nil;shownPlan=nil;auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
  func choose(){
   let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.allowsMultipleSelection=true
   panel.message="Jelöld ki a kamerafelvételeket és a blokkfotókat. Mappát is választhatsz."
@@ -142,6 +174,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func setSubtitle(_ value:String){subtitle=value;lines=CaptionLine.parse(value);selectedLine=nil}
  func applyExclusion(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};stage = .processing;launch(["edit",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded()))]){_ in}}
+ func correctCaption(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};launch(["correct",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded())),correctedText]){_ in}}
  func restore(_ rev:Int){guard let p=project else{return};launch(["restore",p.id,String(rev)]){_ in}}
  func importSelected(){
   guard let p=project,!selections.isEmpty else{return}
@@ -149,12 +182,18 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   let count=p.assets.filter{$0.role=="video"}.count+selections.filter{["mov","mp4","m4v","mts"].contains($0.pathExtension.lowercased())}.count
   launch([count>=1 ? "prepare":"import",p.id]+selections.map(\.path)){[weak self] _ in self?.selections=[]}
  }
+ func preparePackage(){guard let p=project,let r=activeRevision else{return};launch(["package-trial",p.id,String(r.id)]){[weak self] _ in self?.stage = .details}}
+ func savePackage(_ title:String,_ description:String,_ chapters:String,_ chosen:Int){guard let p=project,let r=activeRevision else{return};launch(["package-save",p.id,String(r.id),title,description,chapters,String(chosen)]){_ in}}
+ func scanReceipts(){guard let p=project else{return};stage = .processing;launch(["receipt-scan",p.id]){_ in}}
+ func receiptReport()->[ReceiptReport]{guard let p=project,let scan=p.receiptScan,let data=try? Data(contentsOf:base.appendingPathComponent(p.id).appendingPathComponent(scan.path)) else{return []};return (try? JSONDecoder().decode([ReceiptReport].self,from:data)) ?? []}
+ func saveReceipt(_ asset:String,_ index:Int,_ name:String,_ store:String,_ paid:String,_ quantity:String,_ unit:String,_ kind:String){guard let p=project else{return};launch(["receipt-record",p.id,asset,String(index),name,store,paid,quantity,unit,kind,"confirmed"]){_ in}}
  func draft(){guard let p=project else{return};stage = .processing;launch(["draft",p.id]){_ in}}
  func listen(_ a:Asset){guard let p=project else{return};auditionPlayer.pause();audition=a;auditionPlayer.replaceCurrentItem(with:AVPlayerItem(url:base.appendingPathComponent(p.id).appendingPathComponent(a.path)))}
  func draftChosen(){guard let p=project,let a=audition else{return};auditionPlayer.pause();stage = .processing;launch(["draft",p.id,"--source",a.id]){_ in}}
 
  func brandSample(){guard let p=project else{return};stage = .processing;launch(["brand-sample",p.id]){_ in}}
  func analyze(){guard let p=project else{return};stage = .processing;launch(["analyze",p.id]){_ in}}
+ func exportTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["export-trial",p.id,String(r.id)]){_ in}}
  func benchmark(){guard let p=project else{return};stage = .processing;launch(["benchmark",p.id]){_ in}}
  func recover(){guard let p=project else{return};launch(["recover",p.id]){_ in}}
  func launch(_ args:[String],completion:@escaping(Data)->Void){
@@ -295,8 +334,12 @@ struct StudioView:View {
    .onReceive(timer){_ in m.refresh()}
    .onAppear{if let p=m.legacyProjects.first,m.project==nil && m.legacyURL==nil && m.selected==nil{m.openLegacy(p)}}
    .confirmationDialog("Kivágod ezt a mondatot?",isPresented:$m.editConfirmation,titleVisibility:.visible){Button("Kivágás új változatba",role:.destructive){m.applyExclusion()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvétel és a korábbi változat megmarad. A magyar feliratot az új vágáshoz igazítjuk.")}
+   .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500)}
    .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460)}
-   .sheet(isPresented:$m.technical){VStack(alignment:.leading,spacing:14){Text("Részletek és eszközök").font(.title2.bold());Label("Elkülönített fejlesztői változat",systemImage:"hammer");Text("Az eredeti Studio, a meglévő videók és YouTube-hitelesítés változatlan. Az új technikai vágási motor még nem publikálható produkciós rendszer.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))};Button("23 mp-es arculati próba"){m.technical=false;m.brandSample()}.disabled(m.busy || m.project==nil);Button("5 mp-es 4K60 hardverpróba"){m.technical=false;m.benchmark()}.disabled(m.busy || m.project?.assets.filter{$0.role=="video"}.count != 1);Button("Tesztprojektek mappája"){NSWorkspace.shared.open(base)};Button("Bezárás"){m.technical=false}}.padding(28).frame(width:510)}
+   .sheet(isPresented:$m.editingPackage){if let p=m.project,let draft=m.localPackage{PackageReviewView(folder:base.appendingPathComponent(p.id),draft:draft,onSave:{title,description,chapters,chosen in m.savePackage(title,description,chapters,chosen);m.editingPackage=false},onClose:{m.editingPackage=false})}}
+   .sheet(isPresented:$m.reviewingReceipts){if let p=m.project{ReceiptReviewView(projectDir:base.appendingPathComponent(p.id),assets:p.assets,report:m.receiptReport(),verified:p.receiptRows ?? [],onSave:{asset,index,name,store,paid,quantity,unit,kind in m.saveReceipt(asset,index,name,store,paid,quantity,unit,kind);m.reviewingReceipts=false},onClose:{m.reviewingReceipts=false})}}
+   .sheet(isPresented:$m.importingDevice){if let p=m.project{DeviceImportView(folder:base.appendingPathComponent(p.id).appendingPathComponent("work/usb-"+UUID().uuidString),onImport:{urls in m.selections.append(contentsOf:urls.filter{!m.selections.contains($0)});m.importingDevice=false},onClose:{m.importingDevice=false})}}
+   .sheet(isPresented:$m.technical){VStack(alignment:.leading,spacing:14){Text("Részletek és eszközök").font(.title2.bold());Label("Elkülönített fejlesztői változat",systemImage:"hammer");Text("Az eredeti Studio, a meglévő videók és YouTube-hitelesítés változatlan. Az új technikai vágási motor még nem publikálható produkciós rendszer.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))};Button("23 mp-es arculati próba"){m.technical=false;m.brandSample()}.disabled(m.busy || m.project==nil);Button("4K technikai export (max. 90 mp)"){m.technical=false;m.exportTrial()}.disabled(m.busy || m.activeRevision==nil || (m.activeRevision?.duration ?? 100)>90);Button("5 mp-es 4K60 hardverpróba"){m.technical=false;m.benchmark()}.disabled(m.busy || m.project?.assets.filter{$0.role=="video"}.count != 1);Button("Tesztprojektek mappája"){NSWorkspace.shared.open(base)};Button("Bezárás"){m.technical=false}}.padding(28).frame(width:510)}
  }
  func completed(_ stage:Stage)->Bool {
   if m.legacyURL != nil {return stage == .review && m.cut != nil}
@@ -309,7 +352,7 @@ struct StudioView:View {
    if m.legacyURL != nil {Card{VStack(alignment:.leading,spacing:8){Label("Korábbi projekt",systemImage:"archivebox").font(.headline);Text("Az eredeti anyag csak olvasható; új felvételhez hozz létre új projektet.")}}}
    else if let p=m.project{
     Card{VStack(alignment:.leading,spacing:14){
-     HStack{Image(systemName:"arrow.down.doc").font(.system(size:38)).foregroundStyle(accent);VStack(alignment:.leading){Text("Telefon, SD-kártya és blokkfotók").font(.title3.bold());Text("Helyi fájlok vagy mappák kiválasztása").foregroundStyle(.secondary)};Spacer();Button("Kiválasztás…"){m.choose()}.controlSize(.large).disabled(m.busy)}
+     HStack{Image(systemName:"arrow.down.doc").font(.system(size:38)).foregroundStyle(accent);VStack(alignment:.leading){Text("Telefon, SD-kártya és blokkfotók").font(.title3.bold());Text("Helyi fájlok vagy mappák kiválasztása").foregroundStyle(.secondary)};Spacer();Button("USB-eszköz…"){m.importingDevice=true}.controlSize(.large).disabled(m.busy);Button("Fájlok…"){m.choose()}.controlSize(.large).disabled(m.busy)}
      ForEach(m.selections,id:\.self){u in HStack{Image(systemName:"doc");Text(u.lastPathComponent);Spacer();Button{m.selections.removeAll{$0==u}}label:{Image(systemName:"minus.circle")}.buttonStyle(.plain).accessibilityLabel("Eltávolítás")}}
     }}
     Card{VStack(alignment:.leading,spacing:12){Text("Ellenőrzött helyi fájlok").font(.headline);if p.assets.isEmpty{Text("Még nincs importált anyag.").foregroundStyle(.secondary)};ForEach(p.assets){a in HStack{Image(systemName:a.role=="video" ? "video":"doc.text.viewfinder");VStack(alignment:.leading){Text(a.name).fontWeight(.medium);Text(a.role=="video" ? "\(time(a.duration)) · \(a.device)" : "Blokkfotó-jelölt").font(.caption).foregroundStyle(.secondary)};Spacer();Text(size(a.size)).foregroundStyle(.secondary);Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)}}}}
@@ -322,6 +365,14 @@ struct StudioView:View {
    if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy{Button("Megszakadt feladat ellenőrzése"){m.recover()}}}}}
    else{Card{Text("Még nincs feldolgozási feladat.")}}
    if m.currentJob?.kind=="import" && m.currentJob?.status=="succeeded"{Card{Status(title:"A kiválasztott fájlok helyben vannak. Leválaszthatod a forrást.",good:true)}}
+   if let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
+    Card{VStack(alignment:.leading,spacing:10){
+     Text("Blokkfotók és árak").font(.headline)
+     Text("\(p.assets.filter{$0.role=="receiptCandidate"}.count) blokkfotó · \(p.receiptRows?.count ?? 0) ellenőrzött tétel").foregroundStyle(.secondary)
+     HStack{Button(p.receiptScan==nil ? "Blokkok beolvasása":"Újraolvasás"){m.scanReceipts()}.disabled(m.isWorking);if p.receiptScan != nil{Button("Árak ellenőrzése"){m.reviewingReceipts=true}.buttonStyle(.borderedProminent).disabled(m.isWorking)}}
+     Text("Ellenőrizetlen ár nem kerül árkártyára. A kupon és betétdíj külön tétel.").font(.callout).foregroundStyle(.secondary)
+    }}
+   }
    if let p=m.project,p.assets.filter({$0.role=="video"}).count>1 {
     Card{VStack(alignment:.leading,spacing:12){
      Text("Hallgasd meg a kamerákat").font(.title3.bold())
@@ -354,7 +405,7 @@ struct StudioView:View {
       if geo.size.width>850{captionPanel.frame(width:285)}
      }
     }.frame(height:420)
-    if m.legacyURL==nil,let line=m.selectedLine{Card{VStack(alignment:.leading,spacing:8){Text("Kijelölt mondat").font(.headline);Text(line.text);Button("Ezt a mondatot kiveszem"){m.editConfirmation=true}.disabled(m.busy)}}}
+    if m.legacyURL==nil,let line=m.selectedLine{Card{VStack(alignment:.leading,spacing:8){Text("Kijelölt mondat").font(.headline);Text(line.text);HStack{Button("Felirat javítása"){m.correctedText=line.text;m.correctingCaption=true}.disabled(m.busy);Button("Ezt a mondatot kiveszem"){m.editConfirmation=true}.disabled(m.busy)}}}}
    }else{Card{Text("Még nincs megtekinthető változat. A Felvételek oldalon indíthatsz új projektet.")}}
   }
  }
@@ -380,6 +431,17 @@ struct StudioView:View {
      Card{VStack(alignment:.leading,spacing:12){if let img=NSImage(contentsOf:c.thumbnail){Image(nsImage:img).resizable().aspectRatio(contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:10))}else{Image(systemName:"photo").font(.largeTitle);Text("Ehhez a változathoz nincs kiválasztott indexkép.")};Text(read(c.metadata).components(separatedBy:"\n").first ?? "").font(.headline);Status(title:m.finalReady ? "Végleges 4K videó":"Végleges 4K videó hiányzik",good:m.finalReady);Status(title:"Végleges magyar felirat",good:exists(c.finalSrt));Status(title:"Indexkép",good:exists(c.thumbnail))}}.frame(width:340)
      Card{VStack(alignment:.leading,spacing:10){Text("Cím, leírás és fejezetek").font(.headline);Text(read(c.metadata).isEmpty ? "Nincs mentett adatlap.":read(c.metadata)).textSelection(.enabled);Text("Ellenőrzött, csak olvasható referencia. Szerkesztés az eredeti alkalmazásban.").foregroundStyle(.secondary)}}
     }
+   }else if let r=m.activeRevision,let p=m.project{
+    Card{VStack(alignment:.leading,spacing:12){
+     Label("v\(r.id) · Helyi piszkozat",systemImage:"doc.text").font(.headline)
+     if let d=m.localPackage{
+      HStack(alignment:.top,spacing:16){if d.images.indices.contains(d.chosen),let img=NSImage(contentsOf:base.appendingPathComponent(p.id).appendingPathComponent(d.images[d.chosen].path)){Image(nsImage:img).resizable().aspectRatio(16/9,contentMode:.fit).frame(width:280).clipShape(RoundedRectangle(cornerRadius:9))}
+       VStack(alignment:.leading,spacing:8){Text(d.title).font(.title3.bold());Text(d.description.isEmpty ? "A leírás még nincs megadva.":d.description).lineLimit(5);Button("Adatlap és képek szerkesztése"){m.editingPackage=true}.disabled(m.busy)}}
+     }else{Text("Készíts három változatlan képkockát, majd add meg az adatlapot.").foregroundStyle(.secondary);Button("Helyi adatlap előkészítése"){m.preparePackage()}.buttonStyle(.borderedProminent).disabled(m.busy)}
+     Status(title:"Technikai előzetes (nem végleges)",good:true)
+     Status(title:"Publikálható arculati csomag",good:false)
+     Text("Az adatlap változatonként külön mentődik. A teljes végleges videó és jóváhagyott indexkép hiányában nem indítható feltöltés.").font(.callout).foregroundStyle(.secondary)
+    }}
    }else{Card{Text("A teljes arculati és tartalmi előzetes hiányzik. Az új motor nem készít még publikálható csomagot.")}}
   }
  }

@@ -1,0 +1,97 @@
+"""Conservative local receipt evidence. OCR is never an approved price."""
+import re
+from decimal import Decimal, InvalidOperation
+import engine as e
+
+def rows(tsv):
+    boxes=[]
+    for line in tsv.splitlines():
+        bits=line.split("\t",4)
+        if len(bits)!=5:continue
+        try:x,y,h,c=map(float,bits[:4])
+        except ValueError:continue
+        if not (0<=x<=1 and 0<=y<=1 and 0<h<=1 and 0<=c<=1):continue
+        if bits[4].strip():boxes.append((x,y,h,c,bits[4].strip()))
+    groups=[]
+    for box in sorted(boxes,key=lambda z:z[1]):
+        if groups and abs(box[1]-groups[-1][0][1])<=min(.015,max(.003,min(box[2],groups[-1][0][2])*.35)):
+            groups[-1].append(box)
+        else:groups.append([box])
+    result=[]
+    for i,group in enumerate(groups):
+        raw=" ".join(x[4] for x in sorted(group))
+        result.append({"index":i,"text":raw,"confidence":round(min(x[3] for x in group),3),"y":round(sum(x[1] for x in group)/len(group),5),"verified":False})
+    return result
+
+def suggestions(lines):
+    # Recognize the printed Tesco line format conservatively. Do not mark as paid/verified:
+    # discounts may be on a different photo. Other stores stay manual.
+    store="Tesco" if any(re.search(r"\bTESCO[- ]GLOBAL\b",r["text"],re.I) for r in lines) else ""
+    for i,r in enumerate(lines):
+        raw=r["text"]
+        r["suggestedStore"]=store
+        if not store or re.search(r"kupon|kedvezm|discount|clubcard|bet[ée]t|visszav|összesen|fizetend",raw,re.I):continue
+        match=re.fullmatch(r"(.+?)\s+([0-9]+(?: [0-9]{3})*)\s+[ABCDE][0O]{2}",raw,re.I)
+        if not match:continue
+        name,amount=match.groups()
+        if not re.search(r"[A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]",name):continue
+        qty="1";unit="db"
+        if i:
+            prev=re.fullmatch(r"([0-9]+(?:[,.][0-9]+)?)\s*(db|kg|l)\s*\*\s*[0-9 ,]+\s*Ft\s*/\s*(db|kg|l)",lines[i-1]["text"],re.I)
+            if prev and prev.group(2).lower()==prev.group(3).lower():qty=prev.group(1).replace(",",".");unit=prev.group(2).lower()
+        r["suggestion"]={"name":name,"printedTotal":amount.replace(" ",""),"quantity":qty,"unit":unit}
+    return lines
+
+def money(value):
+    # This is explicit human input, not OCR; no guessed grouping or conversion.
+    if not isinstance(value,str) or not re.fullmatch(r"[0-9]+(?:[.,][0-9]{1,3})?",value.strip()):raise ValueError("Számot írj be szóköz és pénznem nélkül.")
+    try:d=Decimal(value.strip().replace(",","."))
+    except InvalidOperation:raise ValueError("Érvénytelen szám")
+    if not d.is_finite() or d<0 or d>100000000:raise ValueError("Érvénytelen érték")
+    return d
+
+def scan(p,s):
+    assets=[a for a in s["assets"] if a["role"]=="receiptCandidate"]
+    if not assets:raise ValueError("Nincs blokkfotó")
+    def run(j):
+        folder=e.child(p,"work/receipts-"+j["id"]);folder.mkdir()
+        reports=[]
+        for i,a in enumerate(assets):
+            e.progress(p,s,j,f"Blokkfotó olvasása {i+1}/{len(assets)}",i,len(assets))
+            path=e.child(p,a["path"])
+            if e.digest(path)!=a["sha256"]:raise ValueError("Megváltozott blokkfotó")
+            raw=e.command([e.BIN/"vision-ocr",path],capture_output=True).stdout.decode()
+            (folder/(a["id"]+".tsv")).write_text(raw)
+            reports.append({"asset":a["id"],"lines":suggestions(rows(raw))})
+        report=folder/"receipts.json";e.atomic(report,reports)
+        s["receiptScan"]={"path":str(report.relative_to(p)),"sha256":e.digest(report)}
+        j["outputs"]=[{"path":str(report.relative_to(p)),"sha256":e.digest(report)}]
+        e.progress(p,s,j,"Blokkok beolvasva; az árakat még ellenőrizni kell",len(assets),len(assets))
+        return f"{len(assets)} blokkfotó beolvasva. OCR-sor nem minősül igazolt árnak."
+    # Rescan permitted for an explicit new request. Human-confirmed rows remain.
+    import uuid
+    e.task(p,s,"receipt-scan",{"assets":[a["id"] for a in assets],"request":uuid.uuid4().hex},run)
+
+def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
+    if confirmed!="confirmed":raise ValueError("Ellenőrizd a fotót és a ténylegesen fizetett árat.")
+    if kind not in {"product","coupon","deposit","return","other"}:raise ValueError("Érvénytelen bizonylattípus")
+    name=name.strip();store=store.strip();unit=unit.strip()
+    if not name or not store or not unit or any(len(x)>120 for x in (name,store,unit)):raise ValueError("Név, üzlet és egység szükséges.")
+    paid=money(paid);qty=money(quantity)
+    if qty<=0:raise ValueError("A mennyiségnek pozitívnak kell lennie.")
+    scan=s.get("receiptScan")
+    if not scan or e.digest(e.child(p,scan["path"]))!=scan["sha256"]:raise ValueError("Újra kell olvasni a blokkot.")
+    import json
+    a=next((x for x in s["assets"] if x["id"]==asset_id and x["role"]=="receiptCandidate"),None)
+    if not a or e.digest(e.child(p,a["path"]))!=a["sha256"]:raise ValueError("Nem elérhető eredeti blokk.")
+    reports=json.loads(e.child(p,scan["path"]).read_text())
+    line=next((l for r in reports if r["asset"]==asset_id for l in r["lines"] if l["index"]==index),None)
+    if not line:raise ValueError("A bizonylatsor nem található.")
+    row={"id":e.fingerprint({"asset":asset_id,"index":index,"scan":scan["sha256"]}),"name":name,"store":store,"quantity":str(qty),"paid":str(paid),"unit":unit,"kind":kind,"evidence":{"asset":asset_id,"y":line["y"],"raw":line["text"],"scan":scan["sha256"]},"verified":True}
+    # Same evidence can be corrected; previous decision remains in history.
+    old=next((r for r in s.get("receiptRows",[]) if r["id"]==row["id"]),None)
+    if old:s["receiptRows"].remove(old)
+    s.setdefault("receiptRows",[]).append(row)
+    s["decisions"].append({"kind":"receiptVerification","before":old,"after":row,"time":e.now()})
+    e.save(p,s)
+    return row

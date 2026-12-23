@@ -1,0 +1,108 @@
+"""Resumable technical 4K export. Not a publication master (no complete arculat).
+Cache identity includes original content, precise source intervals, profile and engine.
+"""
+from pathlib import Path
+import math, time, uuid, shutil
+import engine as e
+
+PROFILE={"schema":1,"width":3840,"height":2160,"fps":60,"video":"hevc_videotoolbox","bitrate":"45M","softwareFallback":False,"color":"bt709","audio":"aac-48000-stereo"}
+CHUNK=5000
+
+def chunks(spans):
+    """Integer milliseconds -> exact frame boundaries on final 60 fps timeline."""
+    result=[]; elapsed=0
+    for a,b in spans:
+        if type(a) is not int or type(b) is not int or a<0 or b<=a:raise ValueError("Érvénytelen vágási tartomány")
+        while a<b:
+            end=min(b,a+CHUNK)
+            frames=round((elapsed+end-a)*60/1000)-round(elapsed*60/1000)
+            if frames>0:result.append((a,end,frames))
+            elapsed+=end-a;a=end
+    return result
+
+def frame_info(path,frames):
+    info=e.probe(path);v=next(x for x in info["streams"] if x["codec_type"]=="video")
+    if (v["width"],v["height"],v["avg_frame_rate"],v["codec_name"],v["codec_tag_string"],int(v.get("nb_frames",0)))!=(3840,2160,"60/1","hevc","hvc1",frames):
+        raise ValueError("A renderelt szakasz formátuma vagy képkockaszáma hibás.")
+    return info
+
+def cached(folder,key,frames):
+    import json
+    manifest=folder/"manifest.json"
+    try:
+        m=json.loads(manifest.read_text())
+        if m["key"]!=key or m["frames"]!=frames:return None
+        file=folder/m["file"]
+        if file.parent!=folder or file.is_symlink() or e.digest(file)!=m["sha256"]:return None
+        frame_info(file,frames)
+        return file
+    except (OSError,ValueError,KeyError,StopIteration,TypeError):return None
+
+def render_chunk(p,source,source_hash,a,b,n):
+    key=e.fingerprint({"source":source_hash,"range":[a,b],"frames":n,"profile":PROFILE})
+    folder=e.child(p,"work/cache4k/"+key);folder.mkdir(parents=True,exist_ok=True)
+    found=cached(folder,key,n)
+    if found:return found,True
+    file=folder/("part-"+uuid.uuid4().hex+".mp4")
+    e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",str(a/1000),"-i",source,"-map","0:v:0","-an","-vf",
+       "scale=3840:2160:force_original_aspect_ratio=decrease,pad=3840:2160:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60,tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p",
+       "-frames:v",str(n),"-c:v","hevc_videotoolbox","-allow_sw","0","-b:v","45M","-tag:v","hvc1","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart",file],capture_output=True)
+    frame_info(file,n)
+    e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",file,"-f","null","-"],capture_output=True)
+    e.atomic(folder/"manifest.json",{"key":key,"frames":n,"file":file.name,"sha256":e.digest(file)})
+    return file,False
+
+def render(p,s,revision):
+    r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
+    if not r:raise ValueError("A változat már nem aktív")
+    plan=r["plan"];duration=sum(b-a for a,b in plan["spans"])
+    if not 1000<=duration<=90000:raise ValueError("Ez kizárólag 1–90 másodperces fejlesztői próba. Teljes epizódexport tiltva.")
+    asset=next(a for a in s["assets"] if a["id"]==plan["asset"])
+    source=e.child(p,asset["path"])
+    if e.digest(source)!=asset["sha256"]:raise ValueError("A forrás megváltozott.")
+    video=next(x for x in asset["media"] if x["codec_type"]=="video")
+    if video.get("color_transfer") in {"smpte2084","arib-std-b67"}:raise ValueError("HDR képhez ellenőrzött színkonverzió szükséges.")
+    # Do not silently label non-BT.709 footage as BT.709.
+    if any(video.get(k) not in (None,"unknown","bt709") for k in ("color_space","color_transfer","color_primaries")):raise ValueError("A forrás színterét előbb ellenőrizni kell.")
+    if shutil.disk_usage(p).free < max(2_000_000_000,round(duration/1000*45_000_000/8*3)):raise ValueError("Kevés szabad hely.")
+    sub=next(x for x in r["artifacts"] if x["kind"]=="draftSubtitle")
+    if e.digest(e.child(p,sub["path"]))!=sub["sha256"]:raise ValueError("Megváltozott felirat")
+    request={"revision":revision,"plan":plan,"source":asset["sha256"],"subtitle":sub["sha256"],"profile":PROFILE}
+    def run(j):
+        folder=e.child(p,"work/export-trial-"+j["id"]);folder.mkdir()
+        all_chunks=chunks(plan["spans"]);parts=[];hits=0;begin=time.monotonic()
+        for i,(a,b,n) in enumerate(all_chunks):
+            e.progress(p,s,j,f"4K próba: szakasz {i+1}/{len(all_chunks)}",i,len(all_chunks)+2)
+            path,hit=render_chunk(p,source,asset["sha256"],a,b,n);hits+=hit;parts.append(path)
+        # Hard links to validated parts: no absolute concat paths or user input in filter strings.
+        import os
+        for i,f in enumerate(parts):os.link(f,folder/f"part-{i:04d}.mp4")
+        playlist=folder/"concat.txt";playlist.write_text("".join(f"file 'part-{i:04d}.mp4'\n" for i in range(len(parts))))
+        e.progress(p,s,j,"Hang összeállítása és normalizálása",len(parts),len(parts)+2)
+        # Audio assembled from original segments, one normalization pass and one AAC encode.
+        spans=plan["spans"]
+        split="".join(f"[as{i}]" for i in range(len(spans)))
+        if len(spans)>1:
+            graph=f"[1:a:0]asplit={len(spans)}{split};"
+            graph+=";".join(f"[as{i}]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS[a{i}]" for i,(a,b) in enumerate(spans))+";"
+            graph+="".join(f"[a{i}]" for i in range(len(spans)))+f"concat=n={len(spans)}:v=0:a=1,"
+        else:
+            a,b=spans[0];graph=f"[1:a:0]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS,"
+        graph+="loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+        out=folder/"4K60-technical-only.mp4"
+        e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
+        n=sum(c[2] for c in all_chunks)
+        e.progress(p,s,j,"A teljes próba dekódolása",len(parts)+1,len(parts)+2)
+        info=frame_info(out,n);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
+        diff=abs(float(v["duration"])-float(a["duration"]))
+        if diff>0.05:raise ValueError(f"A hang és kép eltérése {diff:.3f} mp")
+        e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
+        target=folder/"4K60-technical-only.hu.srt";shutil.copyfile(e.child(p,sub["path"]),target)
+        sec=round(time.monotonic()-begin,3)
+        measure={"seconds":sec,"frames":n,"cachedSections":hits,"sections":len(parts),"avDifference":diff,"fps":round(n/sec,2),"profile":PROFILE}
+        e.atomic(folder/"measure.json",measure)
+        j["outputs"]=[{"path":str(f.relative_to(p)),"sha256":e.digest(f)} for f in (out,target,folder/"measure.json")]
+        e.progress(p,s,j,"4K technikai próba ellenőrizve",len(parts)+2,len(parts)+2)
+        return f"4K technikai próba: {sec} mp, {n} képkocka, {hits}/{len(parts)} gyorsítótárazott szakasz. Nem publikálható."
+    # Explicit repeat is useful for cache recovery tests. Each output gets a unique directory.
+    e.task(p,s,"export-trial",dict(request=request,invocation=uuid.uuid4().hex),run)

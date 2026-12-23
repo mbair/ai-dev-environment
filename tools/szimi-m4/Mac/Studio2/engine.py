@@ -159,18 +159,21 @@ def timestamp(ms):
     h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); sec,ms=divmod(ms,1000)
     return f"{h:02}:{m:02}:{sec:02},{ms:03}"
 
-def captions(segments, spans, excluded=()):
+def caption_entries(segments, spans, excluded=()):
     out=[]; offset=0
     for a,b in spans:
-        for seg in segments:
+        for idx,seg in enumerate(segments):
             if any(round(seg["start"]*1000)<y and round(seg["end"]*1000)>x for x,y in excluded): continue
             start=max(a,round(seg["start"]*1000)); end=min(b,round(seg["end"]*1000))
             if end<=start or not seg["text"].strip(): continue
             start=offset+start-a; end=offset+end-a
             if out: start=max(start,out[-1][1])
-            if end>start: out.append((start,end,seg["text"].strip()))
+            if end>start: out.append((start,end,seg["text"].strip(),idx))
         offset+=b-a
-    return "\n\n".join(f"{i}\n{timestamp(a)} --> {timestamp(b)}\n{t}" for i,(a,b,t) in enumerate(out,1))+"\n"
+    return out
+
+def captions(segments, spans, excluded=()):
+    return "\n\n".join(f"{i}\n{timestamp(a)} --> {timestamp(b)}\n{t}" for i,(a,b,t,_) in enumerate(caption_entries(segments,spans,excluded),1))+"\n"
 
 def encode(p,source,spans,out,profile,progress_cb=lambda i,n:None):
     pieces=[]
@@ -284,6 +287,36 @@ def edit(p,s,revision,start,end):
         return "Kivágás elkészült; ellenőrizd a vágáshatárokat és a feliratot."
     task(p,s,"edit",{"parent":revision,"plan":newplan},run)
 
+def correct(p,s,revision,start,end,text):
+    parent=next((r for r in s["revisions"] if r["id"]==revision),None)
+    if not parent or s["activeRevision"]!=revision: raise ValueError("A kijelölt változat már nem aktív")
+    text=" ".join(text.split())
+    if not text or len(text)>1200 or "-->" in text: raise ValueError("Érvénytelen feliratszöveg")
+    plan=parent["plan"]
+    transcript=json.loads(child(p,parent["transcript"]).read_text())
+    matches=[idx for a,b,_,idx in caption_entries(transcript["segments"],plan["spans"],plan.get("excluded",[])) if a==start and b==end]
+    if len(matches)!=1: raise ValueError("A pontos mondat nem azonosítható. Válaszd ki újra.")
+    i=matches[0]
+    v=next(a for a in parent["artifacts"] if a["kind"]=="technicalPreview" and a["verified"])
+    if digest(child(p,v["path"]))!=v["sha256"]: raise ValueError("A videó ellenőrzőösszege eltér.")
+    def run(j):
+        rev=max(r["id"] for r in s["revisions"])+1
+        folder=child(p,f"revisions/v{rev}-{j['id'][:8]}");folder.mkdir()
+        transcript["segments"][i]["text"]=text
+        atomic(folder/"transcript.json",transcript)
+        atomic(folder/"plan.json",plan)
+        srt=folder/"technical-preview.hu.srt"
+        srt.write_text(captions(transcript["segments"],plan["spans"],plan.get("excluded",[])),encoding="utf-8")
+        artifacts=[v,dict(kind="draftSubtitle",path=str(srt.relative_to(p)),size=srt.stat().st_size,sha256=digest(srt),verified=True)]
+        s["revisions"].append(dict(id=rev,parent=revision,plan=plan,inputHash=fingerprint({"plan":plan,"transcript":digest(folder/"transcript.json")}),artifacts=artifacts,renderSeconds=0,duration=parent["duration"],contentApproved=False,transcript=str((folder/"transcript.json").relative_to(p))))
+        s["activeRevision"]=rev
+        s["decisions"].append(dict(kind="captionCorrection",revision=revision,result=rev,sourceSegment=i,time=now()))
+        j["outputs"]=artifacts
+        progress(p,s,j,"Felirat javítva új változatban",1,1)
+        return "A kép és hang változatlan. A kézi feliratjavítás megmarad a későbbi vágásoknál."
+    task(p,s,"correct",{"parent":revision,"start":start,"end":end,"text":text},run)
+
+
 def restore(p,s,revision):
     if any(j["status"] in ACTIVE for j in s["jobs"]): raise ValueError("Először várd meg a futó munkát.")
     if not any(r["id"]==revision for r in s["revisions"]): raise ValueError("Ismeretlen változat")
@@ -382,6 +415,13 @@ def main():
     dr=sub.add_parser("draft"); dr.add_argument("id"); dr.add_argument("--source")
     rec=sub.add_parser("recover"); rec.add_argument("id")
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
+    co=sub.add_parser("correct");co.add_argument("id");co.add_argument("revision",type=int);co.add_argument("start",type=int);co.add_argument("end",type=int);co.add_argument("text")
+    et=sub.add_parser("export-trial");et.add_argument("id");et.add_argument("revision",type=int)
+    sc=sub.add_parser("receipt-scan");sc.add_argument("id")
+    rc=sub.add_parser("receipt-record");rc.add_argument("id");rc.add_argument("asset");rc.add_argument("index",type=int)
+    for arg in ("name","store","paid","quantity","unit","kind","confirmed"):rc.add_argument(arg)
+    pk=sub.add_parser("package-trial");pk.add_argument("id");pk.add_argument("revision",type=int)
+    ps=sub.add_parser("package-save");ps.add_argument("id");ps.add_argument("revision",type=int);ps.add_argument("title");ps.add_argument("description");ps.add_argument("chapters");ps.add_argument("chosen",type=int)
     br=sub.add_parser("brand-sample");br.add_argument("id")
     ana=sub.add_parser("analyze");ana.add_argument("id")
     bm=sub.add_parser("benchmark");bm.add_argument("id")
@@ -403,10 +443,22 @@ def main():
             with (base/".model.lock").open("a") as model_lock:
                 fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 draft(p,s,args.source)
+        elif args.action in {"receipt-scan","receipt-record"}:
+            import receipts
+            if args.action=="receipt-scan":receipts.scan(p,s)
+            else:receipts.record(p,s,args.asset,args.index,args.name,args.store,args.paid,args.quantity,args.unit,args.kind,args.confirmed)
+        elif args.action in {"package-trial","package-save"}:
+            import package_trial
+            if args.action=="package-trial":package_trial.prepare(p,s,args.revision)
+            else:package_trial.save(p,s,args.revision,args.title,args.description,args.chapters,args.chosen)
+        elif args.action=="export-trial":
+            import export_trial
+            export_trial.render(p,s,args.revision)
         elif args.action=="brand-sample": brand_sample(p,s)
         elif args.action=="benchmark": benchmark(p,s)
         elif args.action=="analyze": analyze(p,s)
         elif args.action=="edit": edit(p,s,args.revision,args.start,args.end)
+        elif args.action=="correct": correct(p,s,args.revision,args.start,args.end,args.text)
         elif args.action=="restore": restore(p,s,args.revision)
         elif args.action=="recover":
             for j in s["jobs"]:

@@ -5,6 +5,10 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_engine.py
 "$py" Mac/Studio2/test_editorial.py
 "$py" Mac/Studio2/test_multicam.py
+"$py" Mac/Studio2/test_export_trial.py
+"$py" Mac/Studio2/test_receipts.py
+"$py" Mac/Studio2/test_package_trial.py
+"$py" Mac/Studio2/test_delivery_trial.py
 "$py" Mac/test_cta.py
 "$py" Mac/test_queue.py
 "$py" Mac/test_service.py
