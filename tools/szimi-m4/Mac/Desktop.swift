@@ -272,5 +272,5 @@ struct Desk:View {
  }
 }
 @main struct StudioDesk:App {
- var body:some Scene { Window("Beauty by Szimi  •  Videóstúdió",id:"studio"){Desk()}.defaultSize(width:1120,height:800) }
+ var body:some Scene { Window("Beauty by Szimi  •  Videóstúdió",id:"studio"){Desk().onAppear{if let u=Bundle.main.url(forResource:"SzimiStudio",withExtension:"icns"),let icon=NSImage(contentsOf:u){NSApp.applicationIconImage=icon}}}.defaultSize(width:1120,height:800) }
 }
