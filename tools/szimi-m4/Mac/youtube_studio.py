@@ -3,6 +3,8 @@ import sys,json,os,re,subprocess as sp,fcntl,hashlib
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'.local/youtube'))
+from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
@@ -26,17 +28,21 @@ def account(client=None):
   c=config.get('installed',{})
   require(c.get('auth_uri')=='https://accounts.google.com/o/oauth2/auth' and c.get('token_uri')=='https://oauth2.googleapis.com/token','A Google-tól letöltött asztali OAuth JSON szükséges.')
   flow=InstalledAppFlow.from_client_config(config,scope,autogenerate_code_verifier=True)
-  credentials=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=300,authorization_prompt_message=None,prompt='consent select_account',success_message='Visszaterhetsz a Szimi Studioba.')
+  credentials=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=300,authorization_prompt_message=None,access_type='offline',prompt='consent select_account',success_message='Visszaterhetsz a Szimi Studioba.')
   require(credentials.refresh_token,'Hiányzó Google-engedély.')
  else:
   raw=keychain.get_password(service,'channel')
   require(raw,'Először csatlakoztasd a csatornát.')
   credentials=Credentials.from_authorized_user_info(json.loads(raw),scope)
+ require(credentials.refresh_token and credentials.token_uri=='https://oauth2.googleapis.com/token','Csatlakoztasd újra a csatornát a Google-csatlakozás gombbal.')
+ # Verify offline access before replacing a saved session.
+ renewed=bool(client or not credentials.valid)
+ if renewed:credentials.refresh(Request())
  api=build('youtube','v3',credentials=credentials,static_discovery=True)
  channels=api.channels().list(part='snippet',mine=True).execute()['items']
  require(len(channels)==1,'Pontosan egy YouTube-csatornát válassz.')
  ch=channels[0]
- if client:keychain.set_password(service,'channel',credentials.to_json())
+ if renewed:keychain.set_password(service,'channel',credentials.to_json())
  return api,ch['id'],ch['snippet']['title']
 def metadata(d):
  title=d['title'].strip();desc=d['description'].strip()
@@ -123,6 +129,7 @@ def main(d):
  return 'Láthatóság • '+result['status']['privacyStatus']+' • '+vid
 if __name__=='__main__':
  try:print(main(json.load(sys.stdin)))
+ except RefreshError:print('A Google nem frissítette a hozzáférést. Próbáld újra, majd szükség esetén használd a Google-csatlakozás gombot.');sys.exit(1)
  except HttpError as e:print('YouTube API hiba',e.resp.status,'• Ellenőrizd az engedélyeket és a feltöltés állapotát.');sys.exit(1)
  except Problem as e:print(e);sys.exit(1)
  except Exception as e:print('Nem sikerült a művelet • '+type(e).__name__);sys.exit(1)
