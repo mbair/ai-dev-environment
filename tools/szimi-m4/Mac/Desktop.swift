@@ -10,8 +10,24 @@ let project = root.appendingPathComponent(day)
 let queue = root.appendingPathComponent("M4-sor")
 func file(_ s:String)->URL { project.appendingPathComponent(s) }
 func exists(_ u:URL)->Bool { fm.fileExists(atPath:u.path) }
-let movie = file("Final-v4/Haul-v4-4K60.mp4")
-let subs = file("Final-v4/Haul-v4-4K60.hu.srt")
+struct Cut: Identifiable, Hashable {
+ let id:Int
+ let url:URL
+ var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
+ var prices:URL {file("04-Elozetes/Arak-v\(id).tsv")}
+ static func list()->[Cut] {
+  let urls=(try? fm.contentsOfDirectory(at:file("04-Elozetes"),includingPropertiesForKeys:nil)) ?? []
+  return urls.compactMap { u -> Cut? in
+   let name=u.lastPathComponent
+   guard name.hasPrefix("Szimi-Haul-v"),name.hasSuffix(".mp4"),
+    let n=Int(name.dropFirst("Szimi-Haul-v".count).dropLast(4)),n>0,
+    name=="Szimi-Haul-v\(n).mp4" else{return nil}
+   return Cut(id:n,url:u)
+  }.sorted{$0.id > $1.id}
+ }
+}
+let finalMovie=file("Final-v4/Haul-v4-4K60.mp4")
+let finalSubs=finalMovie.deletingPathExtension().appendingPathExtension("hu.srt")
 let notes = file("Munka/Jelenetkeresek")
 let rose = Color(red:0.63,green:0.21,blue:0.32)
 let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Kész videó"]
@@ -19,8 +35,33 @@ let hints = ["Kamerák és eredetik","Magyar szöveg","Blokkok egyeztetése","Le
 let icons = ["video","waveform","tag","play.rectangle","film"]
 func stamp(_ t:Double)->String { String(format:"%02d:%02d.%03d",Int(t)/60,Int(t)%60,Int(t*1000)%1000) }
 final class DeskModel: ObservableObject {
- @Published var page = exists(movie) ? 3 : 0
- @Published var player = AVPlayer(url:movie)
+ @Published var page = 3
+ let player = AVPlayer()
+ @Published var cuts:[Cut]=[]
+ @Published var current:Cut?
+ var drafts:[Int:(String,Double?)]=[:]
+ var checked:[URL:(Date,Bool)]=[:]
+ func scan(){
+  let ready=Cut.list().filter { cut in
+   guard let date=(try? cut.url.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate else{return false}
+   if let cached=checked[cut.url], cached.0==date {return cached.1}
+   let asset=AVURLAsset(url:cut.url)
+   let ok=asset.isPlayable && asset.duration.seconds>0 && !asset.tracks(withMediaType:.video).isEmpty
+   checked[cut.url]=(date,ok)
+   return ok
+  }
+  if cuts != ready {cuts=ready}
+  if current == nil || !ready.contains(where:{$0==current}) {select(ready.first)}
+ }
+ func select(_ cut:Cut?){
+  guard cut != current else{return}
+  player.pause()
+  if let old=current {drafts[old.id]=(note,mark)}
+  current=cut
+  let draft=drafts[cut?.id ?? 0]
+  note=draft?.0 ?? ""; mark=draft?.1; message="";saved=[]
+  player.replaceCurrentItem(with:cut.map{AVPlayerItem(url:$0.url)})
+ }
  @Published var note = ""
  @Published var mark:Double?
  @Published var message = ""
@@ -42,10 +83,31 @@ struct MoviePane:NSViewRepresentable {
 struct Desk:View {
  @StateObject private var model = DeskModel()
  let timer = Timer.publish(every:2,on:.main,in:.common).autoconnect()
+ var movie:URL {model.current?.url ?? file(".no-preview")}
+ var subs:URL {model.current?.subtitle ?? file(".no-subtitle")}
+ var versionBar:some View {
+  HStack {
+   Text(project.lastPathComponent+"   /   HAUL").font(.caption.bold()).tracking(1).foregroundStyle(rose)
+   Spacer()
+   if let active=model.current {
+    Picker("Előzetes",selection:Binding(get:{active.id},set:{ n in
+     if let choice=model.cuts.first(where:{$0.id==n}) {model.select(choice);refresh()}
+    })){
+     ForEach(model.cuts){ c in
+      Text("v"+String(c.id)+(c==model.cuts.first ? " · Legfrissebb" : "")).tag(c.id)
+     }
+    }.frame(width:225)
+    if active != model.cuts.first {
+     Button("Legfrissebb"){model.select(model.cuts.first);refresh()}
+    }
+   }
+  }
+ }
  func refresh(){
+  model.scan()
   model.status = read(queue.appendingPathComponent("allapot.txt"))
   if model.status.contains(" • 20") { model.status = model.status.hasPrefix("Kész") ? "Az utolsó feladat elkészült" : "Hiba • Nézd meg a feladatsort" }
-  model.saved = ((try? fm.contentsOfDirectory(atPath:notes.path)) ?? []).filter{$0.hasSuffix(".txt")}.sorted().reversed()
+  model.saved = ((try? fm.contentsOfDirectory(atPath:notes.path)) ?? []).filter{$0.hasSuffix(".txt") && read(notes.appendingPathComponent($0)).hasPrefix(movie.lastPathComponent+" • ")}.sorted().reversed()
  }
  func reveal(_ url:URL){ NSWorkspace.shared.activateFileViewerSelecting([url]) }
  func save(){
@@ -75,8 +137,8 @@ struct Desk:View {
  }
  var review:some View {
   VStack(alignment:.leading,spacing:10){
-   if exists(movie){
-    MoviePane(player:model.player).aspectRatio(16/9,contentMode:.fit).frame(maxHeight:410).background(.black).clipShape(RoundedRectangle(cornerRadius:14))
+   if model.current != nil {
+    MoviePane(player:model.player).id(model.current?.id).aspectRatio(16/9,contentMode:.fit).frame(maxHeight:410).background(.black).clipShape(RoundedRectangle(cornerRadius:14))
     HStack{
      Button("Jelenet megjelölése"){
       model.player.pause();let t=model.player.currentTime().seconds
@@ -97,7 +159,7 @@ struct Desk:View {
       NSPasteboard.general.clearContents();NSPasteboard.general.setString(body,forType:.string);model.message="A kérés a vágólapon van."
      }
     }
-   } else {Text("A jelenetek lejátszásához elkészült v4 export szükséges.")}
+   } else {Text("Még nincs lejátszható előzetes. A lista automatikusan frissül.")}
   }
  }
  @ViewBuilder var content:some View {
@@ -110,13 +172,13 @@ struct Desk:View {
    card("video","Kisebb videó a gyors átnézéshez","Az elsődleges felvételből 720p másolat készül. Az eredeti megmarad.","Másolat készítése"){model.job="proxy"}
   case 1:
    card("mic","Beszéd felismerése","A kijelölt főhangot helyben magyar szöveggé alakítja. Előtte ellenőrizd, melyik kamerán van a jobb hang.","Átírás indítása"){model.job="asr"}
-   if exists(subs){card("captions.bubble","A kész videó magyar felirata","Külön SRT fájl, a végleges vágás időzítésével.","Mutasd"){reveal(subs)}
+   if exists(subs){card("captions.bubble","A kiválasztott előzetes magyar felirata","Külön SRT fájl, az előzetes időzítésével.","Mutasd"){reveal(subs)}
     Text(read(subs)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
-   }
+   } else {Text("Ehhez a változathoz még nincs külön magyar felirat.")}
   case 2:
    card("doc.text.viewfinder","Blokkfotók beolvasása","A Mac kiolvassa a képekről a szöveget. Az árakat és a kedvezményeket utána ellenőrizni kell.","Beolvasás"){model.job="ocr"}
    TextField("Termék keresése",text:$model.search).textFieldStyle(.roundedBorder)
-   ForEach(Array(read(file("Munka/master4/Arak.tsv")).components(separatedBy:"\n").dropFirst().enumerated()),id:\.offset){_,line in
+   ForEach(Array(read(model.current?.prices ?? file(".no-prices")).components(separatedBy:"\n").dropFirst().enumerated()),id:\.offset){_,line in
     let fields=line.components(separatedBy:"\t")
     if fields.count>=12 && (model.search.isEmpty || fields[2].localizedCaseInsensitiveContains(model.search)){
      HStack{Text(fields[2]);Spacer();Text(fields[3]+" "+fields[4]);Text(fields[7]+" Ft").bold().frame(width:90,alignment:.trailing)}.padding(9).background(.white,in:RoundedRectangle(cornerRadius:8))
@@ -124,8 +186,8 @@ struct Desk:View {
    }
   case 3:review
   default:
-   if exists(movie){card("film","4K · 60 fps","A kész Haul videó megnyitása a Finderben. Feltöltés nem indul.","Videó mutatása"){reveal(movie)}}
-   if exists(subs){card("text.bubble","Magyar felirat","Ezt a fájlt külön töltsd fel a YouTube felirataihoz.","SRT mutatása"){reveal(subs)}}
+   if exists(finalMovie){card("film","4K · 60 fps","A kész Haul videó megnyitása a Finderben. Feltöltés nem indul.","Videó mutatása"){reveal(finalMovie)}}
+   if exists(finalSubs){card("text.bubble","Magyar felirat","Ezt a fájlt külön töltsd fel a YouTube felirataihoz.","SRT mutatása"){reveal(finalSubs)}}
    card("checklist","Publikálás előtt","Nézd át az ellenőrzőlistát és a mentett kéréseket. A kérések végrehajtása külön lépés.","Lista mutatása"){reveal(file("Kész anyag/Checklista.md"))}
   }
  }
@@ -145,7 +207,7 @@ struct Desk:View {
    }.padding(20).frame(width:255).background(.white)
    ScrollView{
     VStack(alignment:.leading,spacing:15){
-     Text(project.lastPathComponent+"    /    HAUL    •    v4").font(.caption.bold()).tracking(2).foregroundStyle(rose)
+     if model.page != 4 {versionBar} else {Text("Végleges export · v4").foregroundStyle(rose)}
      Text(stages[model.page]).font(.system(size:30,weight:.bold,design:.serif))
      HStack{ForEach(0..<5){i in Capsule().fill(i==model.page ? rose : rose.opacity(0.13)).frame(height:4)}}
      if !model.message.isEmpty{Text(model.message).foregroundStyle(rose)}
@@ -153,7 +215,7 @@ struct Desk:View {
      if model.page<4{HStack{Spacer();Button("Tovább  →  "+stages[model.page+1]){model.player.pause();model.page+=1;model.message=""}.controlSize(.large)}}
     }.padding(28)
    }.id(model.page).frame(maxWidth:.infinity).background(Color(red:0.975,green:0.96,blue:0.95))
-  }.frame(minWidth:940,minHeight:680).tint(rose).preferredColorScheme(.light).onAppear{refresh()}.onReceive(timer){_ in refresh()}.onDisappear{model.player.pause()}
+  }.frame(minWidth:940,minHeight:680).tint(rose).preferredColorScheme(.light).onAppear{refresh();model.select(model.cuts.first);refresh()}.onReceive(timer){_ in refresh()}.onDisappear{model.player.pause()}
   .alert("Indulhat a feldolgozás?",isPresented:Binding(get:{!model.job.isEmpty},set:{_ in})){
    Button("Mégsem",role:.cancel){model.job=""};Button("Indítás"){submit()}
   }message:{Text("A Szimi M4 háttérfolyamat új feladatot kap. A kész videó változatlan marad.")}
