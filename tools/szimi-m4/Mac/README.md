@@ -35,3 +35,6 @@ A master.py a szemből felvett 4K SDR anyaghoz készült. A terv 30 fps időalap
 A Munka/master4 mappában szükséges a plan.json, mix4.wav és a négy 60 fps MOV réteg. Csak kifejezett véglegesítési kérés után írható az approved.sha256 fájlba a terv SHA-256 lenyomata. A Mac/m4.py submit master egyszer használja fel. A munkakönyvtárban az export.json a sikeres hardveres kódolás és konténerlezárás idejét tartalmazza. A sorban várakozás, az előkészítés és az utóellenőrzés külön mérendő. Újraindítás előtt várd meg a befejezést. Megszakadt exportot külön ellenőrizz, ne írj felül.
 
 A master-v2 háttérfolyamat minden sorba állított munka idejére gátolja a tétlenség miatti alvást. A kijelző elsötétülhet. A védelem a feladat végén megszűnik, a fedél lezárását, a kézi altatást és az újraindítást nem akadályozza. Az alkalmazás következő indításakor töltődik be az új kód.
+
+## Szimi Studio
+A bash Mac/build-desktop.sh az Apple Silicon gépen a stúdió gyökerébe építi a Szimi Studio.app alkalmazást. A Szimi M4 menüalkalmazás a háttérben marad. A főablak a megnyitáskor aktív Haul v4 projektet olvassa. A Final-v4 mappában lévő videót a helyi AVPlayerView játssza le. A Jelenet megjelölése megállítja a videót. A Kérés mentése a Munka/Jelenetkeresek mappába ír. A Másolás AI-hoz csak szöveget tesz a vágólapra. Nincs automatikus feltöltés, módosítás vagy AI-hívás.
