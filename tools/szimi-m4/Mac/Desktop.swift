@@ -30,9 +30,9 @@ let finalMovie=file("Final-v4/Haul-v4-4K60.mp4")
 let finalSubs=finalMovie.deletingPathExtension().appendingPathExtension("hu.srt")
 let notes = file("Munka/Jelenetkeresek")
 let rose = Color(red:0.63,green:0.21,blue:0.32)
-let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Kész videó"]
-let hints = ["Kamerák és eredetik","Magyar szöveg","Blokkok egyeztetése","Lejátszás és kérés","Videó és felirat"]
-let icons = ["video","waveform","tag","play.rectangle","film"]
+let stages = ["Felvételek","Beszéd és felirat","Termékek és árak","Jelenetek átnézése","Kész videó","YouTube"]
+let hints = ["Kamerák és eredetik","Magyar szöveg","Blokkok egyeztetése","Lejátszás és kérés","Videó és felirat","Feltöltés és közzététel"]
+let icons = ["video","waveform","tag","play.rectangle","film","play.tv"]
 func stamp(_ t:Double)->String { String(format:"%02d:%02d.%03d",Int(t)/60,Int(t)%60,Int(t*1000)%1000) }
 final class DeskModel: ObservableObject {
  @Published var page = 3
@@ -235,6 +235,7 @@ struct Desk:View {
     }
    }
   case 3:review
+  case 5:if let cut=model.current {YouTubePanel(version:cut.id).id(cut.id)} else {Text("Nincs kiválasztott verzió.")}
   default:
    if exists(finalMovie){card("film","4K · 60 fps","A kész Haul videó megnyitása a Finderben. Feltöltés nem indul.","Videó mutatása"){reveal(finalMovie)}}
    if exists(finalSubs){card("text.bubble","Magyar felirat","Ezt a fájlt külön töltsd fel a YouTube felirataihoz.","SRT mutatása"){reveal(finalSubs)}}
@@ -243,10 +244,10 @@ struct Desk:View {
  }
  var body:some View {
   HStack(spacing:0){
-   VStack(alignment:.leading,spacing:16){
+   VStack(alignment:.leading,spacing:10){
     Text("Beauty by Szimi").font(.system(size:24,weight:.bold,design:.serif)).foregroundStyle(rose)
     Text("VIDEÓSTÚDIÓ").tracking(3).font(.caption).padding(.bottom,18)
-    ForEach(0..<5){i in
+    ForEach(0..<6){i in
      Button{model.player.pause();model.page=i;model.message=""}label:{
       HStack(spacing:12){Image(systemName:icons[i]).frame(width:22);VStack(alignment:.leading,spacing:4){Text("\(i+1). "+stages[i]).bold();Text(hints[i]).font(.caption)};Spacer()}.padding(12).background(model.page==i ? rose : Color.clear,in:RoundedRectangle(cornerRadius:12)).foregroundStyle(model.page==i ? Color.white : Color.primary)
      }.buttonStyle(.plain)
@@ -259,10 +260,10 @@ struct Desk:View {
     VStack(alignment:.leading,spacing:15){
      if model.page != 4 {versionBar} else {Text("Végleges export · v4").foregroundStyle(rose)}
      Text(stages[model.page]).font(.system(size:30,weight:.bold,design:.serif))
-     HStack{ForEach(0..<5){i in Capsule().fill(i==model.page ? rose : rose.opacity(0.13)).frame(height:4)}}
+     HStack{ForEach(0..<6){i in Capsule().fill(i==model.page ? rose : rose.opacity(0.13)).frame(height:4)}}
      if !model.message.isEmpty{Text(model.message).foregroundStyle(rose)}
      content
-     if model.page<4{HStack{Spacer();Button("Tovább  →  "+stages[model.page+1]){model.player.pause();model.page+=1;model.message=""}.controlSize(.large)}}
+     if model.page<5{HStack{Spacer();Button("Tovább  →  "+stages[model.page+1]){model.player.pause();model.page+=1;model.message=""}.controlSize(.large)}}
     }.padding(28)
    }.id(model.page).frame(maxWidth:.infinity).background(Color(red:0.975,green:0.96,blue:0.95))
   }.frame(minWidth:940,minHeight:680).tint(rose).preferredColorScheme(.light).onAppear{refresh();model.select(model.cuts.first);refresh()}.onReceive(timer){_ in refresh()}.onDisappear{model.player.pause()}
