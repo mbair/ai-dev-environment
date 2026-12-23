@@ -4,7 +4,7 @@ The creator approved `assets/subscribe-szimi/` as the default YouTube subscribe 
 
 ## Use
 
-- Use the animation by default in Beauty by Szimi long-form videos and short clips when a subscribe prompt fits the edit. Keep it as a separate graphic/audio layer so it can be adjusted or removed.
+- Use the approved animation for all spoken subscribe and bell prompts in long-form videos and clips. Keep it as a separate graphic/audio layer so it can be adjusted or removed.
 - Preserve the selected styling, Hungarian button labels, click timing and chime timing. Do not replace the sound or retime it without the creator asking.
 - The project is 1920×1080 at 30 fps and 6 seconds long. It renders a transparent background; the sound effects are placed in the Remotion timeline.
 - In a Remotion project, copy `src/SubscribeOverlay.tsx` to the project's source tree and the two MP3s into `public/szimi-subscribe/`. Register the exported `SubscribeOverlay` as a 180-frame composition, then render with the project's pinned Remotion 4.0.548 CLI and a VP9 alpha-capable codec (`--codec=vp9 --pixel-format=yuva420p`). Keep the render's alpha channel when importing it as an overlay.
@@ -16,3 +16,7 @@ The MP3s are copies of the shared skill's `media-use/audio/assets/sfx/click.mp3`
 ## Frequency for long-form videos
 
 Use the approved animation at least twice in each long-form video, at separated points that do not interrupt a product demonstration. For videos 30 minutes or longer, use at least three appearances. Keep the click and chime paired with each appearance and verify all scheduled instances in the final timeline.
+
+## Mandatory subscribe coverage • 2026-12-23
+
+Beauty by Szimi long-form YouTube edits require at least two separated appearances of the approved six-second subscribe animation, or at least three for 30 minutes and up. Cover every spoken subscription or notification-bell prompt, including in shorter edits. Use edited word times and listen for prompts missed by ASR. A single visible instance can cover consecutive mentions. Add non-overlapping instances at clear moments when needed, including an early reminder if prompts are clustered at the end. Preserve the Hungarian design and original click and chime. Verify the actual rendered picture, uninterrupted speech, effects and prompt coverage before handing off any preview or export.

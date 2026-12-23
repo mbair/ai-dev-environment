@@ -1,0 +1,11 @@
+from cta import validate
+assert validate(1137,[1112.8],[1112.767,1115.7,1121])
+assert not validate(1137,[26,1111.7,1117.7],[1112.767,1115.7,1121])
+assert validate(1800,[15,35])
+assert not validate(1800,[15,35,60])
+assert validate(150,[10,13])
+assert validate(150,[10,145])
+assert validate(150,[10,20],[23,40])
+assert validate(150,[10,20],[10.1])
+assert not validate(15,[5],[6],False)
+print('9 CTA teszt OK')

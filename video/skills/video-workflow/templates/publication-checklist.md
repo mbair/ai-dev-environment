@@ -56,3 +56,5 @@ Megjegyzések: [ide írd a nyitott pontokat vagy a „Nem alkalmazható” téte
 - [ ] GPU preparation profile and actual encoder/decoder use were checked against an identical short sample; the approved crop, orientation and color remain correct.
 - [ ] Preflight and full-render errors propagate to the shared status immediately. Preparation is not reported as full-render progress.
 - [ ] Large media loads were verified; the final export was checked independently of source-code presence.
+
+- [ ] A Beauty by Szimi hosszú YouTube-videóiban legalább két külön időpontban, 30 perctől legalább háromszor jelenjen meg a jóváhagyott hatmásodperces feliratkozási animáció. Minden feliratkozásra vagy csengőre vonatkozó szóbeli felhíváskor legyen látható, rövid videóban is. Egy megjelenés több közeli említést is lefedhet. Ha a felhívások a végén vannak, kerüljön egy korai emlékeztető is. A vágott szóidőket és a tényleges hangot ellenőrizd. Ne legyen átfedés, terméktakarás vagy beszédkimaradás. Őrizd meg az eredeti grafikát, kattintást és csilingelést. Minden előzetes és export kész képén és hangján ellenőrizd az összes megjelenést.

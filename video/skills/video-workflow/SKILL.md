@@ -77,3 +77,7 @@ Start a new episode with [episode-brief.md](templates/episode-brief.md). Keep cr
 - `templates/publication-checklist.md`: reusable checklist. Copy it into each episode and check the actual export; do not inherit completed ticks.
 
 Read the asset READMEs for integration. Real footage, receipts, the non-generated intro and the music library stay in the creator workspace. Do not depend on discarded episode sample exports.
+
+## Mandatory subscribe coverage • 2026-12-23
+
+Beauty by Szimi long-form YouTube edits require at least two separated appearances of the approved six-second subscribe animation, or at least three for 30 minutes and up. Cover every spoken subscription or notification-bell prompt, including in shorter edits. Use edited word times and listen for prompts missed by ASR. A single visible instance can cover consecutive mentions. Add non-overlapping instances at clear moments when needed, including an early reminder if prompts are clustered at the end. Preserve the Hungarian design and original click and chime. Verify the actual rendered picture, uninterrupted speech, effects and prompt coverage before handing off any preview or export.

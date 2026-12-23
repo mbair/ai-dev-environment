@@ -8,3 +8,9 @@
 6. Save a versioned package and installation/start-here instructions. Report the GitHub branch/commit/PR state accurately; a branch update is not a merge into main. Avoid stale version labels or an installer instruction that assumes a pending PR was merged.
 
 The official OpenAI guidance supports personal skills in `~/.agents/skills` and project skills in `.agents/skills`; this profile uses its existing personal-skill installer. Reference checked 2026-12-04: https://learn.chatgpt.com/guides/best-practices#turn-repeatable-work-into-skills . A new chat may be needed after installation; confirm the installed files and skill discovery in the actual client.
+
+## Mandatory subscribe coverage • 2026-12-23
+
+Beauty by Szimi long-form YouTube edits require at least two separated appearances of the approved six-second subscribe animation, or at least three for 30 minutes and up. Cover every spoken subscription or notification-bell prompt, including in shorter edits. Use edited word times and listen for prompts missed by ASR. A single visible instance can cover consecutive mentions. Add non-overlapping instances at clear moments when needed, including an early reminder if prompts are clustered at the end. Preserve the Hungarian design and original click and chime. Verify the actual rendered picture, uninterrupted speech, effects and prompt coverage before handing off any preview or export.
+
+For Apple Silicon, see tools/szimi-m4/README.md. Commit reusable workflow changes and tests to the shared video branch, excluding private media, receipts, transcripts, identifying logs and local environments.

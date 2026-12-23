@@ -31,3 +31,7 @@ This is the editable, footage-free source for the YouTube-style subscribe animat
 The subscribe click and bell chime are timed in the composition. Keep both bundled MP3s and their relative paths together with the component. Do not alter the chosen audio/timing when reusing the default.
 
 Sound-effect source and license: Pixabay Content License; copied from the shared `media-use` skill's `click.mp3` and `chime.mp3`.
+
+## Mandatory subscribe coverage • 2026-12-23
+
+Beauty by Szimi long-form YouTube edits require at least two separated appearances of the approved six-second subscribe animation, or at least three for 30 minutes and up. Cover every spoken subscription or notification-bell prompt, including in shorter edits. Use edited word times and listen for prompts missed by ASR. A single visible instance can cover consecutive mentions. Add non-overlapping instances at clear moments when needed, including an early reminder if prompts are clustered at the end. Preserve the Hungarian design and original click and chime. Verify the actual rendered picture, uninterrupted speech, effects and prompt coverage before handing off any preview or export.
