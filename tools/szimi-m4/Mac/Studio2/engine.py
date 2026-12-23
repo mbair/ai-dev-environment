@@ -188,13 +188,22 @@ def encode(p,source,spans,out,profile,progress_cb=lambda i,n:None):
     command([BIN/"ffmpeg","-nostdin","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
     return info
 
-def draft(p,s):
+def selected_source(s, requested=None):
     vids=[a for a in s["assets"] if a["role"]=="video"]
-    if len(vids)!=1: raise ValueError("Az új motor egykamerás technikai próbája támogatott. Több kamerához a szinkronizálási kapu még hiányzik.")
-    asset=vids[0]; source=child(p,asset["path"])
+    if requested is None and len(vids)==1: return vids[0]
+    asset=next((a for a in vids if a["id"]==requested and a.get("verified") is True),None)
+    if asset is None: raise ValueError("Válassz ellenőrzött kamerafelvételt a technikai próbához.")
+    if not any(t["codec_type"]=="audio" for t in asset.get("media",[])): raise ValueError("A kiválasztott kamerán nincs hangsáv.")
+    return asset
+
+
+def draft(p,s,requested=None):
+    asset=selected_source(s,requested); source=child(p,asset["path"])
     if digest(source)!=asset["sha256"]: raise ValueError("A forrás ellenőrzőösszege eltér.")
     def run(j):
         rev=max([r["id"] for r in s["revisions"]]+[0])+1
+        if requested is not None:
+            s["decisions"].append(dict(kind="singleSourceTrial",asset=asset["id"],revision=rev,time=now()))
         folder=child(p,f"revisions/v{rev}-{j['id'][:8]}"); folder.mkdir()
         progress(p,s,j,"Magyar beszédfelismerés · helyi MLX",0,4)
         env=dict(os.environ,PATH=str(BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
@@ -227,7 +236,7 @@ def draft(p,s):
         j["outputs"]=artifacts
         progress(p,s,j,"Technikai vágási próba elkészült",4,4)
         return "Megnézhető. Arculat, árak, nyitány és tartalmi ellenőrzés még hiányzik; nem publikálható."
-    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"engine":1},run)
+    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"singleSource":asset["id"],"engine":2,"parent":s["activeRevision"]},run)
 
 def exclusion(spans, start, end):
     """Project a half-open edited-time interval onto immutable source spans."""
@@ -336,6 +345,33 @@ def analyze(p,s):
     task(p,s,"analysis",{"sources":[a["id"] for a in vids]},run)
 
 
+def brand_sample(p,s):
+    assets=[ROOT/"Remotion/src"/(name+".tsx") for name in ("OpeningCard","PriceTag","SubscribeOverlay","ThankYouCard","Camera02Frame")]
+    source=ROOT/"Mac/Studio2/BrandLayer.tsx"
+    def run(j):
+        folder=child(p,f"work/brand-sample-{j['id']}");folder.mkdir()
+        (folder/"src").mkdir(); (folder/"public").mkdir()
+        for f in assets:shutil.copyfile(f,folder/"src"/f.name)
+        shutil.copyfile(source,folder/"src/index.tsx")
+        shutil.copyfile(ROOT/"Remotion/package.json",folder/"package.json")
+        shutil.copytree(ROOT/"Remotion/public/sfx",folder/"public/sfx")
+        os.symlink(ROOT/"Remotion/node_modules",folder/"node_modules",target_is_directory=True)
+        progress(p,s,j,"Eredeti Remotion nyitány, ár, CTA, zárókártya · Chromium",0,2)
+        out=folder/"graphics-only.mp4"
+        begin=time.monotonic()
+        env=dict(os.environ,PATH=str(BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
+        with (folder/"render.log").open("wb") as log:
+            command([BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandSample",out,"--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.3333333333333333","--codec=h264","--concurrency=2"],cwd=folder,env=env,stdout=log,stderr=subprocess.STDOUT)
+        elapsed=time.monotonic()-begin
+        info=probe(out);check_media(out,info)
+        command([BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
+        j["outputs"]=[{"path":str(out.relative_to(p)),"sha256":digest(out)}]
+        atomic(folder/"measure.json",{"seconds":round(elapsed,3),"output":"graphics-only.mp4","sourceComponents":{f.name:digest(f) for f in assets},"duration":float(info["format"]["duration"])})
+        progress(p,s,j,"Grafikapróba elkészült",2,2)
+        return f"23 mp grafikai teszt elkészült ({elapsed:.1f} mp). Képi és hangellenőrzés szükséges."
+    task(p,s,"brand-sample",{"source":digest(source),"assets":[digest(a) for a in assets],"catalog":"full-v1"},run)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base",required=True,type=Path)
@@ -343,9 +379,10 @@ def main():
     sub.add_parser("create").add_argument("title")
     imp=sub.add_parser("import"); imp.add_argument("id"); imp.add_argument("paths",nargs="+")
     prep=sub.add_parser("prepare");prep.add_argument("id");prep.add_argument("paths",nargs="+")
-    dr=sub.add_parser("draft"); dr.add_argument("id")
+    dr=sub.add_parser("draft"); dr.add_argument("id"); dr.add_argument("--source")
     rec=sub.add_parser("recover"); rec.add_argument("id")
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
+    br=sub.add_parser("brand-sample");br.add_argument("id")
     ana=sub.add_parser("analyze");ana.add_argument("id")
     bm=sub.add_parser("benchmark");bm.add_argument("id")
     rs=sub.add_parser("restore"); rs.add_argument("id"); rs.add_argument("revision",type=int)
@@ -365,7 +402,8 @@ def main():
         elif args.action=="draft":
             with (base/".model.lock").open("a") as model_lock:
                 fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                draft(p,s)
+                draft(p,s,args.source)
+        elif args.action=="brand-sample": brand_sample(p,s)
         elif args.action=="benchmark": benchmark(p,s)
         elif args.action=="analyze": analyze(p,s)
         elif args.action=="edit": edit(p,s,args.revision,args.start,args.end)

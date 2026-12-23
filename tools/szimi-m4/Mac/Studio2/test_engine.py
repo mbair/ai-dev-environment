@@ -52,6 +52,12 @@ class StudioTest(unittest.TestCase):
   self.assertEqual(kept,[[0,4000],[8000,10000]])
   self.assertEqual(removed,[[4000,5000],[7000,8000]])
   self.assertNotIn("titkos",e.captions([{"start":3,"end":5,"text":"titkos"}],kept,removed))
+ def test_single_source(self):
+  self.s["assets"]=[dict(id="a",role="video",verified=True,media=[{"codec_type":"audio"}]),dict(id="b",role="video",verified=True,media=[{"codec_type":"video"}])]
+  with self.assertRaises(ValueError):e.selected_source(self.s)
+  with self.assertRaises(ValueError):e.selected_source(self.s,"b")
+  with self.assertRaises(ValueError):e.selected_source(self.s,"unknown")
+  self.assertEqual(e.selected_source(self.s,"a")["id"],"a")
  def test_task(self):
   fn=lambda j:"ok"
   e.task(self.p,self.s,"test",{"a":1},fn)
