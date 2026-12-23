@@ -25,3 +25,11 @@ A felirat a vágott idővonalra kerül, külön UTF-8 SRT-ként. A Mac/cta.py a 
 ## M4 16 GB • két helyi próba
 
 Azonos SDR iPhone-felvételen 12 s 720p30 H.264 előkészítés CPU-n 3,65–3,80 s, CPU és VT kódolással 3,30–3,49 s, teljes VT úton 5,82–5,92 s. Ezért a proxy hibrid. Az 5 s 4K60 HEVC 45 Mbit/s próba CPU-n 31,82–32,02 s és VT kódolással 5,62–5,66 s. Ez nem teljes epizódra vonatkozó mérés. A 30 s magyar hang large-v3 GPU átirata 12,31–14,10 s a modellhívásban. Vision nyolc képen 2,03–27,54 s. A helyi Chromium 300 képkockás alfa renderje 23,28–23,74 s, GPU-raszterizáció külön nem igazolt. A böngészős részt csak az animált szakaszokra használd. Eredeti videóra kompozitálj, régi előzetest ne méretezz fel.
+
+## Bejelentkezés és végleges Haul-export
+
+A stúdió mappájában hagyd a Szimi M4.app alkalmazást. Ha a menüből kért regisztráció után a program hiányzik a Rendszerbeállítások → Általános → Indítóelemek → Megnyitás bejelentkezéskor listából, a + gombbal add hozzá az eredeti alkalmazást. A háttértevékenység kapcsolója önmagában nem igazolja az indulást. Bejelentkezés után ellenőrizd a menüsávot, a worker.txt fájlban lévő PID-et és a sor állapotát.
+
+A master.py a szemből felvett 4K SDR anyaghoz készült. A terv 30 fps időalapon, a forrás elejétől számolt, jobbról nyitott képkockatartományokkal dolgozik. Az export 60 fps. Új szerkesztési kérésnél őrizd meg a korábbi tervet, a forrást és az összes korábbi kizárást. A kivágott szöveg ne kerüljön a feliratba, fejezetekbe, előzetesbe vagy Shortsba. A metszett feliratokat kézzel ellenőrizd. Igazítsd újra az árakat, minden elhangzó feliratkozási kérés animációját és a hangeffekteket. Építsd újra a hangkeverést és ellenőrizd a vágást mindkét oldalról.
+
+A Munka/master4 mappában szükséges a plan.json, mix4.wav és a négy 60 fps MOV réteg. Csak kifejezett véglegesítési kérés után írható az approved.sha256 fájlba a terv SHA-256 lenyomata. A Mac/m4.py submit master egyszer használja fel. A munkakönyvtárban az export.json a sikeres hardveres kódolás és konténerlezárás idejét tartalmazza. A sorban várakozás, az előkészítés és az utóellenőrzés külön mérendő. Újraindítás előtt várd meg a befejezést. Megszakadt exportot külön ellenőrizz, ne írj felül.

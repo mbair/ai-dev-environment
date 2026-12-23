@@ -1,4 +1,4 @@
-"""Private, local media jobs. No shell, arbitrary arguments, network listener or export."""
+"""Private, local media jobs. No shell, arbitrary arguments, network listener or unrestricted export."""
 import os,sys,json,time,subprocess as sp,fcntl,re,uuid,signal,tempfile,shutil
 from pathlib import Path
 from datetime import datetime
@@ -10,7 +10,7 @@ os.environ.update(HF_HUB_OFFLINE='1',TOKENIZERS_PARALLELISM='false')
 q=root/'M4-sor'
 if q.is_symlink():raise RuntimeError('Érvénytelen sor')
 q.mkdir(exist_ok=True,mode=0o700)
-jobs=('bench','asr','ocr','proxy','animation')
+jobs=('bench','asr','ocr','proxy','animation','master')
 py=str(root/'.hang/bin/python')
 def atom(p,s):
  with tempfile.NamedTemporaryFile(dir=p.parent,mode='w',delete=False) as f:f.write(s if isinstance(s,str) else json.dumps(s,ensure_ascii=False,indent=2))
@@ -117,6 +117,16 @@ def runjob(d):
   call('chrome',['node','node_modules/@remotion/cli/remotion-cli.js','render','src/index.tsx','Meres',d/'tag.mov','--browser-executable='+chrome,'--chrome-mode=chrome-for-testing','--gl=angle','--scale=0.3333333333333333','--codec=prores','--prores-profile=4444','--pixel-format=yuva444p10le','--image-format=png','--muted','--concurrency=2'],root/'Remotion')
   if int(probe(d/'tag.mov')['streams'][0]['nb_frames'])!=300:raise ValueError('Hiányos animáció')
   return dict(media_s=5,frames=300,browser=chrome)
+ if kind=='master':
+  def master():
+   import hashlib
+   plan=inside(p/'Munka/master4/plan.json',p)
+   auth=inside(p/'Munka/master4/approved.sha256',p)
+   if auth.read_text().strip()!=hashlib.sha256(plan.read_bytes()).hexdigest():raise ValueError('Nincs jóváhagyott terv')
+   auth.rename(d/'consumed.sha256')
+   call('master',['/usr/bin/caffeinate','-i',py,'-I',root/'Mac/master.py',p,d],limit=21600)
+   return json.loads((d/'export.json').read_text())
+  step('4K60 HEVC',master)
  if kind=='bench':
   for k in ('decode','scale','vt','encode','cpu','4k-vt','4k-cpu'):step(k,lambda:video(k))
  if kind=='proxy':step('proxy',lambda:video('proxy'))
@@ -130,6 +140,7 @@ def serve(parent):
  def dirs():return sorted(x for x in q.iterdir() if re.fullmatch(r'\d{8}-\d{6}-[a-f0-9]{8}',x.name) and not x.is_symlink() and x.is_dir())
  for d in dirs():
   if (d/'running').exists() and not (d/'result.json').exists():atom(d/'result.json',dict(ok=False,error='Megszakadt, küldd újra.'))
+ atom(q/'worker.txt','master-v1 '+str(os.getpid()))
  msg='Készen áll';last=''
  while os.getppid()==parent:
   if msg!=last:atom(q/'allapot.txt',msg);last=msg
