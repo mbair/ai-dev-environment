@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 struct DraftImage:Decodable,Identifiable,Equatable {let path:String;let seconds:Double;let sha256:String;let kind:String?;var id:String{path}}
-struct LocalPackage:Decodable,Identifiable,Equatable {let id:String;let revision:Int;let title:String;let description:String;let chapters:String;let images:[DraftImage];let chosen:Int;let technicalOnly:Bool;let titleAlternatives:[String]?;let suggestionNote:String?;let brandKey:String?;let previousChapters:String?}
+struct LocalPackage:Decodable,Identifiable,Equatable {let id:String;let revision:Int;let title:String;let description:String;let chapters:String;let images:[DraftImage];let chosen:Int;let technicalOnly:Bool;let titleAlternatives:[String]?;let suggestionNote:String?;let brandKey:String?;let previousChapters:String?;let metadataPath:String?;let thumbnailPath:String?}
 final class PackageForm:ObservableObject {
  @Published var title=""
  @Published var description=""

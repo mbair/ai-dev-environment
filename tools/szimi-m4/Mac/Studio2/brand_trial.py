@@ -59,7 +59,8 @@ def rendered_count(log,frames):
         return max(found,default=0)
     except OSError:return 0
 
-def render_with_progress(p,s,j,folder,args,env,frames):
+def render_with_progress(p,s,j,folder,args,env,frames,total=None):
+    total=total or frames+3
     log=folder/"render.log"
     begin=time.monotonic();last=-1
     with log.open("wb") as out:
@@ -71,7 +72,7 @@ def render_with_progress(p,s,j,folder,args,env,frames):
                     elapsed=time.monotonic()-begin
                     eta=round(elapsed*(frames-count)/max(1,count)) if count>=30 else None
                     label=f"Arculati grafika: {count}/{frames} képkocka"+(f" · kb. {eta//60} perc {eta%60} mp" if eta is not None else " · előkészítés")
-                    e.progress(p,s,j,label,count,frames+3);last=count
+                    e.progress(p,s,j,label,count,total);last=count
                 time.sleep(2)
             if process.returncode:
                 raise RuntimeError(f"Az arculati renderelő hibával leállt ({process.returncode}). A korábbi változat megmaradt; a részletes napló a munkamappában található.")
@@ -80,7 +81,7 @@ def render_with_progress(p,s,j,folder,args,env,frames):
                 process.terminate()
                 try:process.wait(timeout=10)
                 except e.subprocess.TimeoutExpired:process.kill();process.wait()
-    e.progress(p,s,j,"Arculati kép elkészült · médiaellenőrzés",frames,frames+3)
+    e.progress(p,s,j,"Arculati kép elkészült · médiaellenőrzés",frames,total)
 
 def run(p,s,revision,review=False):
     r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
@@ -116,7 +117,13 @@ def run(p,s,revision,review=False):
         if copied!=component_hashes or {f.name:e.digest(f) for f in (public/"sfx").glob("*.mp3")}!=sfx_hashes or e.digest(public/"intro.mp4")!=intro_hash or e.digest(public/"body.mp4")!=a["technicalPreview"]["sha256"] or e.digest(folder/"package.json")!=package_hash:
             raise ValueError("A render alapanyagai másolás közben megváltoztak.")
         e.atomic(folder/"props.json",props)
-        e.progress(p,s,j,"Arculati integráció · nyitány, intró, ellenőrzött grafika és zárás",0,props["duration"]+3)
+        frames=props["duration"];graphic_frames=0
+        if proposal:
+            import master_plan as master
+            plan=master.compile_plan(props,props["bodyFrames"])
+            graphic_frames=sum({x["key"]:x["frames"] for x in plan["events"]}.values())
+        total=frames+3+(graphic_frames+frames if proposal else 0)
+        e.progress(p,s,j,"Arculati integráció · nyitány, intró, ellenőrzött grafika és zárás",0,total)
         base=folder/"base.mp4";begin=time.monotonic()
         env=dict(os.environ,PATH=str(e.BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
         reused=False
@@ -132,11 +139,11 @@ def run(p,s,revision,review=False):
                 shutil.copyfile(candidate,base);reused=True;break
             except (OSError,ValueError,KeyError,StopIteration):continue
         if not reused:
-            render_with_progress(p,s,j,folder,[e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandTrial",base,"--props=props.json","--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.3333333333333333","--codec=h264","--concurrency=2"],env,props["duration"])
+            render_with_progress(p,s,j,folder,[e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandTrial",base,"--props=props.json","--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.3333333333333333","--codec=h264","--concurrency=2"],env,frames,total)
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",base,"-f","null","-"],capture_output=True)
         e.atomic(folder/"base-manifest.json",{"key":key,"sha256":e.digest(base)})
         elapsed=time.monotonic()-begin
-        e.progress(p,s,j,"Zene halkítása és hangkeverés",props["duration"]+1,props["duration"]+3)
+        e.progress(p,s,j,"Zene halkítása és hangkeverés",frames+1,total)
         dest=folder/("audio-reference-NOT-PUBLISHABLE.mp4" if proposal else "brand-trial-NOT-PUBLISHABLE.mp4")
         # Music bed is ducked from the actual speech/effects mix; one final loudness pass.
         graph="[0:a]asplit=2[voice][side];[1:a]volume=0.075[music];[music][side]sidechaincompress=threshold=0.025:ratio=4:attack=15:release=450[duck];[voice][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=duration="+str(props["duration"]/60)+",asetpts=PTS-STARTPTS[a]"
@@ -144,27 +151,26 @@ def run(p,s,revision,review=False):
         e.command([e.BIN/"ffmpeg","-v","error","-nostdin","-n","-i",base,"-stream_loop","-1","-i",music,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",dest],capture_output=True)
         checked={}
         if proposal:
-            import master_plan as master
             import branded_master_trial as shared
-            plan=master.compile_plan(props,props["bodyFrames"])
-            files={}
+            files={};done=frames+1
             for ev in plan["events"]:
                 if ev["key"] in files:continue
                 def update(n,elapsed):
-                    e.progress(p,s,j,f"Ellenőrzött grafika {len(files)+1}/{plan['uniqueClips']}: {n}/{ev['frames']}",props["duration"]+1,props["duration"]+3)
-                path,_=shared.clip(p,folder,ev,key,env,update);files[ev["key"]]=path
+                    e.progress(p,s,j,f"Ellenőrzött grafika {len(files)+1}/{plan['uniqueClips']}: {n}/{ev['frames']}",done+n,total)
+                path,_=shared.clip(p,folder,ev,key,env,update);files[ev["key"]]=path;done+=ev["frames"]
             audio_reference=dest;dest=folder/"brand-review-AUDITED-NOT-PUBLISHABLE.mp4"
             def update(n,elapsed):
-                e.progress(p,s,j,f"Ellenőrzött 720p kép: {n}/{plan['frames']} képkocka",props["duration"]+1,props["duration"]+3)
+                e.progress(p,s,j,f"Ellenőrzött 720p kép: {n}/{plan['frames']} képkocka",done+n,total)
             args=shared.compose_args(plan,public/"body.mp4",public/"intro.mp4",files,audio_reference,1280,720)
             shared.run_logged([*args,dest],folder/"compose-preview.log",plan["frames"],update,shared.ffmpeg_count)
             shared.packet_grid(dest,plan["frames"])
             if shared.audio_hash(dest)!=shared.audio_hash(audio_reference):raise ValueError("A grafikai előzetes hangja megváltozott.")
             checked=dict(alphaAuditPassed=True,alphaProfile=shared.ALPHA_PROFILE,graphicHashes=shared.graphic_hashes(files))
-        e.progress(p,s,j,"Teljes dekódolás és felirat-időzítés",props["duration"]+2,props["duration"]+3)
+        e.progress(p,s,j,"Teljes dekódolás és felirat-időzítés",total-1,total)
         info=e.probe(dest);e.check_media(dest,info)
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",dest,"-f","null","-"],capture_output=True)
         v=next(x for x in info["streams"] if x["codec_type"]=="video");audio=next(x for x in info["streams"] if x["codec_type"]=="audio")
+        if proposal and (v["width"],v["height"],v["avg_frame_rate"],v["codec_name"])!=(1280,720,"60/1","h264"):raise ValueError("Az előzetes nem 720p60 H.264.")
         if int(v["nb_frames"])!=props["duration"] or abs(float(v["duration"])-float(audio["duration"]))>.05:raise ValueError("A teljes arculati próba nem megfelelő hosszú.")
         if e.digest(music)!=music_hash or e.digest(e.child(p,a["draftSubtitle"]["path"]))!=a["draftSubtitle"]["sha256"]:raise ValueError("A hang vagy felirat megváltozott.")
         raw=e.child(p,a["draftSubtitle"]["path"]).read_text()
@@ -176,7 +182,7 @@ def run(p,s,revision,review=False):
         j["outputs"]=[dict(path=str(f.relative_to(p)),sha256=e.digest(f)) for f in (dest,srt,folder/"measure.json")]
         if proposal:
             s.setdefault("brandReviews",[]).append(dict(revision=revision,key=proposal["key"],video=str(dest.relative_to(p)),subtitle=str(srt.relative_to(p)),videoHash=e.digest(dest),subtitleHash=e.digest(srt),seconds=metrics["totalSeconds"],technicalOnly=True,**checked))
-        e.progress(p,s,j,"Arculati integrációs próba kész",props["duration"]+3,props["duration"]+3)
+        e.progress(p,s,j,"Arculati integrációs próba kész",total,total)
         return f"Arculati TESZT: {metrics['frames']} képkocka, {metrics['totalSeconds']} mp. Képi/hangellenőrzés és feliratkorrektúra szükséges."
     from branded_master_trial import ALPHA_PROFILE
     e.task(p,s,"brand-review" if review else "brand-trial",{"alphaProfile":ALPHA_PROFILE if review else None,"revision":revision,"proposalKey":proposal["key"] if proposal else None,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":music_hash,"subtitle":a["draftSubtitle"]["sha256"]},render)

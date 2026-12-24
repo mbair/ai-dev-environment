@@ -57,9 +57,20 @@ def exact_package(s,r,p=None):
         if not review.get("graphicHashes") or review["graphicHashes"]!=master.get("graphicHashes") or review.get("alphaProfile")!=master.get("alphaProfile"):
             raise ValueError("Az arculati rétegek nem azonosak.")
     if master and p:
-        for k in ("video","subtitle"):
-            if not master.get(k+"Hash") or e.digest(e.child(p,master[k]))!=master[k+"Hash"]:raise ValueError("A 4K próbacsomag megváltozott.")
-        if package and package.get("brandKey")!=master["key"]:raise ValueError("Az adatlap időzítése nem az aktuális arculati próbához tartozik.")
+        for record in (master,review):
+            for k in ("video","subtitle"):
+                if not record.get(k+"Hash") or not record.get(k) or e.digest(e.child(p,record[k]))!=record[k+"Hash"]:raise ValueError("Az előzetes vagy a 4K próbacsomag megváltozott.")
+        if not package or package.get("brandKey")!=master["key"]:raise ValueError("Készítsd el az aktuális arculati próbához tartozó adatlapot.")
+        if not package.get("metadataPath") or not package.get("thumbnailPath"):raise ValueError("Mentsd a címet, fejezeteket és a kiválasztott indexképet.")
+        from package_trial import check_fields
+        check_fields(package["title"],package["description"],package["chapters"],proposal["props"]["duration"]/60)
+        chosen=package.get("chosen",-1);images=package.get("images",[])
+        if type(chosen) is not int or not 0<=chosen<len(images):raise ValueError("Nincs kiválasztott indexkép.")
+        selected=images[chosen]
+        for path in (selected["path"],package["thumbnailPath"]):
+            if e.digest(e.child(p,path))!=selected["sha256"]:raise ValueError("Az indexkép megváltozott.")
+        expected=package["title"]+"\n"+package["description"]+"\n\n"+package["chapters"]+"\n"
+        if e.child(p,package["metadataPath"]).read_text()!=expected:raise ValueError("A mentett adatlap megváltozott.")
     data={"project":s["id"],"revision":r["id"],"draft":r.get("inputHash"),"package":package}
     if master:data["master"]=master
     identity=e.fingerprint(data)

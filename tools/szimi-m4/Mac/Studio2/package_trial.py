@@ -35,7 +35,7 @@ def brand_context(p,s,r):
     proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),None)
     if not proposal or proposal["evidenceHash"]!=e.fingerprint(current(s,r["id"])):return None,None
     review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==r["id"] and x["key"]==proposal["key"]),None)
-    if not review:return None,None
+    if not review or review.get("alphaAuditPassed") is not True:return None,None
     for k in ("video","subtitle"):
         if e.digest(e.child(p,review[k]))!=review[k+"Hash"]:raise ValueError("Megváltozott a márkázott előzetes.")
     return proposal["key"],proposal["props"]

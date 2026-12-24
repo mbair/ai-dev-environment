@@ -29,3 +29,12 @@ A meghibásodott teszt és a hiányzó fizikai eszköz nem sikeres kapu.
 
 ### Első új alpha-próba
 A natív Chromium SWANGLE, egyetlen renderfolyamat és 1080p60 ProRes 4444 profillal az OpeningCard (300 képkocka) és SubscribeOverlay (360 képkocka) külön klipje átment a minimum-láthatósági és hash-ellenőrzésen. A korábbi CTA 14 hiányzó képkockájával szemben az új stabil láthatósági tartományban nem volt hiányzó képkocka. A végső kompozit és vizuális audit külön ellenőrzés.
+
+### Natív M4 arculati integrációs mérés
+- 720p60 ellenőrzött előzetes: 4015 képkocka, 66,916667 s, H.264 VideoToolbox; 261,525 s munkafutás (a korábban elkészült referenciakeverés alapképe cache-ből). Három ellenőrzött grafika, 0,667 ms A/V eltérés, teljes dekódolás. A három CTA mintaképe, nyitókártya és zárókártya ellenőrizve.
+- 4K60 arculatos rövid próba: 4015 képkocka, 3840×2160 HEVC hvc1 VideoToolbox (allow_sw=0), 136,739 s; mindhárom grafikai cache egyező SHA256, változatlan AAC csomaghash és SRT SHA256, 0,667 ms A/V eltérés, pontos packet-grid és teljes dekódolás. Hat azonos időpontú 720p/4K mintakép vizuálisan egyező grafika és tartalom, eltérő fejlesztői vízjel.
+- A 4K próba **720p izolált forrásból** készült, így nem a teljes eredeti 4K epizód minőségi vagy sebességmérése. A próbában kamera-előkészítés is maradt, az árjelenet nulla; ezek tartalmi ellenőrzések, nem kész Haul. Az új profil eredménye nem jogosít éles kiadásra.
+- A mock arculati kiadási kapu megköveteli a pontos mentett adatlapot, fejezeteket és kiválasztott indexképfájlt — a generikus fiktív teszt ettől elkülönül. A privát és public műveletek hálózat nélküli szimulációk.
+
+### Pontos helyi csomagpróba
+A fenti ellenőrzött 4K masterrel három eredeti képkocka és három 1280×720 arculati indexkép készült; a választott képet és a fejezeteket mentettük. A mentés nélküli privát szimuláció hibát adott és nem hozott létre rekordot. Mentés után két azonos privát kérés eredménye pontosan [video, thumbnail, caption]; külön public megerősítés után [video, thumbnail, caption, public]. Valódi hálózati művelet nulla. A grafikák és a thumbnail vizuális audit során nem tekinthetők kész éles epizódnak.

@@ -75,6 +75,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var cut:LegacyCut?
  @Published var stage:Stage = .sources { didSet { if started{persistSelection()} } }
  @Published var busy=false
+ @Published private var previousSubmissionJobID:String?
+ var awaitingJobStart:Bool {busy && currentJob?.id==previousSubmissionJobID}
  @Published var workerBusy=false
  @Published var error=""
  @Published var newTitle=""
@@ -123,7 +125,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var currentBrandReview:BrandReview?{project?.brandReviews?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.alphaAuditPassed==true})}
  var currentPriceSuggestions:PriceSuggestions? {project?.priceSuggestions?.last(where:{$0.revision==project?.activeRevision && !$0.stale})}
  var currentSimulation:MockDelivery?{project?.deliverySimulations?.last(where:{$0.revision==project?.activeRevision && $0.simulationOnly && $0.archived != true})}
- var currentBrandMaster:BrandMaster?{project?.brandMasters?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.technicalOnly && $0.alphaAuditPassed==true && currentBrandReview != nil && $0.reviewVideoHash==currentBrandReview?.videoHash})}
+ var currentBrandMaster:BrandMaster?{project?.brandMasters?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.technicalOnly && $0.alphaAuditPassed==true && currentBrandReview?.videoHash != nil && $0.reviewVideoHash==currentBrandReview?.videoHash})}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
@@ -292,6 +294,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func benchmark(){guard let p=project else{return};stage = .processing;launch(["benchmark",p.id]){_ in}}
  func openTestOutput(){
   guard let p=project,let j=currentJob,j.status=="succeeded",["brand-sample","brand-trial","brand-review","brand-master-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind),let f=j.outputs?.first(where:{$0.path.hasSuffix(".mp4")}) else{return}
+  if j.kind=="brand-review"{openBrandReview();return}
+  if j.kind=="brand-master-trial"{openBrandMaster();return}
   let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath()
   let target=folder.appendingPathComponent(f.path).standardizedFileURL.resolvingSymlinksInPath()
   guard target.path.hasPrefix(folder.path+"/"),exists(target) else{error="A próbarender fájlja nem érhető el.";return}
@@ -299,7 +303,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func recover(){guard let p=project else{return};launch(["recover",p.id]){_ in}}
  func launch(_ args:[String],completion:@escaping(Data)->Void){
-  guard !busy && !dispatchLockHeld(base) else{error="A háttérben már fut egy feladat. Nem indítok másodikat.";return};busy=true;error=""
+  guard !busy && !dispatchLockHeld(base) else{error="A háttérben már fut egy feladat. Nem indítok másodikat.";return};previousSubmissionJobID=currentJob?.id;busy=true;error=""
   let proc=Process()
   let logs=base.deletingLastPathComponent().appendingPathComponent("logs")
   do{try fm.createDirectory(at:logs,withIntermediateDirectories:true)}catch{busy=false;self.error=error.localizedDescription;return}
@@ -500,7 +504,8 @@ struct StudioView:View {
  var processing:some View{
   VStack(alignment:.leading,spacing:18){
    heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
-   if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy && !m.workerBusy{Button("Megszakadt feladat ellenőrzése"){m.recover()}};if j.status=="succeeded",["brand-sample","brand-trial","brand-review","brand-master-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
+   if m.awaitingJobStart{Card{VStack(alignment:.leading,spacing:12){Text("A feladat indítása").font(.headline);ProgressView();Text("A munkás visszajelzésére várok.").foregroundStyle(.secondary)}}}
+   else if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy && !m.workerBusy{Button("Megszakadt feladat ellenőrzése"){m.recover()}};if j.status=="succeeded",["brand-sample","brand-trial","brand-review","brand-master-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
    else{Card{Text("Még nincs feldolgozási feladat.")}}
    if m.currentJob?.kind=="import" && m.currentJob?.status=="succeeded"{Card{Status(title:"A kiválasztott fájlok helyben vannak. Leválaszthatod a forrást.",good:true)}}
    if let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
@@ -659,7 +664,11 @@ struct StudioView:View {
  var publish:some View{VStack(alignment:.leading,spacing:18){
   heading("Közzététel","Mindig te döntöd el, mikor váljon nyilvánossá a videó.")
   Card{VStack(alignment:.leading,spacing:12){Label("Fejlesztői mód – nincs hálózati feltöltés",systemImage:"lock.shield").font(.headline);Text("A helyi fájl elkészülése nem jelenti azt, hogy a videó felkerült a YouTube-ra. A monetizációt, szerzői jogokat és reklámalkalmasságot külön kell ellenőrizni.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))}}}
-  if m.legacyURL==nil,let r=m.activeRevision{DeliverySimulation(record:m.currentSimulation,busy:m.isWorking,run:m.simulateDelivery).id(r.id)}
+  if m.legacyURL==nil,let r=m.activeRevision{
+   if m.currentBrandProposal != nil && (m.currentBrandMaster == nil || m.localPackage?.metadataPath == nil || m.localPackage?.thumbnailPath == nil || m.packageNeedsBrandAlignment){
+    Card{VStack(alignment:.leading,spacing:8){Label("Az arculati próbacsomag még hiányos",systemImage:"exclamationmark.circle").font(.headline);Text("Előbb készítsd el az ellenőrzött 4K próbát, majd mentsd az aktuális adatlapot és indexképet.").foregroundStyle(.secondary);Button("Vissza a YouTube-adatlaphoz"){m.stage = .details}}}
+   }else{DeliverySimulation(record:m.currentSimulation,busy:m.isWorking,run:m.simulateDelivery).id(r.id)}
+  }
  }}
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
