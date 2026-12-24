@@ -238,3 +238,11 @@ A Feldolgozás és a navigáció a kiválasztott korábbi verzió helyi fájljai
 - A mentés nélküli bezárást meg lehetett szakítani. A visszaállított szöveg bájtra egyezett az eredetivel, a módosított próbaszöveg külön előzményben megmaradt. Az üres tizedik sor hibajelzést adott, eltávolítása után visszaállt az eredeti kilenc sor.
 - Az offline ellenőrzésben 159 Python-teszt, az SRT-ellenőrzés és a Swift jelenet-, ablak-, adatlap-, szerkesztő- és tárolási próbák sikerültek. Szimulált API-val a mentett cím és leírás került a privát kérésbe. A megváltozott csomaghoz a korábbi jóváhagyás nem használható. A másik csomaghoz tartozó helyi feltöltési előzmény nem jogosít újabb feltöltésre.
 - A helyi Mentés nem módosít távoli YouTube-videót. Éles feltöltés és nyilvános közzététel nem történt.
+
+### Beállítások és külön Dock-változat · 2026-12-24
+
+A korábbi kiadási állapothoz képest külön, állandó azonosítójú Studio 2 fejlesztői változat készült. Az eredeti telepítést nem cseréli le. A Dock indítási célja ettől külön kezelhető. A G9 teljes kiadási kapuja továbbra is nyitott.
+
+- A verify-studio.sh futásakor 159 Python-teszt, az SRT-ellenőrzés és a Swift-próbák sikerültek. Külön tesztek fedik a beállítások mentését, az ütközést, a sablonokat, a forrásszűrést, a hardverfelderítést és a régi előzetesek sorrendjét. A valódi projekt olvasási próbája öt változatot talált v5-től v1-ig.
+- A helyi tesztprojekt szerkesztője csak a mentési feladat sikere után zárul be. A cím, leírás és teljes hossz Unicode-határértékeinek próbája sikerült. A korábbi Haul szerkesztője továbbra is külön piszkozatba ment.
+- A beállítások ismételt megnyitása, a gyors lapváltás és a lejátszás aszinkron folytatása kiadási ellenőrzési pont. A tesztprojektekben az USB-másolás fizikai iPhone-próbája külön szükséges. A csatornaellenőrzés és a helyi beállítások nem indíthatnak feltöltést.

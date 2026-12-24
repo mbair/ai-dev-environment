@@ -87,12 +87,13 @@ struct MetadataRequest:Identifiable {
 struct MetadataEditor:View {
  @StateObject private var form:EditorState
  private let rose=StudioPalette.rose
+ let signature:String
  let close:()->Void
  let saved:()->Void
 
- init(_ request:MetadataRequest,close:@escaping ()->Void,saved:@escaping ()->Void){
+ init(_ request:MetadataRequest,signature:String,close:@escaping ()->Void,saved:@escaping ()->Void){
   _form=StateObject(wrappedValue:EditorState(request))
-  self.close=close;self.saved=saved
+  self.signature=signature;self.close=close;self.saved=saved
  }
  private func cancel(){
   guard !form.saving else{return}
@@ -138,7 +139,7 @@ struct MetadataEditor:View {
   VStack(alignment:.leading,spacing:7){
    Text("Leírás").font(.headline)
    textArea("Leírás",$form.fields.intro)
-   Text("Elköszönés és hashtagek").font(.headline).padding(.top,5)
+   HStack{Text("Elköszönés és hashtagek").font(.headline);Spacer();SignatureInsert(signature:signature,text:$form.fields.ending)}.padding(.top,5)
    textArea("Elköszönés és hashtagek",$form.fields.ending).frame(height:111)
   }.frame(width:389)
  }
@@ -205,6 +206,7 @@ struct MetadataEditor:View {
     counter(form.parsed.title.unicodeScalars.count,100,"karakter")
    }
    textArea("Teljes YouTube-adatlap",$form.buffer)
+   SignatureInsert(signature:signature,text:$form.buffer)
    if !form.parsed.structured {
     Text("A külön mezőkhöz tedd a fejezeteket egymás alá, egy blokkba.").foregroundStyle(rose)
    }
@@ -251,5 +253,16 @@ struct MetadataEditor:View {
     Button("Bezárás mentés nélkül",role:.destructive,action:close)
     Button("Szerkesztés folytatása",role:.cancel){}
    }message:{Text("A mostani módosítások elvesznek. A korábban mentett szöveg megmarad.")}
+ }
+}
+
+struct SignatureInsert: View {
+ let signature: String
+ @Binding var text: String
+ var body: some View {
+  if let result=StudioPreferences.appendingSignature(signature,to:text){
+   Button("Sablon hozzáadása"){text=result}
+    .buttonStyle(.borderless).font(.callout).help("A beállításokban mentett szöveget a meglévő szöveg után illeszti.")
+  }
  }
 }

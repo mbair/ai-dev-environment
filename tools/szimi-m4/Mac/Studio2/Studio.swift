@@ -116,7 +116,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var metadataEdit:MetadataRequest?
  func editMetadata(_ fullText:Bool){
   guard let cut,let haul,haul.cut==cut,let snapshot=haul.sheet else{return}
-  metadataEdit=MetadataRequest(cut:cut,duration:haul.seconds>0 ? haul.seconds:nil,snapshot:snapshot,fullText:fullText)
+  metadataEdit=MetadataRequest(cut:cut,duration:haul.seconds>0 ? haul.seconds:nil,snapshot:snapshot,fullText:fullText || preferences.fullTextEditor)
  }
  func metadataSaved(_ request:MetadataRequest){
   metadataEdit=nil
@@ -137,7 +137,34 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  @Published var cameraRequest:CameraRequest?
  private var refreshOrder=RefreshOrder()
- @Published var technical=false
+ @Published var showSettings=false
+ @Published private(set) var preferences=StudioPreferences()
+ @Published private(set) var preferencesIssue=""
+ @Published var captionsVisible=true
+ @Published var importFilter="all"
+ @Published private(set) var scanningFiles=false
+ @Published var scanMessage=""
+ private var scanTask:Task<Void,Never>?
+ private let preferenceStore=StudioPreferencesStore(directory:base.deletingLastPathComponent())
+ func openSettings(){
+  guard !showSettings, !creating, deviceSession==nil, !reviewingReceipts, !editingPackage, metadataEdit==nil,
+        !linkingPrice, chosenPriceSuggestion==nil, cameraRequest==nil, playbackReview==nil, !correctingCaption,
+        NSApp.keyWindow?.sheetParent==nil, NSApp.keyWindow?.attachedSheet==nil else{return}
+  player.pause()
+  auditionPlayer.pause()
+  showHelp=false
+  showSettings=true
+ }
+ func applyPreferences(_ value:StudioPreferences,expected:StudioPreferences) async throws {
+  let store=preferenceStore
+  try await Task.detached(priority:.userInitiated){try store.save(value,expected:expected)}.value
+  if value.showCaptions != preferences.showCaptions { captionsVisible=value.showCaptions }
+  if value.importKind != preferences.importKind { importFilter=value.importKind }
+  if value.volume != preferences.volume { player.volume=Float(value.volume) }
+  if value.playbackRate != preferences.playbackRate { player.defaultRate=Float(value.playbackRate) }
+  preferences=value
+  preferencesIssue=""
+ }
  @Published var trialApproval=false
  @Published var brandMasterApproval=false
  @Published var playbackReview:PlaybackReview?
@@ -195,8 +222,14 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var canResumeDraft:Bool {currentJob?.kind=="draft" && ["interrupted","failed"].contains(currentJob?.status ?? "") && activeRevision==nil && project?.assets.filter{$0.role=="video"}.count==1}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
  @Published private(set) var legacyProjects:[URL]=[]
- nonisolated static func listLegacy()->[URL] {(try? fm.contentsOfDirectory(at:reference,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.filter{exists($0.appendingPathComponent("04-Elozetes"))}.sorted{$0.lastPathComponent>$1.lastPathComponent} ?? []}
+ nonisolated static func listLegacy()->[URL] {LegacyPreviews.folders(in:reference)}
  init(){
+  do { preferences=try preferenceStore.load() }
+  catch { preferencesIssue=error.localizedDescription }
+  captionsVisible=preferences.showCaptions
+  importFilter=preferences.importKind
+  player.defaultRate=Float(preferences.playbackRate)
+  player.volume=Float(preferences.volume)
   playerObserver=player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.25,preferredTimescale:600),queue:.main){[weak self] t in
    Task{@MainActor in self?.playTime=t.seconds}
   }
@@ -204,7 +237,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func refresh(){
   let generation=refreshOrder.begin()
-  let b=base, target=selected, currentCut=cut, priorHaul=haul
+  let b=base, target=selected, currentCut=cut, priorHaul=haul, opening = !started
   Task.detached {
    let dirs=(try? fm.contentsOfDirectory(at:b,includingPropertiesForKeys:[.isSymbolicLinkKey],options:.skipsHiddenFiles)) ?? []
    let rows=dirs.compactMap{u -> Project? in
@@ -213,9 +246,9 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
           let p=try? JSONDecoder().decode(Project.self,from:data),p.schema==1,p.id==u.lastPathComponent else{return nil}
     return p
    }.sorted{$0.id>$1.id}
-   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}),Self.listLegacy(),await HaulProgress.read(currentCut,previous:priorHaul))
+   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}),Self.listLegacy(),await HaulProgress.read(currentCut,previous:priorHaul),opening ? LegacyPreviews.projects(in:reference):[])
   }.valueOnMain { [weak self] result in
-   let (rows,workerBusy,docs,legacy,snapshot)=result
+   let (rows,workerBusy,docs,legacy,snapshot,playable)=result
    guard let self,self.refreshOrder.accept(generation) else{return}
    if self.cut==currentCut,self.haul != snapshot {
     self.haul=snapshot
@@ -232,11 +265,14 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     self.started=true
     let file=base.appendingPathComponent("ui-session.json")
     let prior=(try? Data(contentsOf:file)).flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:String]}
-    if let id=prior?["project"],rows.contains(where:{$0.id==id}){self.openProject(id)}
-    else if let name=prior?["legacy"],let p=self.legacyProjects.first(where:{$0.lastPathComponent==name}){self.openLegacy(p)}
-    else if let p=self.legacyProjects.first{self.openLegacy(p)}
-    else if let first=rows.first{self.openProject(first.id)}
-    if let raw=prior?["stage"],let n=Int(raw),let stage=Stage(rawValue:n),!self.isWorking,self.resumableExport==nil,self.legacyURL==nil{self.stage=stage}
+    let opening=self.preferences.openingProject(previous:prior ?? [:],projects:rows.map(\.id),legacy:playable.map(\.lastPathComponent))
+    if let id=opening.project{self.openProject(id)}
+    else if let name=opening.legacy,let p=self.legacyProjects.first(where:{$0.lastPathComponent==name}){self.openLegacy(p)}
+    if !self.isWorking,self.resumableExport==nil{
+     if self.preferences.start=="sources"{self.stage = .sources}
+     else if self.preferences.start=="resume",let id=self.selected,prior?["project"]==id,
+             let raw=prior?["stage"],let n=Int(raw),let stage=Stage(rawValue:n){self.stage=stage}
+    }
    }
    if self.legacyURL==nil,let p=self.project,let j=self.currentJob,["running","queued"].contains(j.status),!self.busy,!self.workerBusy,!dispatchLockHeld(b),!projectLockHeld(b.appendingPathComponent(p.id)) {
     let key=p.id+":"+j.id
@@ -251,7 +287,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
      if let old=previously,let next=r.plan,old.asset==next.asset,seconds.isFinite{
       let (position,exact)=Self.mapPosition(seconds,from:old,to:next)
       let token=self.mediaToken
-      Task{await self.player.seek(to:CMTime(seconds:min(max(0,position),max(0,r.duration-0.05)),preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero);if token==self.mediaToken && rate>0{self.player.play()}}
+      Task{await self.player.seek(to:CMTime(seconds:min(max(0,position),max(0,r.duration-0.05)),preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero);if token==self.mediaToken && rate>0 && self.stage == .review && !self.showSettings{self.player.play()}}
       if !exact{self.error="A jelenet eredeti előfordulása nincs ebben a változatban; a legközelebbi megtartott részhez ugrottam."}
      }
     }
@@ -259,7 +295,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     if let sub=r.artifacts.first(where:{$0.kind=="draftSubtitle"}) {
      let path=base.appendingPathComponent(p.id).appendingPathComponent(sub.path)
      if self.shownSubtitle != path {self.shownSubtitle=path;self.setSubtitle(read(path))}
-     if DraftNavigation.shouldOpen(processing:self.stage == .processing,kind:self.currentJob?.kind,
+     if self.preferences.autoOpenReview, DraftNavigation.shouldOpen(processing:self.stage == .processing,kind:self.currentJob?.kind,
        status:self.currentJob?.status,changed:previousProject==p.id && (previousJob?.id != self.currentJob?.id || previousJob?.status != "succeeded"),
        ready:sub.verified && exists(u) && exists(path) && !self.lines.isEmpty) {
       self.stage = .review
@@ -296,21 +332,29 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   guard old.asset==new.asset else{return (0,false)}
   return SourceTimeline.map(seconds,from:old.spans,to:new.spans)
  }
- func stop(){pictureChoice="";audioChoice="";syncConfirmed=false;syncFramesReady=false;shownSubtitle=nil;shownPlan=nil;auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
+ func stop(){scanTask?.cancel();scanTask=nil;scanningFiles=false;scanMessage="";importFilter=preferences.importKind;captionsVisible=preferences.showCaptions;pictureChoice="";audioChoice="";syncConfirmed=false;syncFramesReady=false;shownSubtitle=nil;shownPlan=nil;auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
  func choose(){
-  let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.allowsMultipleSelection=true
-  panel.message="Jelöld ki a kamerafelvételeket és a blokkfotókat. Mappát is választhatsz."
-  if panel.runModal() == .OK{
-   let supported:Set<String>=["mov","mp4","m4v","mts","jpg","jpeg","png","heic","heif"]
-   for url in panel.urls {
-    if (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory)==true {
-     if let en=fm.enumerator(at:url,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey],options:[.skipsHiddenFiles,.skipsPackageDescendants]) {
-      for case let file as URL in en where supported.contains(file.pathExtension.lowercased()) {
-       if let v=try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]),v.isRegularFile==true,v.isSymbolicLink != true,!selections.contains(file){selections.append(file)}
-      }
-     }
-    } else if supported.contains(url.pathExtension.lowercased()),!selections.contains(url){selections.append(url)}
-   }
+  guard let id=selected,!scanningFiles,!isWorking else{return}
+  let panel=NSOpenPanel()
+  panel.canChooseDirectories=true
+  panel.allowsMultipleSelection=true
+  panel.resolvesAliases=false
+  panel.message="Jelöld ki a fájlokat vagy mappákat. A Felvételek lapon választott szűrőt használjuk."
+  guard panel.runModal() == .OK, selected==id else{return}
+  let urls=panel.urls, kind=importFilter, recursive=preferences.includeSubfolders
+  scanningFiles=true
+  scanMessage=""
+  let scan=Task.detached(priority:.userInitiated){MediaFilter.scan(urls,kind:kind,includeSubfolders:recursive)}
+  scanTask=Task { [weak self] in
+   let files=await withTaskCancellationHandler(operation:{await scan.value},onCancel:{scan.cancel()})
+   guard !Task.isCancelled,let self,self.selected==id else{return}
+   let picked=Set(self.selections)
+   let additions=files.filter{!picked.contains($0)}
+   self.selections.append(contentsOf:additions)
+   self.scanningFiles=false
+   self.scanTask=nil
+   self.scanMessage=files.isEmpty ? "Nincs megfelelő fájl. Ellenőrizd a szűrőt, az almappákat és a hozzáférést." :
+    (additions.isEmpty ? "Ezek a fájlok már a listában vannak.":"")
   }
  }
  func setSubtitle(_ value:String){subtitle=value;lines=CaptionLine.parse(value);selectedLine=nil}
@@ -347,9 +391,15 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func correctCaption(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};launch(["correct",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded())),correctedText]){_ in}}
  func restore(_ rev:Int){guard let p=project else{return};launch(["restore",p.id,String(rev)]){_ in}}
  func importSelected(){
-  guard let p=project,!selections.isEmpty else{return}
+  guard let p=project,!selections.isEmpty,!scanningFiles,!isWorking else{return}
   stage = .processing
-  launch(["prepare",p.id]+selections.map(\.path)){[weak self] _ in self?.selections=[]}
+  let prepare=preferences.autoPrepare
+  launch([preferences.importAction,p.id]+selections.map(\.path)){[weak self] _ in
+   guard let self, self.selected==p.id else{return}
+   self.selections=[]
+   self.scanMessage=""
+   if !prepare,self.stage == .processing{self.stage = .sources}
+  }
  }
  func preparePriceSuggestions(){guard let p=project,let r=activeRevision else{return};launch(["price-suggest",p.id,String(r.id)]){_ in}}
  func openPriceSuggestion(_ proposal:PriceSuggestion){chosenPriceSuggestion=proposal;seek(Double(proposal.startMs)/1000);player.pause();linkingPrice=true}
@@ -358,7 +408,14 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func preparePackage(){guard let p=project,let r=activeRevision else{return};launch(["package-trial",p.id,String(r.id)]){[weak self] _ in self?.stage = .details}}
  func selectThumbFrame(_ slot:Int){guard let p=project,let r=activeRevision,playTime.isFinite else{return};player.pause();launch(["package-frame",p.id,String(r.id),String(Int((playTime*1000).rounded())),String(slot)]){_ in}}
  func prepareVisuals(){guard let p=project,let r=activeRevision else{return};launch(["package-visuals",p.id,String(r.id)]){_ in}}
- func savePackage(_ title:String,_ description:String,_ chapters:String,_ chosen:Int){guard let p=project,let r=activeRevision else{return};launch(["package-save",p.id,String(r.id),title,description,chapters,String(chosen)]){_ in}}
+ func savePackage(_ title:String,_ description:String,_ chapters:String,_ chosen:Int,expected:LocalPackage){
+  guard let p=project,let r=activeRevision,localPackage?.id==expected.id,expected.revision==r.id else{
+   error="A változat közben megváltozott. Másold ki a szerkesztett szöveget, majd nyisd meg újra.";return
+  }
+  launch(["package-save",p.id,String(r.id),title,description,chapters,String(chosen)]){[weak self] _ in
+   self?.editingPackage=false
+  }
+ }
  func scanReceipts(resume:Bool=false){guard let p=project else{return};stage = .processing;launch(["receipt-scan",p.id]+(resume ? ["--resume"]:[])){_ in}}
  private var receiptOwner:String?
  @Published private var receiptDocs:[ReceiptReport]=[]
@@ -452,11 +509,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
 
  func openLegacy(_ p:URL){
   guard !busy else{return};stop();selected=nil;legacyURL=p;stage = .review;error="";maps=[:]
-  cuts=((try? fm.contentsOfDirectory(at:p.appendingPathComponent("04-Elozetes"),includingPropertiesForKeys:nil)) ?? []).compactMap{u in
-   let name=u.lastPathComponent
-   guard name.hasPrefix("Szimi-Haul-v"),name.hasSuffix(".mp4"),let n=Int(name.dropFirst(12).dropLast(4)),n>0,name=="Szimi-Haul-v\(n).mp4" else{return nil}
-   return LegacyCut(id:n,url:u,project:p)
-  }.sorted{$0.id>$1.id}
+  cuts=LegacyPreviews.files(in:p).map{LegacyCut(id:$0.version,url:$0.url,project:p)}
+  if cuts.isEmpty { stage = .sources }
   cut=nil;if let first=cuts.first{select(first)};persistSelection()
  }
  func select(_ new:LegacyCut){
@@ -488,7 +542,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
      if !exact {error="A jelenet ebben a verzióban nincs meg; a legközelebbi megtartott rész látható."}
     }
     await player.seek(to:CMTime(seconds:max(0,min(t,max(0,dur-0.05))),preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)
-    if token==mediaToken && rate>0 {player.play()}
+    if token==mediaToken && rate>0 && stage == .review && !showSettings {player.play()}
    }
   }
  }
@@ -575,7 +629,7 @@ struct StudioView:View {
     Menu{ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
     Button{m.creating=true}label:{Label("Új videó",systemImage:"plus")}.disabled(m.busy)
     Button{m.showHelp=true}label:{Image(systemName:"questionmark.circle").accessibilityLabel("Segítség ehhez a lépéshez")}.help("Segítség ehhez a lépéshez").popover(isPresented:$m.showHelp){VStack(alignment:.leading,spacing:8){Text(m.stage.title).font(.headline);Text(stageHelp).fixedSize(horizontal:false,vertical:true)}.padding(16).frame(width:310)}
-    Button{m.technical=true}label:{Image(systemName:"gearshape").accessibilityLabel("Részletek")}
+    Button{m.openSettings()}label:{Image(systemName:"gearshape").accessibilityLabel("Beállítások")}.help("Beállítások (⌘,)").accessibilityIdentifier("studio-settings")
    }.padding(.horizontal,18).padding(.vertical,7).background(StudioPalette.paper)
    Divider()
    HStack(spacing:8){ForEach(Stage.allCases,id:\.rawValue){s in
@@ -618,6 +672,8 @@ struct StudioView:View {
    .background(StudioPalette.canvas)
    .tint(accent)
    .onReceive(timer){_ in m.refresh()}
+   .onReceive(NotificationCenter.default.publisher(for:.studioSettings)){_ in m.openSettings()}
+   .onChange(of:m.stage){_,stage in if stage != .review{m.player.pause()};if stage != .processing{m.auditionPlayer.pause()}}
 
    .confirmationDialog("Elkészíted a kijelölt változat 4K-próbáját?",isPresented:$m.trialApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid 4K-próba"){m.approveExportTrial()};Button("Mégsem",role:.cancel){}}message:{Text("A megtekintett változathoz tartozó eredeti képből és hangból, a magyar felirattal. Ez teszt, nem végleges arculatos videó, nem tölthető fel.") }
    .confirmationDialog("Kivágod ezt a mondatot?",isPresented:$m.editConfirmation,titleVisibility:.visible){Button("Kivágás új változatba",role:.destructive){m.applyExclusion()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvétel és a korábbi változat megmarad. A magyar feliratot az új vágáshoz igazítjuk.")}
@@ -631,12 +687,12 @@ struct StudioView:View {
    .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460).background(StudioPalette.canvas)}
    .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.chosenPriceSuggestion?.caption ?? m.selectedLine?.text ?? "",suggestion:m.chosenPriceSuggestion,save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false;m.chosenPriceSuggestion=nil},close:{m.linkingPrice=false;m.chosenPriceSuggestion=nil})}else{UnavailableSheet()}}
    .sheet(item:$m.metadataEdit){request in
-    MetadataEditor(request,close:{m.metadataEdit=nil},saved:{m.metadataSaved(request)})
+    MetadataEditor(request,signature:m.preferences.youtubeSignature,close:{m.metadataEdit=nil},saved:{m.metadataSaved(request)})
    }
-   .sheet(isPresented:$m.editingPackage){if let p=m.project,let draft=m.localPackage{PackageReviewView(folder:base.appendingPathComponent(p.id),draft:draft,onSave:{title,description,chapters,chosen in m.savePackage(title,description,chapters,chosen);m.editingPackage=false},onClose:{m.editingPackage=false})}else{UnavailableSheet()}}
+   .sheet(isPresented:$m.editingPackage){if let p=m.project,let draft=m.localPackage{PackageReviewView(folder:base.appendingPathComponent(p.id),draft:draft,signature:m.preferences.youtubeSignature,saving:m.busy,message:m.error,onSave:{title,description,chapters,chosen,expected in m.savePackage(title,description,chapters,chosen,expected:expected)},onClose:{m.editingPackage=false})}else{UnavailableSheet()}}
    .sheet(isPresented:$m.reviewingReceipts){if let p=m.project{ReceiptReviewView(projectDir:base.appendingPathComponent(p.id),assets:p.assets,report:m.receiptReport(),verified:p.receiptRows ?? [],onSave:{asset,index,name,store,paid,quantity,unit,kind,separate in m.saveReceipt(asset,index,name,store,paid,quantity,unit,kind,separate);m.reviewingReceipts=false},onClose:{m.reviewingReceipts=false})}else{UnavailableSheet()}}
    .sheet(item:$m.deviceSession){session in
-    DeviceImportView(folder:session.folder(in:base),onImport:{urls in
+    DeviceImportView(folder:session.folder(in:base),initialKind:m.importFilter,onImport:{urls in
      guard m.deviceSession?.id==session.id else{return}
      m.deviceSession=nil
      guard session.accepts(m.project?.id) else{
@@ -646,7 +702,7 @@ struct StudioView:View {
      m.selections.append(contentsOf:urls.filter{!m.selections.contains($0)})
     },onClose:{m.deviceSession=nil})
    }
-   .sheet(isPresented:$m.technical){VStack(alignment:.leading,spacing:14){Text("Részletek és eszközök").font(.title2.bold());Label("Elkülönített fejlesztői változat",systemImage:"hammer");Text("Az eredeti Studio, a meglévő videók és YouTube-hitelesítés változatlan. Az új technikai vágási motor még nem publikálható produkciós rendszer.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))};Button("Teljes rövid arculati TESZT (49–79 mp előzetes)"){m.technical=false;m.brandTrial()}.disabled(m.busy || !(49...79).contains(m.activeRevision?.duration ?? 0));Button("23 mp-es arculati próba"){m.technical=false;m.brandSample()}.disabled(m.busy || m.project==nil);Button("4K technikai export (max. 90 mp)"){m.technical=false;m.exportTrial()}.disabled(m.busy || m.activeRevision==nil || (m.activeRevision?.duration ?? 100)>90);Button("5 mp-es 4K60 hardverpróba"){m.technical=false;m.benchmark()}.disabled(m.busy || m.project?.assets.filter{$0.role=="video"}.count != 1);Button("Tesztprojektek mappája"){NSWorkspace.shared.open(base)};Button("Bezárás"){m.technical=false}}.padding(28).frame(width:510).background(StudioPalette.canvas)}
+   .sheet(isPresented:$m.showSettings){StudioSettings(model:m,root:root,projects:base)}
  }
  func completed(_ stage:Stage)->Bool {
   if m.legacyURL != nil {
@@ -677,8 +733,26 @@ struct StudioView:View {
    }
    else if let p=m.project{
     Card{VStack(alignment:.leading,spacing:14){
-     HStack{Image(systemName:"arrow.down.doc").font(.system(size:38)).foregroundStyle(accent);VStack(alignment:.leading){Text("Telefon, SD-kártya és blokkfotók").font(.title3.bold());Text("Helyi fájlok vagy mappák kiválasztása").foregroundStyle(.secondary)};Spacer();Button("USB-eszköz…"){if let p=m.project{m.deviceSession=DeviceSession(projectID:p.id)}}.controlSize(.large).disabled(m.busy);Button("Fájlok…"){m.choose()}.controlSize(.large).disabled(m.busy)}
-     ForEach(m.selections,id:\.self){u in HStack{Image(systemName:"doc");Text(u.lastPathComponent);Spacer();Button{m.selections.removeAll{$0==u}}label:{Image(systemName:"minus.circle")}.buttonStyle(.plain).accessibilityLabel("Eltávolítás")}}
+     HStack(spacing:12){
+      Label("Új fájlok",systemImage:"square.and.arrow.down").font(.headline)
+      Picker("Szűrő az új fájlokhoz",selection:$m.importFilter){
+       Text("Mind").tag("all");Text("Videók").tag("video");Text("Fotók").tag("photo")
+      }.labelsHidden().pickerStyle(.segmented).frame(width:240).disabled(m.scanningFiles)
+      Spacer()
+      Button("USB-eszköz…"){m.deviceSession=DeviceSession(projectID:p.id)}.controlSize(.large).disabled(m.isWorking || m.scanningFiles)
+      Button("Fájlok és mappák…"){m.choose()}.controlSize(.large).disabled(m.isWorking || m.scanningFiles)
+     }
+     if m.scanningFiles{HStack{ProgressView().controlSize(.small);Text("A kiválasztott mappák beolvasása…")}}
+     else if !m.scanMessage.isEmpty{Text(m.scanMessage).foregroundStyle(brand)}
+     if !m.selections.isEmpty{
+      Text("Importálásra vár · \(m.selections.count) fájl").font(.callout.weight(.medium))
+      ScrollView{LazyVStack{ForEach(m.selections,id:\.self){u in
+       HStack{Image(systemName:"doc");Text(u.lastPathComponent).lineLimit(1).truncationMode(.middle).help(u.path);Spacer()
+        Button{m.selections.removeAll{$0==u}}label:{Image(systemName:"minus.circle")}.buttonStyle(.plain)
+         .accessibilityLabel("Kivétel a kijelölésből · "+u.lastPathComponent).disabled(m.isWorking || m.scanningFiles)}
+        .frame(height:24)
+      }}}.frame(height:min(175,CGFloat(m.selections.count)*34))
+     }
     }}
     Card{VStack(alignment:.leading,spacing:12){Text("Ellenőrzött helyi fájlok").font(.headline);if p.assets.isEmpty{Text("Még nincs importált anyag.").foregroundStyle(.secondary)};ForEach(p.assets){a in HStack{Image(systemName:a.role=="video" ? "video":"doc.text.viewfinder");VStack(alignment:.leading){Text(a.name).fontWeight(.medium);Text(a.role=="video" ? "\(time(a.duration)) · \(a.device)" : "Blokkfotó-jelölt").font(.caption).foregroundStyle(.secondary)};Spacer();Text(size(a.size)).foregroundStyle(.secondary);Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)}}}}
     if let groups=p.sourceGroups,!groups.isEmpty{
@@ -810,8 +884,8 @@ struct StudioView:View {
    if m.cut != nil || m.activeRevision != nil{
     GeometryReader{geo in
      HStack(alignment:.top,spacing:12){
-      VStack(spacing:10){NativePlayer(player:m.player).aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12));HStack{Button{m.player.rate==0 ? m.player.play():m.player.pause()}label:{Image(systemName:m.player.rate==0 ? "play.fill":"pause.fill")}.accessibilityLabel("Lejátszás / szünet");Button("−5 mp"){m.seek(m.playTime-5)};Slider(value:Binding(get:{min(max(0,m.playTime.isFinite ? m.playTime:0),max(1,m.duration))},set:{m.seek($0)}),in:0...max(1,m.duration));Text(time(m.playTime)+" / "+time(m.duration)).monospacedDigit().font(.caption)}}
-      if geo.size.width>850{captionPanel.frame(width:min(380,max(280,geo.size.width*0.27)))}
+      PreviewControls(model:m)
+      if m.captionsVisible {PreviewCaptions(model:m).frame(width:min(380,max(280,geo.size.width*0.27)))}
      }
     }.frame(height:max(300,min(available-60,620)))
    if m.legacyURL==nil,let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
@@ -890,20 +964,6 @@ struct StudioView:View {
    }else{Card{Text("Még nincs megtekinthető változat. A Felvételek oldalon indíthatsz új projektet.")}}
   }
  }
- var captionPanel:some View{
-  Card{VStack(alignment:.leading,spacing:10){
-   HStack{Text("Magyar felirat").font(.headline);Spacer();Image(systemName:"captions.bubble")}
-   if m.lines.isEmpty{Text("Ehhez a változathoz nincs felirat.").foregroundStyle(.secondary)}
-   ScrollViewReader{proxy in
-    ScrollView{LazyVStack(alignment:.leading,spacing:3){ForEach(m.lines){line in
-     Button{m.selectedLine=line;m.player.pause();m.seek(line.start)}label:{
-      HStack(alignment:.top,spacing:8){Text(time(line.start)).monospacedDigit().font(.caption).foregroundStyle(.secondary);Text(line.text).font(.callout).frame(maxWidth:.infinity,alignment:.leading)}
-       .padding(.horizontal,6).padding(.vertical,5).contentShape(Rectangle()).background((m.selectedLine==line || (m.playTime>=line.start && m.playTime<line.end)) ? brand.opacity(0.17) : Color.clear,in:RoundedRectangle(cornerRadius:8))
-     }.buttonStyle(.plain).id(line.id)
-    }}}
-   }.frame(maxHeight:.infinity)
-  }}
- }
  func details(_ width:CGFloat)->some View{
   VStack(alignment:.leading,spacing:18){
    if let c=m.cut{
@@ -981,7 +1041,7 @@ struct StudioView:View {
     else if m.project?.assets.filter({$0.role=="video"}).count == 1{Button(m.canResumeDraft ? "Feldolgozás folytatása":"Magyar átirat és előzetes indítása"){m.draft()}.disabled(m.isWorking)}
     else if (m.project?.assets.filter({$0.role=="video"}).count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}
     else{Button("Tovább a blokkfotókhoz"){m.stage = .processing}.disabled(m.isWorking)}
-   }else{Button("Importálás és technikai próba"){m.importSelected()}.disabled(m.selections.isEmpty || m.isWorking)}
+   }else{Button(m.preferences.autoPrepare ? "Importálás és feldolgozás":"Csak importálás"){m.importSelected()}.disabled(m.selections.isEmpty || m.isWorking || m.scanningFiles)}
   }
   else if m.stage == .processing,let j=m.resumableExport,let p=m.project,let revision=j.exportRevision{
    let branded=j.kind=="brand-master-trial"
@@ -999,6 +1059,11 @@ struct StudioView:View {
   else{Button("Vissza a felvételekhez"){m.stage = .sources}}
  }
 }
+private extension Notification.Name { static let studioSettings=Notification.Name("Studio2.openSettings") }
 @main struct Studio2:App{
- var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView().preferredColorScheme(.light)}.defaultSize(width:1280,height:820)}
+ var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView().preferredColorScheme(.light)}.defaultSize(width:1280,height:820)
+  .commands{CommandGroup(replacing:.appSettings){
+   Button("Beállítások…"){NotificationCenter.default.post(name:.studioSettings,object:nil)}.keyboardShortcut(",",modifiers:.command)
+  }}
+ }
 }

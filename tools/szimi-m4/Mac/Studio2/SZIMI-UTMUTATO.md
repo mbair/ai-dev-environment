@@ -26,5 +26,25 @@ Ha hibát látsz, a korábbi változat megmarad. A fájlok módosítása vagy m�
 - A **Mentés** gomb vagy a **⌘S** a Macre ment. Az **Eredeti visszaállítása** előbb megmutatja az eredeti szöveget. A visszaállításhoz ezt is mentsd el.
 - Mentés után ellenőrizd újra a csomagot, és válaszolj újra a három kérdésre. A már feltöltött videó adatai a YouTube-on változatlanok maradnak.
 
+### Beállítások a Szimi Studio 2-ben
+
+Jobbra fent kattints a fogaskerékre, vagy nyomd meg a ⌘ és a vessző billentyűt. A lapok között átválthatsz szerkesztés közben. A **Mentés** gombbal fogadod el a módosításokat. A **Visszavonás** a szerkesztés kezdetén betöltött értékeket hozza vissza. Az **Alapértékek** a teljes beállítási lapot visszaállítja, a saját elköszönést is. A változás mentésig visszavonható.
+
+| Lap | Mire használhatod? |
+| --- | --- |
+| Általános | A legutóbbi projekt, a legújabb Haul vagy a felvételek megnyitása. A kész előzetesre automatikusan átléphetsz. |
+| Importálás | Külön választhatók a videók és a képek. Megadhatod az almappák beolvasását, az ellenőrzött másolás után pedig kérhetsz automatikus feldolgozást. |
+| Lejátszás | A fő előzetes sebessége, hangereje, az előre- és hátraugrás hossza. Ezek nem módosítják a végleges exportot. |
+| Feliratok | A mondatok követése, az időkód és a betűméret. Az előzetes mellett szóra és időpontra is kereshetsz. |
+| YouTube | Csatorna ellenőrzése külön kérésre. A Haul-adatlap mezőkben vagy egyben nyitható meg. A saját elköszönést és hashtageket a szerkesztőben külön gomb illeszti a meglévő szöveg után. |
+| Mac és tárhely | A szabad tárhely és a helyi eszközök elérhetősége. A zöld jelzés nem teljesítménymérés. |
+| Haladó | Fejlesztői próbák tesztprojekten, a naplók és a korábbi Studio elérése. |
+
+Ha két kamerával dolgozol, a főhangot mindig a felvétel alapján válaszd ki. A nyilatkozatok, a jogok és az éles műveletek jóváhagyása nem menthető alapértékként. A csatornaellenőrzés önmagában nem igazolja a feltöltési csomagot vagy a bevételszerzést.
+
+Az USB-listában névre is kereshetsz. A szűrőváltáskor elrejtett tételek kikerülnek a kijelölésből. Ellenőrizd a darabszámot és a méretet a másolás előtt. Ha a helyi fájloknál más szűrőt választasz, az csak a következő hozzáadásra vonatkozik. A már kiválasztott fájlok külön látszanak, a mínusz gombbal veheted ki őket a listából.
+
+A Dockhoz készült fejlesztői alkalmazás neve **Szimi Studio 2**. A beállítások bal alsó sarkában látható a verzió készítési ideje. Az első Szimi Studiót a **Haladó** lapon találod.
+
 ### A használati próba célja
 Egy új felvétellel, magyarázat nélkül járd végig a felvételektől az előzetesig. Külön mérjük az aktív kezelési időt, a segítségkéréseket és a félreértéseket. Mondd el saját szavaiddal, melyik fájl van a Macen, mit jelent a privát és mit a nyilvános állapot. Adj 1–5 értékelést és egy konkrét javítási ötletet. Nem kell az éles feltöltést kipróbálnod.

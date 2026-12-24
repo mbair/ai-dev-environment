@@ -5,11 +5,34 @@ import AppKit
 // USB-only catalog. Never deletes from, renames, or writes to the device.
 final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCameraDeviceDelegate,ICCameraDeviceDownloadDelegate {
  struct Item:Identifiable {
-  let id:UUID;let file:ICCameraFile;let name:String;let date:Date?;let bytes:Int64
+  let id:UUID;let file:ICCameraFile;let name:String;let date:Date?;let bytes:Int64;let category:String
  }
  @Published var devices:[ICCameraDevice]=[]
- @Published var items:[Item]=[]
- @Published var selection:Set<UUID>=[]
+ @Published var items:[Item]=[] { didSet { filterCatalog() } }
+ @Published var kind:String { didSet { filterCatalog() } }
+ @Published var search="" { didSet { filterCatalog() } }
+ private(set) var visible:[Item]=[]
+ private(set) var visibleIDs=Set<UUID>()
+ private var query:String { search.trimmingCharacters(in:.whitespacesAndNewlines) }
+ init(initialKind:String) {
+  self.kind=initialKind
+  super.init()
+ }
+ private func filterCatalog() {
+  let term=query
+  visible=items.filter{ MediaFilter.matches($0.name,category:$0.category,kind:kind,query:term) }
+  visibleIDs=Set(visible.map(\.id))
+  if !selection.isSubset(of:visibleIDs) { selection.formIntersection(visibleIDs) } else { updateBytes() }
+ }
+ @Published var selection:Set<UUID>=[] { didSet { updateBytes() } }
+ private(set) var chosenBytes:Int64=0
+ private func updateBytes(){
+  chosenBytes=0
+  for item in visible where selection.contains(item.id) {
+   guard item.bytes > 0,chosenBytes <= Int64.max-item.bytes else{chosenBytes=Int64.max;return}
+   chosenBytes += item.bytes
+  }
+ }
  @Published var status="Csatlakoztasd és oldd fel a telefont."
  @Published var downloading=false
  @Published var fraction=0.0
@@ -21,7 +44,6 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  private var destination:URL?
  private var copied:[URL]=[]
  private var completion:(([URL])->Void)?
- private let allowed:Set<String>=["mov","mp4","m4v","mts","jpg","jpeg","png","heic","heif"]
  func start(){browser.delegate=self;browser.browsedDeviceTypeMask=ICDeviceTypeMask(rawValue:ICDeviceTypeMask.camera.rawValue | ICDeviceLocationTypeMask.local.rawValue)!;browser.start()}
  func stop(){guard !downloading else{return};let c=camera;camera=nil;c?.requestCloseSession();items=[];selection=[];browser.stop();devices=[]}
  func connect(_ device:ICCameraDevice){if camera === device{return};camera?.requestCloseSession();items=[];selection=[];camera=device;device.delegate=self;status="A telefon tartalmának beolvasása. Oldd fel, és ha kéri, engedélyezd a hozzáférést.";device.requestOpenSession()}
@@ -42,22 +64,30 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  func cameraDeviceDidEnableAccessRestriction(_ device:ICDevice){if camera===device{status="A telefon zárolva van. Oldd fel a folytatáshoz."}}
  private func update(_ c:ICCameraDevice){
   guard camera===c,!downloading else{return}
-  let old=items
+  let old=Dictionary(items.map{(ObjectIdentifier($0.file),$0.id)},uniquingKeysWith:{first,_ in first})
   items=(c.mediaFiles ?? []).compactMap{item in
-   guard let f=item as? ICCameraFile,let name=f.originalFilename ?? f.name,allowed.contains(URL(fileURLWithPath:name).pathExtension.lowercased()),f.fileSize>0 else{return nil}
-   return old.first{$0.file===f} ?? Item(id:UUID(),file:f,name:name,date:f.creationDate,bytes:f.fileSize)
+   guard let f=item as? ICCameraFile,let name=f.originalFilename ?? f.name,let category=MediaFilter.category(name),f.fileSize>0 else{return nil}
+   return Item(id:old[ObjectIdentifier(f)] ?? UUID(),file:f,name:name,date:f.creationDate,bytes:f.fileSize,category:category)
   }.sorted{($0.date ?? .distantPast)>($1.date ?? .distantPast)}
-  selection=selection.intersection(Set(items.map(\.id)))
   status=items.isEmpty ? "Még nincs elérhető fájl. Ellenőrizd a feloldást és a kábelt.":"Jelöld ki a projekthez tartozó felvételeket és blokkfotókat."
  }
  func transfer(to folder:URL,onComplete:@escaping([URL])->Void){
   guard !downloading,camera != nil else{return}
-  queue=items.filter{selection.contains($0.id)};guard !queue.isEmpty else{return}
-  let bytes=queue.reduce(Int64(0)){$0+$1.bytes}
+  // Recheck the live catalog immediately before transfer. A button from an
+  // earlier filter or a refreshed device list must never import hidden files.
+  let term=query
+  queue=items.filter{selection.contains($0.id) && MediaFilter.matches($0.name,category:$0.category,kind:kind,query:term)}
+  guard !queue.isEmpty,queue.count==selection.count else{
+   status="A lista megváltozott. Ellenőrizd a kijelölt fájlokat.";queue=[];return
+  }
+  updateBytes()
+  guard let budget=MediaFilter.transferBudget(bytes:chosenBytes) else{
+   status="A fájlméret nem ellenőrizhető. Válassz kevesebb fájlt.";queue=[];return
+  }
   do{
    try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
    let free=(try folder.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])).volumeAvailableCapacityForImportantUsage ?? 0
-   guard free>bytes*3+2_000_000_000 else{status="Nincs elég szabad hely a letöltéshez és ellenőrzött másolathoz.";return}
+   guard free>budget else{status="Nincs elég szabad hely a letöltéshez és ellenőrzött másolathoz.";return}
   }catch{status=error.localizedDescription;return}
   // Every attempt has its own staging tree, even when the device item IDs
   // are reused. Earlier verified downloads remain intact after disconnect.
@@ -94,29 +124,125 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  private func fail(_ message:String){downloading=false;active=nil;queue=[];completion=nil;recoverableCount=copied.count;status=message}
 }
 
-struct DeviceImportView:View {
- @StateObject private var model=DeviceImport()
- let folder:URL
- let onImport:([URL])->Void
- let onClose:()->Void
- var body:some View {
-  VStack(alignment:.leading,spacing:16){
-   Text("Importálás USB-kábelen").font(.title2.bold())
-   Text("A kiválasztott fájlokat a Mac helyi tárhelyére másoljuk. iCloud nem szükséges, semmi nem törlődik a telefonról.").foregroundStyle(.secondary)
-   Text(model.status).font(.callout)
-   ForEach(model.devices,id:\.self){c in Button((model.camera===c ? "✓ ":"")+(c.name ?? "Csatlakoztatott kamera")){model.connect(c)}.disabled(model.downloading)}
-   if !model.items.isEmpty{
-    List(model.items){a in Toggle(isOn:Binding(get:{model.selection.contains(a.id)},set:{yes in if yes{model.selection.insert(a.id)}else{model.selection.remove(a.id)}})){
-     HStack{Text(a.name);Spacer();if let d=a.date{Text(d,style:.date).foregroundStyle(.secondary)};Text(ByteCountFormatter.string(fromByteCount:a.bytes,countStyle:.file)).foregroundStyle(.secondary)}
-    }}.scrollContentBackground(.hidden).background(StudioPalette.paper).frame(minHeight:200).disabled(model.downloading)
-    Text("Kijelölve: \(model.selection.count) fájl").font(.callout)
-   }
-   if model.downloading{ProgressView(value:model.fraction)}
-   if !model.downloading && model.recoverableCount>0{
-    Text("A megszakítás előtt \(model.recoverableCount) fájl teljes letöltése sikerült. Ezeket külön ellenőrzéssel importálhatod; a többi fájl még nincs helyben.").foregroundStyle(.secondary)
-    Button("Már letöltött fájlok importálása"){model.recoverDownloaded{urls in model.stop();onImport(urls)}}.buttonStyle(.bordered)
-   }
-   HStack{Button("Bezárás"){model.stop();onClose()}.disabled(model.downloading);Spacer();Button("Kijelölt fájlok átmásolása"){model.transfer(to:folder){urls in model.stop();onImport(urls)}}.buttonStyle(.borderedProminent).disabled(model.selection.isEmpty || model.downloading)}
-  }.padding(24).frame(width:660).frame(minHeight:320).background(StudioPalette.canvas).onAppear{model.start()}.onDisappear{model.stop()}.interactiveDismissDisabled(model.downloading)
- }
+struct DeviceImportView: View {
+    @StateObject private var model: DeviceImport
+    let folder: URL
+    let onImport: ([URL]) -> Void
+    let onClose: () -> Void
+
+    init(folder: URL, initialKind: String = "all", onImport: @escaping ([URL]) -> Void, onClose: @escaping () -> Void) {
+        self.folder = folder
+        self.onImport = onImport
+        self.onClose = onClose
+        _model = StateObject(wrappedValue: DeviceImport(initialKind: initialKind))
+    }
+
+    private var filters: some View {
+        HStack(spacing: 12) {
+            Picker("Fájltípus", selection: $model.kind) {
+                Text("Mind").tag("all")
+                Text("Videók").tag("video")
+                Text("Fotók").tag("photo")
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 262)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Keresés fájlnév alapján", text: $model.search).textFieldStyle(.plain)
+                if !model.search.isEmpty {
+                    Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Keresés törlése")
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(StudioPalette.paper, in: RoundedRectangle(cornerRadius: 8))
+        }.disabled(model.downloading)
+    }
+
+    private func row(_ item: DeviceImport.Item) -> some View {
+        Toggle(isOn: Binding(get: { model.selection.contains(item.id) }, set: { chosen in
+            if chosen { model.selection.insert(item.id) } else { model.selection.remove(item.id) }
+        })) {
+            HStack(spacing: 8) {
+                Image(systemName: item.category == "video" ? "film" : "photo")
+                    .foregroundStyle(StudioPalette.rose).frame(width: 20)
+                Text(item.name).lineLimit(1).truncationMode(.middle).help(item.name)
+                Spacer()
+                if let date = item.date { Text(date, style: .date).foregroundStyle(.secondary) }
+                Text(ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file))
+                    .monospacedDigit().foregroundStyle(.secondary).frame(width: 91, alignment: .trailing)
+            }.contentShape(Rectangle())
+        }.toggleStyle(.checkbox)
+    }
+
+    private func catalog(_ visible: [DeviceImport.Item], ids: Set<UUID>) -> some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("\(visible.count) találat · összesen \(model.items.count) fájl").font(.callout)
+                Spacer()
+                Button("Találatok kijelölése") { model.selection = ids }
+                    .disabled(ids.isEmpty || ids == model.selection)
+                Button("Kijelölés megszüntetése") { model.selection.removeAll() }
+                    .disabled(model.selection.isEmpty)
+            }
+            List(visible) { item in row(item) }
+                .scrollContentBackground(.hidden).background(StudioPalette.paper)
+                .clipShape(RoundedRectangle(cornerRadius: 10)).frame(height: 228)
+                .overlay {
+                    if visible.isEmpty {
+                        VStack(spacing: 10) {
+                            Text("Nincs találat a megadott szűrőkkel.").foregroundStyle(.secondary)
+                            Button("Minden fájl megjelenítése") { model.search = ""; model.kind = "all" }
+                        }
+                    }
+                }
+            HStack {
+                Text("\(model.selection.count) kijelölve · " + ByteCountFormatter.string(fromByteCount: model.chosenBytes, countStyle: .file))
+                    .font(.callout.weight(.medium)).monospacedDigit()
+                Spacer()
+                Text("A szűrésből kieső fájlok kijelölése megszűnik.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.disabled(model.downloading)
+    }
+
+    var body: some View {
+        let ids = model.visibleIDs
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Importálás USB-kábelen", systemImage: "cable.connector").font(.title2.bold())
+            Text("Közvetlen másolás a Macre, iCloud nélkül. Az eredetik az eszközön maradnak.")
+                .font(.callout).foregroundStyle(.secondary)
+            if !model.devices.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(model.devices, id: \.self) { camera in
+                            Button((model.camera === camera ? "✓ " : "") + (camera.name ?? "Csatlakoztatott kamera")) {
+                                model.connect(camera)
+                            }.disabled(model.downloading)
+                        }
+                    }
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            Text(model.status).font(.callout).lineLimit(3).truncationMode(.middle).help(model.status)
+            filters
+            if !model.items.isEmpty { catalog(model.visible, ids: ids) }
+            if model.downloading { ProgressView(value: model.fraction) }
+            if !model.downloading && model.recoverableCount > 0 {
+                Text("\(model.recoverableCount) fájl a megszakítás előtt megérkezett. Ezeket külön is importálhatod.")
+                    .foregroundStyle(.secondary)
+                Button("Már letöltött fájlok importálása") {
+                    model.recoverDownloaded { urls in model.stop(); onImport(urls) }
+                }
+            }
+            Divider()
+            HStack {
+                Button("Bezárás") { model.stop(); onClose() }.keyboardShortcut(.cancelAction).disabled(model.downloading)
+                Spacer()
+                Button("Kijelölt fájlok átmásolása") {
+                    model.transfer(to: folder) { urls in model.stop(); onImport(urls) }
+                }.buttonStyle(.borderedProminent)
+                    .disabled(model.downloading || model.selection.isEmpty || !model.selection.isSubset(of: ids))
+            }
+        }
+        .padding(20).frame(width: 660).background(StudioPalette.canvas).tint(StudioPalette.rose)
+        .onAppear { model.start() }.onDisappear { model.stop() }
+        .interactiveDismissDisabled(model.downloading)
+    }
 }

@@ -16,7 +16,7 @@ A build kiírja a külön alkalmazás helyét. Finderből nyitható meg. A natí
 - **Előzetes**: egykamerás technikai vágás, nyers MLX magyar SRT és kattintható mondatok; egy mondat új változatba kivágható, régi változat visszaválasztható. A megmaradt rész feliratszegmensei újraidőzítettek. A részben átvágott mondat szövege nem kerül automatikusan vissza; korrektúra szükséges.
 - A **YouTube-adatlap** és a **Közzététel** lapról közös szerkesztő nyitható a korábbi Haul-változatokhoz. A vN eredeti fájljai érintetlenek maradnak.
 - A **Közzététel** lapon az új technikai projektek helyi szimulációt használnak. A kész Haul-változatnál a kép és a fejezetek a végleges videót nyitják meg a hozzá tartozó felirattal. A **Csatorna és csomag ellenőrzése** a Google-kapcsolatot és a helyi fájlokat vizsgálja. A privát feltöltés és a nyilvános közzététel itt valós művelet, külön megerősítéssel.
-- **Részletek**: rövid 4K60 VideoToolbox hardverpróba, nem publikálható 4K-videó.
+- A **Beállítások → Haladó** lapon rövid, nem publikálható 4K60 VideoToolbox-próba indítható megfelelő tesztprojekttel.
 
 ## Állapot és biztosítékok
 - `projects/<id>/state.json` séma 1; egyetlen fájlíró zárral és atomi cserével. Előző állapot: `state.previous.json`. Hibás séma esetén nincs automatikus felülírás. Új dátum + rövid véletlen azonosító. Külön forrás-, munka- és verziókönyvtár.
@@ -115,3 +115,20 @@ A `MetadataStore` és az ellenőrző Python-folyamat azonos sorrendben választ 
 A mentés a megnyitáskor olvasott tartalmat és a verziót is ellenőrzi. Az aktív fájl cseréje atomi. Korábbi helyi mentés esetén a `vN-<UUID>.previous.txt` megőrzi az előző szöveget. A visszaállítás a szerkesztőbe tölti az eredetit, a Mentés hozza létre a helyi példányát. A projektfájlok között az aktív és az eredeti adatlap külön sorban jelenhet meg.
 
 A módosított csomaghoz új ellenőrzés és külön jóváhagyások kellenek. A meglévő távoli videó szerkesztését ez a művelet nem végzi el. A tesztcsomag a szerkesztő, a tárhely és a szimulált YouTube-kérés próbáit is futtatja. Személyes adatlapot és helyi előzményt ne adj hozzá a Githez.
+
+## Beállítások és állandó fejlesztői alkalmazás
+
+A fogaskerék és a ⌘, ugyanazt a panelt nyitja. A használati útmutató a hét kategóriát és az alaphelyzetbe állítást is leírja. A StudioPreferences-v1.json a fejlesztői projects könyvtár mellett van. A verziózott adatfájl nem tartalmaz csatornaazonosítót, hitelesítést vagy hozzájárulást. A felhasználó által megadott sablon helyi adat. Ne kerüljön a repóba. A fájl zárral, tartalom- és verzióellenőrzéssel, atomi cserével frissül. Az éles YouTube-folyamat előfeltételei ettől függetlenek maradnak.
+
+A normál build a korábbiak szerint külön tesztazonosítót kap. A Dockba szánt, önálló fejlesztői alkalmazás elkészítése a Studio gyökeréből, a meglévő fejlesztői mappát használva, új átmeneti célmappába történik.
+
+```sh
+bash Mac/Studio2/verify-studio.sh
+stage="$(mktemp -d)"
+bash Mac/Studio2/build.sh "$dev" "$stage" dock
+codesign --verify --deep --strict "$stage/Szimi Studio 2.app"
+```
+
+A dev változót a használt tesztprojekt- és gyorsítótár-gyökérre kell állítani. A dock kapcsoló állandó nevet és külön hu.beautybyszimi.desktop.preview azonosítót ad. A build nem telepít és nem ír felül korábbi példányt. A visszaellenőrzött ZIP a dev mappában marad. A csomag géphez kötött konfigurációt tartalmaz. Ne tedd Gitbe.
+
+Csak ellenőrzött, tétlen állapotban frissíts. Az Alkalmazások mappában a Szimi Studio 2.app az állandó cél. A frissítéshez mindig ugyanezt a nevet és azonosítót használd, a korábbi változatot az ellenőrzött archívumban őrizd meg. Frissítés után ellenőrizd a telepített példány aláírását, a Dock célját, az indulást, a tényleges projektet és az újranyitást. A korábbi Szimi Studio.app külön alkalmazás marad. Ha vissza kell térni hozzá, rögzítsd újra az eredeti alkalmazást, és őrizd meg az új projektmappát. Az ideiglenes buildet soha ne rögzítsd.
