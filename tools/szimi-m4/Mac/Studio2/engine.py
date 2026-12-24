@@ -247,7 +247,8 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         progress(p,s,j,"Beszéd és kép vágási próbája",2,4)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
         start=time.monotonic()
-        info=encode(p,source,spans,mp4,"review",audio_source=alternate)
+        from picture_timeline import preview
+        info=preview(p,s,plan,mp4,audio_source=alternate)
         srt.write_text(captions(r["segments"],spans),encoding="utf-8")
         progress(p,s,j,"Dekódolás és ellenőrzőösszeg kész",3,4)
         artifacts=[]
@@ -294,6 +295,13 @@ def switch_picture(p,s,revision,camera,start,end,confirmation):
     if plan==parent["plan"]:raise ValueError("Nincs változás a képi idővonalon.")
     revise_picture(p,s,parent,plan,"picture-switch",{"camera":camera,"start":start,"end":end})
 
+def rebuild_timeline(p,s,revision):
+    parent=next((r for r in s["revisions"] if r["id"]==revision and s["activeRevision"]==revision),None)
+    if not parent:raise ValueError("A kiválasztott verzió már nem aktív.")
+    # No content changes; old media remains available. Re-encode the single audio timeline
+    # to avoid gaps introduced by legacy independently encoded AAC cuts.
+    revise_picture(p,s,parent,parent["plan"],"rebuild-timeline",{"reason":"canonical-60fps"})
+
 def revise_picture(p,s,parent,newplan,kind,detail):
     revision=parent["id"];plan=parent["plan"];spans=newplan["spans"]
     asset=next(a for a in s["assets"] if a["id"]==plan["asset"])
@@ -311,7 +319,7 @@ def revise_picture(p,s,parent,newplan,kind,detail):
         progress(p,s,j,"Kamerakép váltása · a hang változatlan" if kind=="picture-switch" else "Kivágás alkalmazása az eredeti képhez és hanghoz",0,3)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
         begin=time.monotonic()
-        if newplan.get("pictureSwitches") or kind=="picture-switch":
+        if kind in {"edit","picture-switch","rebuild-timeline"}:
             from picture_timeline import preview
             prior_audio=None
             if kind=="picture-switch":
@@ -321,7 +329,7 @@ def revise_picture(p,s,parent,newplan,kind,detail):
             info=preview(p,s,newplan,mp4,audio_source=alternate,prior_audio=prior_audio)
         else:info=encode(p,source,spans,mp4,"review",audio_source=alternate)
         progress(p,s,j,"Felirattartományok frissítése",1,3)
-        if kind=="picture-switch":
+        if kind in {"picture-switch","rebuild-timeline"}:
             previous_sub=next(x for x in parent["artifacts"] if x["kind"]=="draftSubtitle" and x.get("verified"))
             f=child(p,previous_sub["path"])
             if digest(f)!=previous_sub["sha256"]:raise ValueError("Megváltozott a felirat.")
@@ -473,6 +481,7 @@ def main():
     rec=sub.add_parser("recover"); rec.add_argument("id")
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
     sw=sub.add_parser("picture-switch");sw.add_argument("id");sw.add_argument("revision",type=int);sw.add_argument("camera");sw.add_argument("start",type=int);sw.add_argument("end",type=int);sw.add_argument("confirmation")
+    rt=sub.add_parser("rebuild-timeline");rt.add_argument("id");rt.add_argument("revision",type=int)
     co=sub.add_parser("correct");co.add_argument("id");co.add_argument("revision",type=int);co.add_argument("start",type=int);co.add_argument("end",type=int);co.add_argument("text")
     et=sub.add_parser("export-trial");et.add_argument("id");et.add_argument("revision",type=int)
     ar=sub.add_parser("approve-trial");ar.add_argument("id");ar.add_argument("revision",type=int);ar.add_argument("confirmation")
@@ -487,6 +496,7 @@ def main():
     ps=sub.add_parser("package-save");ps.add_argument("id");ps.add_argument("revision",type=int);ps.add_argument("title");ps.add_argument("description");ps.add_argument("chapters");ps.add_argument("chosen",type=int)
     bt=sub.add_parser("brand-trial");bt.add_argument("id");bt.add_argument("revision",type=int)
     bp=sub.add_parser("brand-plan");bp.add_argument("id");bp.add_argument("revision",type=int)
+    bm4=sub.add_parser("brand-master-trial");bm4.add_argument("id");bm4.add_argument("revision",type=int);bm4.add_argument("confirmation")
     bv=sub.add_parser("brand-review");bv.add_argument("id");bv.add_argument("revision",type=int)
     ab=sub.add_parser("audio-ab");ab.add_argument("id");ab.add_argument("picture");ab.add_argument("audio")
     pg=sub.add_parser("price-suggest");pg.add_argument("id");pg.add_argument("revision",type=int)
@@ -543,6 +553,9 @@ def main():
         elif args.action=="brand-plan":
             import review_brand
             review_brand.prepare(p,s,args.revision)
+        elif args.action=="brand-master-trial":
+            import branded_master_trial
+            branded_master_trial.run(p,s,args.revision,args.confirmation)
         elif args.action in {"brand-trial","brand-review"}:
             import brand_trial
             brand_trial.run(p,s,args.revision,review=args.action=="brand-review")
@@ -560,6 +573,7 @@ def main():
         elif args.action=="analyze": analyze(p,s)
         elif args.action=="picture-switch": switch_picture(p,s,args.revision,args.camera,args.start,args.end,args.confirmation)
         elif args.action=="edit": edit(p,s,args.revision,args.start,args.end)
+        elif args.action=="rebuild-timeline": rebuild_timeline(p,s,args.revision)
         elif args.action=="correct": correct(p,s,args.revision,args.start,args.end,args.text)
         elif args.action=="restore": restore(p,s,args.revision)
         elif args.action=="recover":

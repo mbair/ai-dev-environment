@@ -36,6 +36,9 @@ def formatted_price(raw):
 
 def plan(s,r,text):
     body=round(r["duration"]*FPS)
+    if "plan" in r:
+        from picture_timeline import frame_chunks
+        body=sum(x[2] for x in frame_chunks(r["plan"],60))
     if not 49*FPS<=body<=79*FPS:raise ValueError("Az összetett fejlesztői előzeteshez 49–79 mp technikai változat kell.")
     rows=cues(text); current=prices.current(s,r["id"])
     live=[x for x in current if x["verified"]]
@@ -43,18 +46,38 @@ def plan(s,r,text):
     if len(live)!=len(current):warnings.append("Megváltozott blokkár: az elavult kártyát kihagytam.")
     if not live:warnings.append("Nincs ellenőrzött termék-jelenet kapcsolat; nem jelenik meg kitalált ár.")
     spans=[(frame(x["startMs"]),frame(x["endMs"])) for x in live]
-    # Choose sentence boundary near 4s; never split an approved product scene.
-    candidates=sorted({frame(b)+1 for a,b,t in rows if 2000<=b<=12000},key=lambda x:abs(x-240))
-    safe=[f for f in candidates if f<body and not any(a<=f<=b for a,b in spans) and not any(frame(a)<f<frame(b) for a,b,t in rows)]
-    if not safe:raise ValueError("Nem találtam biztonságos nyitányhatárt. Jelölj ki külön bevezetőt vagy igazítsd a feliratot.")
-    hook=safe[0];intro=300;closing=body+intro;total=closing+360
-    def map_frame(f):return f+(intro if f>=hook else 0)
+    # Strong, complete sentence with a shopping-specific question/amount is preferred.
+    # Teaser is a preview of the actual source, never invented speech or a removed part.
+    teaser=[]
+    for a,b,t in rows:
+        n=frame(b)-frame(a)
+        if not 120<=n<=480 or body+n+660>5400 or frame(b)>body:continue
+        if not re.search(r"[.!?]$",t.strip()) or re.search(r"feliratkoz|iratkozz|kamera|villog|szemből|play",t,re.I):continue
+        score=0
+        if re.search(r"\d[\d. ]*\s*(?:ft|forint)",t,re.I):score+=4
+        if re.search(r"mennyi|meglep|sikerült|spórol|akció|bevásárol",t,re.I):score+=2
+        if t.strip().endswith("?"):score+=1
+        if score>=4:teaser.append((score,a,b,t))
+    chosen=max(teaser,key=lambda x:(x[0],-x[1]),default=None)
+    intro=300
+    if chosen:
+        _,a,b,quote=chosen
+        hook_start=frame(a);hook=frame(b)-hook_start;closing=body+intro+hook;total=closing+360
+        warnings.append("Javasolt figyelemfelkeltő nyitány az eredeti beszédből: "+quote+" A teljes mondat a fő videóban is megmarad.")
+        def map_frame(f):return f+intro+hook
+    else:
+        candidates=sorted({frame(b)+1 for a,b,t in rows if 2000<=b<=12000},key=lambda x:abs(x-240))
+        safe=[f for f in candidates if f<body and not any(a<=f<=b for a,b in spans) and not any(frame(a)<f<frame(b) for a,b,t in rows)]
+        if not safe:raise ValueError("Nem találtam biztonságos nyitányhatárt. Jelölj ki külön bevezetőt vagy igazítsd a feliratot.")
+        hook=safe[0];hook_start=0;closing=body+intro;total=closing+360
+        warnings.append("Nem találtam egyértelmű, figyelemfelkeltő bevásárlási mondatot; ellenőrizd a nyitányt.")
+        def map_frame(f):return f+(intro if f>=hook else 0)
     cards=[]
     for ev,(a,b) in zip(live,spans):
         if not 0<=a<b<=body or b-a<300:raise ValueError("Érvénytelen ellenőrzött árjelenet.")
         cards.append(dict(from_=map_frame(a),duration=b-a,name=ev["name"],price=formatted_price(ev["unitPrice"]),detail=f'{ev["store"]} · / {ev["unit"]}'))
     for c in cards:c["from"]=c.pop("from_")
-    blocked=[(hook,hook+intro),*( (c["from"],c["from"]+c["duration"]) for c in cards )]
+    blocked=[(0 if chosen else hook,hook+intro),*( (c["from"],c["from"]+c["duration"]) for c in cards )]
     # Opening card at first clear 5 seconds after intro, if available.
     opening=None
     for f in range(hook+intro, min(closing-300,hook+intro+600)+1,30):
@@ -82,12 +105,16 @@ def plan(s,r,text):
     ctas.sort()
     if not mentions:warnings.append("Nincs kimondott feliratkozási jelölt a magyar szövegben; a helyek szerkesztési javaslatok.")
     props=dict(duration=total,bodyFrames=body,hookFrames=hook,introFrames=intro,opening=opening,prices=cards,ctas=ctas,overhead=[],closing=closing)
+    if chosen:props.update(teaser=True,hookStartFrame=hook_start)
     return dict(revision=r["id"],props=props,warnings=warnings,priceCount=len(cards),ctaCount=len(ctas),hookSeconds=hook/FPS,technicalOnly=True)
 
 def prepare(p,s,revision):
     from package_trial import active,artifacts
     r=active(s,revision);a=artifacts(p,r)
     proposal=plan(s,r,e.child(p,a["draftSubtitle"]["path"]).read_text())
+    v=next(x for x in e.probe(e.child(p,a["technicalPreview"]["path"]))["streams"] if x["codec_type"]=="video")
+    if v.get("avg_frame_rate")!="60/1" or int(v.get("nb_frames",0))!=proposal["props"]["bodyFrames"]:
+        raise ValueError("Régi technikai előzetes: az arculathoz előbb építsd újra a pontos 60 fps idővonalat. A korábbi változat megmarad.")
     proposal["sourceHashes"]={k:a[k]["sha256"] for k in ("technicalPreview","draftSubtitle")}
     proposal["evidenceHash"]=e.fingerprint(prices.current(s,revision))
     proposal["key"]=e.fingerprint(proposal)

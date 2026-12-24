@@ -1,0 +1,104 @@
+"""Bounded original-resolution arculati 4K rehearsal, never publishable.
+Render only sparse transparent graphic clips, then compose against verified 4K body.
+Reuse the exact reviewed audio and SRT, no additional music generation.
+"""
+import json,os,shutil,time,uuid
+import engine as e
+import master_plan as m
+from export_trial import PROFILE,frame_info,packet_grid
+from trial_approval import require
+from price_timeline import current
+
+def exact_review(p,s,revision):
+    r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
+    if not r:raise ValueError("A változat nem aktív.")
+    proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==revision and not x.get("stale")),None)
+    if not proposal or proposal["evidenceHash"]!=e.fingerprint(current(s,revision)):raise ValueError("Az arculati terv vagy árak megváltoztak.")
+    review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==revision and x["key"]==proposal["key"]),None)
+    if not review:raise ValueError("Az aktuális arculati előzetes még hiányzik.")
+    approval=require(p,s,revision,PROFILE)
+    body=next((x for x in reversed(s.get("trialExports",[])) if x["revision"]==revision and x["approval"]==approval),None)
+    if not body:raise ValueError("Előbb az eredeti forrásokból készült rövid 4K-próba szükséges.")
+    for x in (review,body):
+        for kind in ("video","subtitle"):
+            path=e.child(p,x[kind])
+            if e.digest(path)!=x[kind+"Hash"]:raise ValueError("A kijelölt média vagy felirat megváltozott.")
+    for kind in ("technicalPreview","draftSubtitle"):
+        a=next(x for x in r["artifacts"] if x["kind"]==kind and x.get("verified"))
+        if a["sha256"]!=proposal["sourceHashes"][kind] or e.digest(e.child(p,a["path"]))!=a["sha256"]:raise ValueError("A terv alapanyaga megváltozott.")
+    n=int(next(x for x in e.probe(e.child(p,body["video"]))["streams"] if x["codec_type"]=="video")["nb_frames"])
+    frame_info(e.child(p,body["video"]),n);packet_grid(e.child(p,body["video"]),n)
+    plan=m.compile_plan(proposal["props"],n)
+    snapshot=e.child(p,review["video"]).parent
+    components={name:e.digest(snapshot/"src"/name) for name in ("OpeningCard.tsx","PriceTag.tsx","SubscribeOverlay.tsx","ThankYouCard.tsx","Camera02Frame.tsx")}
+    components["BrandLayer.tsx"]=e.digest(snapshot/"src/index.tsx")
+    snapshot_key=e.fingerprint({"props":proposal["props"],"body":proposal["sourceHashes"]["technicalPreview"],"intro":e.digest(snapshot/"public/intro.mp4"),"components":components,"sfx":{f.name:e.digest(f) for f in (snapshot/"public/sfx").glob("*.mp3")},"package":e.digest(snapshot/"package.json")})
+    if json.loads((snapshot/"base-manifest.json").read_text())["key"]!=snapshot_key:raise ValueError("Nem azonos az előzetes renderelt grafikai forrása.")
+    return plan,body,review,snapshot,snapshot_key
+
+def check_clip(path,frames):
+    v=next(x for x in e.probe(path)["streams"] if x["codec_type"]=="video")
+    if (v["width"],v["height"],v["avg_frame_rate"],int(v.get("nb_frames",0)))!=(1920,1080,"60/1",frames) or not v["pix_fmt"].startswith("yuva"):
+        raise ValueError("A grafikai klip képkockaszáma vagy alfa csatornája hibás.")
+    e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",path,"-f","null","-"],capture_output=True)
+
+def clip(p,folder,ev,snapshot_key,env):
+    key=e.fingerprint({"source":snapshot_key,"props":ev["props"],"profile":"1080p60-prores4444-alpha-v1"})
+    cache=e.child(p,"work/graphic-cache/"+key);cache.mkdir(parents=True,exist_ok=True)
+    manifest=cache/"manifest.json"
+    if manifest.is_file():
+        try:
+            old=json.loads(manifest.read_text());path=e.child(p,str((cache/old["file"]).relative_to(p)))
+            if path.parent==cache and old["key"]==key and e.digest(path)==old["sha256"]:
+                check_clip(path,ev["frames"]);return path,True
+        except (ValueError,OSError,KeyError,StopIteration,e.subprocess.SubprocessError):pass
+    props=folder/("event-"+ev["key"]+".json");e.atomic(props,ev["props"])
+    target=cache/("clip-"+uuid.uuid4().hex+".mov")
+    with (folder/("event-"+ev["key"]+".log")).open("wb") as log:
+        e.command([e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandLayer",target,"--props="+props.name,"--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.5","--codec=prores","--prores-profile=4444","--pixel-format=yuva444p10le","--image-format=png","--muted","--concurrency=2"],cwd=folder,env=env,stdout=log,stderr=e.subprocess.STDOUT)
+    check_clip(target,ev["frames"]);e.atomic(manifest,dict(key=key,file=target.name,sha256=e.digest(target)))
+    return target,False
+
+def run(p,s,revision,confirmation):
+    if confirmation!="confirmed":raise ValueError("Külön arculatos 4K-próba jóváhagyása szükséges.")
+    plan,body,review,snapshot,snapshot_key=exact_review(p,s,revision)
+    if shutil.disk_usage(p).free<15_000_000_000:raise ValueError("Legalább 15 GB szabad tárhely szükséges.")
+    request=dict(plan=plan,body=body["videoHash"],review=review["videoHash"],subtitle=review["subtitleHash"],graphics=snapshot_key)
+    def work(j):
+        folder=e.child(p,"work/master-brand-"+j["id"]);folder.mkdir()
+        shutil.copytree(snapshot/"src",folder/"src");(folder/"public").mkdir()
+        shutil.copytree(snapshot/"public/sfx",folder/"public/sfx")
+        shutil.copyfile(snapshot/"package.json",folder/"package.json")
+        os.symlink(e.ROOT/"Remotion/node_modules",folder/"node_modules",target_is_directory=True)
+        env=dict(os.environ,PATH=str(e.BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
+        start=time.monotonic();files={};hits=0;total=plan["uniqueClips"]+2
+        e.atomic(folder/"plan.json",request)
+        for ev in plan["events"]:
+            if ev["key"] in files:continue
+            e.progress(p,s,j,f"Arculati grafika: {len(files)+1}/{plan['uniqueClips']}",len(files),total)
+            path,hit=clip(p,folder,ev,snapshot_key,env);files[ev["key"]]=path;hits+=hit
+        e.progress(p,s,j,"Eredeti 4K kép és átlátszó grafikák összefűzése",len(files),total)
+        # Exact reviewed body, original intro, body remainder, solid closing canvas.
+        source=e.child(p,body["video"]);audio=e.child(p,review["video"])
+        args=[e.BIN/"ffmpeg","-nostdin","-v","error","-n","-i",source,"-i",snapshot/"public/intro.mp4","-i",source,"-f","lavfi","-i","color=c=0x453b36:s=3840x2160:r=60:d=6"]
+        for ev in plan["events"]:args+=["-i",files[ev["key"]]]
+        args+=["-i",audio,"-filter_complex_threads","3","-filter_complex",m.filter_graph(plan),"-map","[final]","-map",f"{4+len(plan['events'])}:a:0","-c:a","copy","-frames:v",str(plan["frames"]),"-c:v","hevc_videotoolbox","-allow_sw","0","-bf","0","-b:v","45M","-tag:v","hvc1","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-color_primaries","bt709","-colorspace","bt709","-color_trc","bt709","-movflags","+faststart"]
+        target=folder/"4K60-ARCULATI-TECHNICAL-NOT-PUBLISHABLE.mp4"
+        with (folder/"compose.log").open("wb") as log:e.command([*args,target],stdout=log,stderr=e.subprocess.STDOUT)
+        e.progress(p,s,j,"4K és hang ellenőrzése",total-1,total)
+        data=frame_info(target,plan["frames"]);packet_grid(target,plan["frames"])
+        v=next(x for x in data["streams"] if x["codec_type"]=="video");a=next(x for x in data["streams"] if x["codec_type"]=="audio")
+        diff=abs(float(v["duration"])-float(a["duration"]))
+        if diff>.05:raise ValueError("A 4K kép és az előzetes hangja eltér.")
+        def audio_hash(path):return e.command([e.BIN/"ffmpeg","-v","error","-i",path,"-map","0:a:0","-c","copy","-f","hash","-hash","sha256","-"],capture_output=True).stdout
+        if audio_hash(target)!=audio_hash(audio):raise ValueError("Megváltozott a jóváhagyott előzetes hangja.")
+        e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",target,"-f","null","-"],capture_output=True)
+        subtitle=folder/"4K60-ARCULATI-TECHNICAL.hu.srt";shutil.copyfile(e.child(p,review["subtitle"]),subtitle)
+        seconds=round(time.monotonic()-start,3)
+        metrics=dict(technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
+        e.atomic(folder/"measure.json",metrics)
+        j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
+        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),seconds=seconds,technicalOnly=True))
+        e.progress(p,s,j,"Arculatos 4K technikai próba ellenőrizve",total,total)
+        return "Arculatos 4K próba elkészült. Fejlesztői vízjel, nem publikálható."
+    e.task(p,s,"brand-master-trial",dict(request=request,attempt=uuid.uuid4().hex),work)

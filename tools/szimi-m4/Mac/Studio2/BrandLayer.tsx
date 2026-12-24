@@ -11,11 +11,11 @@ type Card={from:number;duration:number;name:string;price:string;detail:string};
 type Overhead={from:number;duration:number;file:string;start:number;ratio:number};
 type Props={
  duration:number;
- opening?:{from:number;title:[string,string];slips:[[string,string],[string,string]]};
+ opening?:{from:number;title:[string,string];slips:[[string,string],[string,string]]}|null;
  prices:Card[];
  ctas:number[];
  overhead:Overhead[];
- closing?:number;
+ closing?:number|null;
 };
 const Canvas:React.FC<React.PropsWithChildren>=({children})=><div style={{position:'absolute',width:1920,height:1080,transform:'scale(2)',transformOrigin:'top left'}}>{children}</div>;
 const Sfx:React.FC<{name:string;volume:number}>=({name,volume})=><Audio src={staticFile('sfx/'+name+'.mp3')} volume={volume}/>;
@@ -29,17 +29,17 @@ const Layer:React.FC<Props> = ({opening,prices,ctas,overhead,closing})=><Absolut
  {ctas.map((from,i)=><Sequence key={i} from={from} durationInFrames={360}><Canvas><SubscribeOverlay/></Canvas>
   <Sequence from={28}><Sfx name="whoosh-short" volume={.3}/></Sequence><Sequence from={120}><Sfx name="click" volume={.45}/></Sequence><Sequence from={204}><Sfx name="chime" volume={.48}/></Sequence><Sequence from={300}><Sfx name="whoosh-short-reverse" volume={.3}/></Sequence>
  </Sequence>)}
- {closing!==undefined&&<Sequence from={closing} durationInFrames={360}><Canvas><ThankYouCard/></Canvas><Sfx name="whoosh-short" volume={.12}/></Sequence>}
+ {typeof closing==='number'&&<Sequence from={closing} durationInFrames={360}><Canvas><ThankYouCard/></Canvas><Sfx name="whoosh-short" volume={.12}/></Sequence>}
 </AbsoluteFill>;
 // Catalog is explicitly synthetic, not an actual shopping receipt or episode.
 const sample:Props={duration:1380,opening:{from:0,title:['Technikai','grafikapróba'],slips:[['TESZT','Nem éles'],['MINTA','Fiktív ár']]},prices:[{from:300,duration:360,name:'Technikai minta',price:'999',detail:'Fiktív ár · csak próba'}],ctas:[660],overhead:[],closing:1020};
 const Sample:React.FC<Props>=p=><AbsoluteFill style={{backgroundColor:'#453b36'}}><Layer {...p}/></AbsoluteFill>;
-type TrialProps=Props & {bodyFrames:number;hookFrames:number;introFrames:number};
+type TrialProps=Props & {bodyFrames:number;hookFrames:number;introFrames:number;teaser?:boolean;hookStartFrame?:number};
 const trialDefaults:TrialProps={...sample,duration:3600,bodyFrames:2940,hookFrames:240,introFrames:300,opening:undefined,prices:[],ctas:[],overhead:[],closing:3240};
 const Trial:React.FC<TrialProps>=p=><AbsoluteFill style={{background:'#453b36'}}>
- <Sequence from={0} durationInFrames={p.hookFrames}><OffthreadVideo src={staticFile('body.mp4')} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
+ <Sequence from={0} durationInFrames={p.hookFrames}><OffthreadVideo src={staticFile('body.mp4')} startFrom={p.hookStartFrame??0} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
  <Sequence from={p.hookFrames} durationInFrames={p.introFrames}><OffthreadVideo src={staticFile('intro.mp4')} volume={.55} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
- <Sequence from={p.hookFrames+p.introFrames} durationInFrames={p.bodyFrames-p.hookFrames}><OffthreadVideo src={staticFile('body.mp4')} startFrom={p.hookFrames} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
+ <Sequence from={p.hookFrames+p.introFrames} durationInFrames={p.teaser?p.bodyFrames:p.bodyFrames-p.hookFrames}><OffthreadVideo src={staticFile('body.mp4')} startFrom={p.teaser?0:p.hookFrames} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
  <Layer {...p}/>
  <div style={{position:'absolute',top:20,left:24,padding:'12px 22px',borderRadius:10,background:'rgba(30,24,24,.75)',color:'white',fontSize:34,fontFamily:'Arial'}}>FEJLESZTŐI PRÓBA · NEM PUBLIKÁLHATÓ</div>
 </AbsoluteFill>;

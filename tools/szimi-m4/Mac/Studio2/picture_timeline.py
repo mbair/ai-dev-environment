@@ -98,18 +98,20 @@ def preview(p,s,plan,out,audio_source=None,prior_audio=None):
     reference=e.selected_source(s,plan["asset"],require_audio=audio_source is None)
     if e.digest(e.child(p,reference["path"]))!=reference["sha256"]:raise ValueError("A fő kamera megváltozott.")
     assets[reference["id"]]=reference
-    chunks=list(frame_chunks(plan,30));parts=[]
+    chunks=list(frame_chunks(plan,60));parts=[]
     for i,(a,b,n,ident,ratio,offset) in enumerate(chunks):
         path=out.parent/f"camera-{i:04d}.mp4"
         source=e.child(p,assets[ident]["path"])
         try:
-            e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",video_filter(1280,720,30,ratio),"-frames:v",str(n),"-c:v","h264_videotoolbox","-allow_sw","0","-b:v","5M","-movflags","+faststart",path],capture_output=True)
+            e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",video_filter(1280,720,60,ratio),"-frames:v",str(n),"-c:v","h264_videotoolbox","-allow_sw","0","-b:v","5M","-bf","0","-movflags","+faststart",path],capture_output=True)
         except subprocess.CalledProcessError as exc:
             error=(exc.stderr or b"").decode(errors="replace")
             if "cannot create compression session" in error:raise RuntimeError("A VideoToolbox hardveres kódoló most nem elérhető. A korábbi változat sértetlen; próbáld újra a natív alkalmazásból.") from exc
             raise RuntimeError("A kameraváltási képszakasz nem renderelhető; a korábbi változat megmaradt.") from exc
         v=next(x for x in e.probe(path)["streams"] if x["codec_type"]=="video")
         if int(v.get("nb_frames",0))!=n:raise ValueError("Hibás kameraváltási képkockaszám.")
+        from export_trial import packet_grid
+        packet_grid(path,n,strict=False)
         parts.append(path)
     playlist=out.parent/"camera-concat.txt";playlist.write_text("".join(f"file '{x.name}'\n" for x in parts))
     # Pure picture switches retain the actual reviewed AAC stream byte-for-byte.
@@ -118,9 +120,12 @@ def preview(p,s,plan,out,audio_source=None,prior_audio=None):
     else:
         audio_input=audio_source or e.child(p,reference["path"])
         audio_args=["-filter_complex",audio_graph(plan["spans"]),"-map","[a]","-c:a","aac","-b:a","192k","-ar","48000","-ac","2"]
-    e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",audio_input,"-map","0:v:0","-c:v","copy",*audio_args,"-movflags","+faststart",out],capture_output=True)
+    e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",audio_input,"-map","0:v:0","-c:v","copy","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360",*audio_args,"-movflags","+faststart",out],capture_output=True)
     info=e.probe(out);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
     if int(v.get("nb_frames",0))!=sum(x[2] for x in chunks) or abs(float(v["duration"])-float(a["duration"]))>.05:raise ValueError("A kameraváltás után a kép/hang időzítés eltér.")
+    from export_trial import packet_grid
+    if v["avg_frame_rate"]!="60/1":raise ValueError("A technikai előzetes nem pontos 60 fps.")
+    packet_grid(out,sum(x[2] for x in chunks))
     e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
     if prior_audio is not None:
         def audio_hash(file):
