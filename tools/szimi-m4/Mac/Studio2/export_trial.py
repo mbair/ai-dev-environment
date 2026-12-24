@@ -26,6 +26,21 @@ def frame_info(path,frames):
         raise ValueError("A renderelt szakasz formátuma vagy képkockaszáma hibás.")
     return info
 
+def packet_grid(path,frames,strict=True):
+    """Require a simple no-reorder HEVC track before packet-based timestamp repair."""
+    import json
+    packets=json.loads(e.command([e.BIN/"ffprobe","-v","error","-select_streams","v:0","-show_packets","-show_entries","packet=pts,dts,duration","-of","json",path],capture_output=True).stdout)["packets"]
+    if len(packets)!=frames or any(int(x["pts"])!=int(x["dts"]) for x in packets):raise ValueError("A képszakasz átrendezett vagy hiányos képkockákat tartalmaz.")
+    # Encoder's validated constant step, no frame duplication or dropping.
+    step=int(packets[0]["duration"])
+    start=int(packets[0]["pts"]);last=int(packets[-1]["duration"])
+    if step<=0 or any(int(x["pts"])!=start+i*step for i,x in enumerate(packets)) or any(int(x["duration"])!=step for x in packets[:-1]):
+        raise ValueError("A képszakasz időbélyege nem szabályos.")
+    if strict and (start!=0 or last!=step):raise ValueError("A kész videó nem pontos képkockahatáron végződik.")
+    if not strict and not (0<=start<step and 0<last<=step and (last==step or start+last==step)):
+        raise ValueError("A képszakasz határidőzítése nem állítható helyre.")
+    return step
+
 def cached(folder,key,frames):
     import json
     manifest=folder/"manifest.json"
@@ -35,6 +50,7 @@ def cached(folder,key,frames):
         file=folder/m["file"]
         if file.parent!=folder or file.is_symlink() or e.digest(file)!=m["sha256"]:return None
         frame_info(file,frames)
+        packet_grid(file,frames,strict=False)
         return file
     except (OSError,ValueError,KeyError,StopIteration,TypeError):return None
 
@@ -47,9 +63,10 @@ def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
     if found:return found,True
     file=folder/("part-"+uuid.uuid4().hex+".mp4")
     e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",
-       video_filter(3840,2160,60,ratio) if ratio!=1. or offset!=0. else "scale=3840:2160:force_original_aspect_ratio=decrease,pad=3840:2160:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60,tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p",
-       "-frames:v",str(n),"-c:v","hevc_videotoolbox","-allow_sw","0","-b:v","45M","-tag:v","hvc1","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart",file],capture_output=True)
+       video_filter(3840,2160,60,ratio),
+       "-frames:v",str(n),"-c:v","hevc_videotoolbox","-allow_sw","0","-b:v","45M","-bf","0","-tag:v","hvc1","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart",file],capture_output=True)
     frame_info(file,n)
+    packet_grid(file,n,strict=False)
     e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",file,"-f","null","-"],capture_output=True)
     e.atomic(folder/"manifest.json",{"key":key,"frames":n,"file":file.name,"sha256":e.digest(file)})
     return file,False
@@ -103,10 +120,10 @@ def render(p,s,revision,approved=False):
             a,b=spans[0];graph=f"[1:a:0]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS,"
         graph+="loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
         out=folder/"4K60-technical-only.mp4"
-        e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",alternate or source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
+        e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",alternate or source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
         n=sum(c[2] for c in all_chunks)
         e.progress(p,s,j,"A teljes próba dekódolása",len(parts)+1,len(parts)+2)
-        info=frame_info(out,n);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
+        info=frame_info(out,n);packet_grid(out,n);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
         diff=abs(float(v["duration"])-float(a["duration"]))
         if diff>0.05:raise ValueError(f"A hang és kép eltérése {diff:.3f} mp")
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
