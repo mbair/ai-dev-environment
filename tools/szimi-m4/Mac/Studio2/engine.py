@@ -374,6 +374,7 @@ def benchmark(p,s):
 
 def analyze(p,s):
     from multicam import sound,align,levels
+    from picture_quality import compare
     vids=[a for a in s["assets"] if a["role"]=="video" and any(t["codec_type"]=="audio" for t in a["media"])]
     if len(vids)<2:raise ValueError("A kamera-összehasonlításhoz két hangos videó szükséges")
     def run(j):
@@ -384,19 +385,26 @@ def analyze(p,s):
             path=child(p,a["path"])
             if digest(path)!=a["sha256"]:raise ValueError("Megváltozott forrás")
             sounds[a["id"]]=sound(BIN/"ffmpeg",path)
-        comparisons=[]
+        comparisons=[]; visual=[]; visual_warnings=[]
         for i,a in enumerate(vids):
             for b in vids[i+1:]:
                 result=align(sounds[a["id"]],sounds[b["id"]])
                 result.update(first=a["id"],second=b["id"])
                 comparisons.append(result)
-        report=dict(sync=comparisons,sources=[dict(id=a["id"],levels=levels(sounds[a["id"]])) for a in vids],verified=False)
+                if result.get("strongCorrelation"):
+                    progress(p,s,j,"Azonos jelenetek képminőségének vizsgálata",len(vids),len(vids)+1)
+                    try:
+                        evidence=compare(BIN/"ffmpeg",a,b,child(p,a["path"]),child(p,b["path"]),result)
+                        if evidence:visual.append(evidence)
+                    except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                        visual_warnings.append(f"{a['id']} / {b['id']}: {type(exc).__name__}")
+        report=dict(sync=comparisons,visual=visual,visualWarnings=visual_warnings,sources=[dict(id=a["id"],levels=levels(sounds[a["id"]])) for a in vids],verified=False)
         atomic(folder/"analysis.json",report)
         j["outputs"]=[{"path":str((folder/"analysis.json").relative_to(p)),"sha256":digest(folder/"analysis.json")}]
-        s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons)}
+        s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons),"pictureEvidence":[{k:x[k] for k in ("first","second","suggestedPicture")} for x in visual],"pictureWarnings":len(visual_warnings)}
         progress(p,s,j,"Kamerák összevetése elkészült",len(vids)+1,len(vids)+1)
         return f"{s['analysis']['strongPairs']}/{len(comparisons)} erős hangegyezés. A kép és a főhang ellenőrzése szükséges; nem választok mikrofont pusztán hangerő alapján."
-    task(p,s,"analysis",{"sources":[a["id"] for a in vids]},run)
+    task(p,s,"analysis",{"sources":[a["id"] for a in vids],"algorithm":2},run)
 
 
 def brand_sample(p,s):

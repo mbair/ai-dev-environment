@@ -44,7 +44,8 @@ struct Job:Decodable,Identifiable,Equatable {let outputs:[JobOutput]?;let id:Str
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
 struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
 struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool}
-struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;let pairs:Int}
+struct PictureEvidence:Decodable,Equatable {let first:String;let second:String;let suggestedPicture:String?}
+struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;let pairs:Int;let pictureEvidence:[PictureEvidence]?;let pictureWarnings:Int?}
 struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clippedFraction:Double;let sha256:String}
 struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
@@ -447,6 +448,17 @@ struct StudioView:View {
      }
      if (p.analysis?.strongPairs ?? 0)>0{
       Divider()
+      if let evidence=p.analysis?.pictureEvidence,!evidence.isEmpty{
+       Text("Képminőségi javaslat · három közös jelenet alapján").font(.headline)
+       ForEach(Array(evidence.enumerated()),id:\.offset){_,item in
+        if let id=item.suggestedPicture,let a=p.assets.first(where:{$0.id==id}){
+         Label("Ellenőrizd elsőként: "+a.name,systemImage:"camera.viewfinder")
+         Button("Ezt választom képnek"){m.pictureChoice=id;m.syncConfirmed=false}.disabled(m.isWorking)
+        }else{Label("Nincs egyértelmű képelőny. Válassz megtekintés után.",systemImage:"eye")}
+       }
+       Text("Az expozíció és részletesség becslése nem helyettesíti a jelenet ellenőrzését.").font(.caption).foregroundStyle(.secondary)
+      }
+      if (p.analysis?.pictureWarnings ?? 0)>0{Label("Néhány képminta nem olvasható; nézd meg a kamerákat kézzel.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
       Text("Külön kép- és hangforrás").font(.headline)
       Picker("Kép",selection:$m.pictureChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.pictureChoice){_,_ in m.syncConfirmed=false}
       Picker("Főhang",selection:$m.audioChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.audioChoice){_,_ in m.syncConfirmed=false}
