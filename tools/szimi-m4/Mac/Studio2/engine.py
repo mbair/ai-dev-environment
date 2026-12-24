@@ -493,6 +493,7 @@ def main():
     pl=sub.add_parser("price-link");pl.add_argument("id");pl.add_argument("revision",type=int);pl.add_argument("row");pl.add_argument("start",type=int);pl.add_argument("end",type=int);pl.add_argument("confirmed")
     br=sub.add_parser("brand-sample");br.add_argument("id")
     ana=sub.add_parser("analyze");ana.add_argument("id")
+    ds=sub.add_parser("delivery-simulation");ds.add_argument("id");ds.add_argument("revision",type=int);ds.add_argument("operation");ds.add_argument("confirmation");ds.add_argument("values",nargs="*")
     bm=sub.add_parser("benchmark");bm.add_argument("id")
     rs=sub.add_parser("restore"); rs.add_argument("id"); rs.add_argument("revision",type=int)
     args=parser.parse_args()
@@ -551,6 +552,9 @@ def main():
             else:
                 if args.action=="approve-and-export-trial":trial_approval.approve(p,s,args.revision,export_trial.PROFILE,args.confirmation)
                 export_trial.render(p,s,args.revision,approved=args.action!="export-trial")
+        elif args.action=="delivery-simulation":
+            import delivery_simulation
+            delivery_simulation.simulate(p,s,args.revision,args.operation,args.values,args.confirmation)
         elif args.action=="brand-sample": brand_sample(p,s)
         elif args.action=="benchmark": benchmark(p,s)
         elif args.action=="analyze": analyze(p,s)

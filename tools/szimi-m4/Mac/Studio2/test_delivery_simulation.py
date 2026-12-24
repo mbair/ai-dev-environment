@@ -1,0 +1,35 @@
+import unittest,tempfile
+from pathlib import Path
+import engine as e
+import delivery_simulation as m
+class Simulation(unittest.TestCase):
+ def setUp(self):
+  self.temp=tempfile.TemporaryDirectory();self.base=Path(self.temp.name)
+  self.s=e.create(self.base,"Sim");self.p=e.project(self.base,self.s["id"])
+  self.s["revisions"]=[dict(id=1,inputHash="test")];self.s["activeRevision"]=1;e.save(self.p,self.s)
+ def tearDown(self):self.temp.cleanup()
+ def do(self,action,values,confirmation="confirmed"):
+  m.simulate(self.p,self.s,1,action,values,confirmation)
+ def test_full_reopen(self):
+  with self.assertRaises(ValueError):self.do("private",["no"]*4)
+  with self.assertRaises(ValueError):self.do("private",["no","no","no","yes"],"no")
+  self.assertIsNone(m.record_for(self.s,1))
+  self.do("private",["no","no","no","yes"])
+  self.s=e.load(self.p)
+  self.do("private",["no","no","no","yes"])
+  r=m.record_for(self.s,1);self.assertEqual(r["calls"],["video","thumbnail","caption"])
+  self.assertEqual(r["state"]["phase"],"private")
+  with self.assertRaises(ValueError):self.do("public",["yes"]*3+["no"])
+  self.do("public",["yes"]*4)
+  self.assertEqual(r["state"]["phase"],"public");self.assertEqual(r["calls"].count("public"),1)
+  with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+ def test_changed_draft_and_reset(self):
+  self.do("private",["no","no","no","yes"])
+  self.s["revisions"][0]["inputHash"]="changed"
+  with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+  self.do("reset",[])
+  self.assertIsNone(m.record_for(self.s,1))
+  self.do("private",["yes","no","no","yes"])
+  self.assertEqual(len(self.s["deliverySimulations"]),2)
+  self.assertTrue(self.s["deliverySimulations"][0]["archived"])
+if __name__=="__main__":unittest.main()

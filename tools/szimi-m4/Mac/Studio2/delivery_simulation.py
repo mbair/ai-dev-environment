@@ -1,0 +1,90 @@
+"""Persistent, strictly offline publication rehearsal for Studio 2 developer builds.
+No real channel, credentials, Google client, media upload or network.
+"""
+import engine as e
+import delivery_trial as d
+
+TARGET="STUDIO2-LOCAL-MOCK"
+CHECKS={"quality4K":True,"rights":True,"monetization":True,"adSuitability":True}
+
+class LocalMock:
+    def __init__(self,record,save):
+        if record.get("simulationOnly") is not True:raise ValueError("Csak helyi szimuláció.")
+        self.r=record;self.save=save
+    def channel(self):return TARGET
+    def call(self,kind):self.r.setdefault("calls",[]).append(kind)
+    def create_private(self,package,key):
+        if package.get("simulationOnly") is not True:raise ValueError("Nem tesztcsomag.")
+        if self.r.get("remote"):raise ValueError("Már létezik szimulált videó.")
+        self.call("video")
+        self.r["remote"]=dict(id="LOCAL-"+key[:12],channel=TARGET,privacy="private",processed=True,captionReady=False,scheduled=False,key=key)
+        self.save();return self.r["remote"]["id"]
+    def status(self,video):
+        r=self.r.get("remote")
+        if not r or r["id"]!=video:raise ValueError("Ismeretlen tesztvideó.")
+        return dict(r)
+    def thumbnail(self,video,package,key):
+        if self.status(video).get("thumbnail"):return
+        self.call("thumbnail");self.r["remote"]["thumbnail"]=True;self.save()
+    def caption(self,video,package,key):
+        self.status(video)
+        if self.r["remote"].get("captionReady"):raise ValueError("Már van tesztfelirat.")
+        self.call("caption");self.r["remote"].update(captionReady=True,captionID="LOCAL-SRT-"+key[:8]);self.save()
+        return self.r["remote"]["captionID"]
+    def make_public(self,video):
+        r=self.status(video)
+        if r["privacy"]!="private":raise ValueError("A tesztvideó már nyilvános.")
+        self.call("public");self.r["remote"]["privacy"]="public";self.save()
+    def find_by_key(self,key):
+        remote=self.r.get("remote")
+        return remote if remote and remote["key"]==key else None
+    def find_caption(self,video,key):
+        remote=self.status(video)
+        return remote.get("captionID") if remote["key"]==key else None
+
+def exact_package(s,r):
+    # Synthetic manifest: hashes bind the rehearsal to the local draft version and metadata,
+    # never mark a technical preview as an actual uploadable master.
+    package=next((x for x in reversed(s.get("packages",[])) if x["revision"]==r["id"]),None)
+    identity=e.fingerprint({"project":s["id"],"revision":r["id"],"draft":r.get("inputHash"),"package":package})
+    return dict(technicalOnly=False,simulationOnly=True,artifacts=[dict(kind=k,verified=True,sha256=e.fingerprint(["MOCK",identity,k])) for k in ("video","subtitle","thumbnail","metadata")])
+
+def active(s,revision):
+    r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
+    if not r:raise ValueError("A kiválasztott változat elavult.")
+    return r
+
+def record_for(s,revision):
+    return next((x for x in reversed(s.get("deliverySimulations",[])) if x["revision"]==revision and not x.get("archived")),None)
+
+def simulate(p,s,revision,action,values,confirmation):
+    r=active(s,revision);package=exact_package(s,r)
+    if confirmation!="confirmed":raise ValueError("A felhasználó szimulációs megerősítése szükséges.")
+    record=record_for(s,revision)
+    if action=="reset":
+        if record:record["archived"]=True;e.save(p,s)
+        return
+    if action=="private":
+        if len(values)!=4 or any(x not in {"yes","no"} for x in values[:3]) or values[3]!="yes":raise ValueError("A három próbanyilatkozat és a jogok jelölése szükséges.")
+        declarations=dict(zip(("kids","paid","synthetic"),[x=="yes" for x in values[:3]]))
+        if record is None:
+            record=dict(revision=revision,simulationOnly=True,state={},calls=[],declarations=declarations,rights=True,package=package)
+            s.setdefault("deliverySimulations",[]).append(record);e.save(p,s)
+        if record["package"]!=package or record["declarations"]!=declarations:raise ValueError("A próba adatai megváltoztak. Indíts új szimulációt.")
+    elif record is None:raise ValueError("Előbb privát szimulációt készíts.")
+    if record.get("simulationOnly") is not True or record["package"]!=package:raise ValueError("Elavult szimuláció; indíts újat.")
+    state=record["state"]
+    client=LocalMock(record,lambda:e.save(p,s))
+    save=lambda _:e.save(p,s)
+    if action=="private":
+        approval=e.fingerprint(d.approved_payload(package,declarations,True,TARGET))
+        d.upload(state,package,declarations,True,TARGET,approval,client,save)
+    elif action=="reconcile":
+        d.reconcile(state,client,save)
+    elif action=="public":
+        if values!=["yes","yes","yes","yes"]:raise ValueError("A négy próbaellenőrzés szükséges.")
+        if state.get("phase")!="private":raise ValueError("A privát szimuláció még nem teljes.")
+        confirm=e.fingerprint(dict(key=state["key"],video=state["video"],target=TARGET,manual=CHECKS))
+        d.publish(state,TARGET,confirm,CHECKS,client,save)
+    else:raise ValueError("Ismeretlen szimulációs művelet.")
+    e.save(p,s)

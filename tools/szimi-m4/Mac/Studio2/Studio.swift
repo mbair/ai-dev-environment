@@ -53,7 +53,7 @@ struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let path
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?}
 struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
-struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?}
+struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
  var final:URL {project.appendingPathComponent("Final-v\(id)/Haul-v\(id)-4K60.mp4")}
@@ -117,6 +117,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var currentBrandProposal:BrandProposal?{project?.brandProposals?.last(where:{$0.revision==project?.activeRevision && $0.stale != true})}
  var currentBrandReview:BrandReview?{project?.brandReviews?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key})}
  var currentPriceSuggestions:PriceSuggestions? {project?.priceSuggestions?.last(where:{$0.revision==project?.activeRevision && !$0.stale})}
+ var currentSimulation:MockDelivery?{project?.deliverySimulations?.last(where:{$0.revision==project?.activeRevision && $0.simulationOnly && $0.archived != true})}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
@@ -266,6 +267,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func approveExportTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["approve-and-export-trial",p.id,String(r.id),"confirmed"]){_ in}}
  func openApprovedTrial(){guard let p=project,let trial=currentTrial else{return};let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath();let file=folder.appendingPathComponent(trial.video).standardizedFileURL.resolvingSymlinksInPath();guard file.path.hasPrefix(folder.path+"/"),exists(file) else{error="A 4K-próba fájlja hiányzik.";return};NSWorkspace.shared.open(file)}
  func exportTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["export-trial",p.id,String(r.id)]){_ in}}
+ func simulateDelivery(_ action:String,_ values:[String]){guard let p=project,let r=activeRevision else{return};launch(["delivery-simulation",p.id,String(r.id),action,"confirmed"]+values){_ in}}
  func benchmark(){guard let p=project else{return};stage = .processing;launch(["benchmark",p.id]){_ in}}
  func openTestOutput(){
   guard let p=project,let j=currentJob,j.status=="succeeded",["brand-sample","brand-trial","brand-review","export-trial","approved-export-trial","benchmark"].contains(j.kind),let f=j.outputs?.first(where:{$0.path.hasSuffix(".mp4")}) else{return}
@@ -595,7 +597,11 @@ struct StudioView:View {
    }else{Card{Text("A teljes arculati és tartalmi előzetes hiányzik. Az új motor nem készít még publikálható csomagot.")}}
   }
  }
- var publish:some View{VStack(alignment:.leading,spacing:18){heading("Közzététel","Mindig te döntöd el, mikor váljon nyilvánossá a videó.");Card{VStack(alignment:.leading,spacing:12){Label("Fejlesztői mód – nincs hálózati feltöltés",systemImage:"lock.shield").font(.headline);Text("A helyi fájl elkészülése nem jelenti azt, hogy a videó felkerült a YouTube-ra. A monetizációt, szerzői jogokat és reklámalkalmasságot külön kell ellenőrizni.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))}}}}}
+ var publish:some View{VStack(alignment:.leading,spacing:18){
+  heading("Közzététel","Mindig te döntöd el, mikor váljon nyilvánossá a videó.")
+  Card{VStack(alignment:.leading,spacing:12){Label("Fejlesztői mód – nincs hálózati feltöltés",systemImage:"lock.shield").font(.headline);Text("A helyi fájl elkészülése nem jelenti azt, hogy a videó felkerült a YouTube-ra. A monetizációt, szerzői jogokat és reklámalkalmasságot külön kell ellenőrizni.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))}}}
+  if m.legacyURL==nil,let r=m.activeRevision{DeliverySimulation(record:m.currentSimulation,busy:m.isWorking,run:m.simulateDelivery).id(r.id)}
+ }}
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
   if m.legacyURL != nil{return "Korábbi projekt · csak olvasható"}
