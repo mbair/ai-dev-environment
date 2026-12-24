@@ -55,7 +55,7 @@ struct PreviewCheckpoint:Decodable,Equatable {let sections:Int;let cachedSection
 struct Job:Decodable,Identifiable,Equatable {let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
 struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
-struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool;let canonicalFPS:Int?}
+struct Revision:Decodable,Identifiable,Equatable {let inputHash:String?;let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool;let canonicalFPS:Int?}
 struct PictureEvidence:Decodable,Equatable {let first:String;let second:String;let suggestedPicture:String?}
 struct CameraSync:Decodable,Equatable {let first:String;let second:String;let strongCorrelation:Bool?;let offsetSeconds:Double?;let drift:Double?;let maxResidualSeconds:Double?;let points:[[Double]]?}
 struct CameraSyncReport:Decodable {let sync:[CameraSync]}
@@ -66,7 +66,7 @@ struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let su
 struct PrerollSuggestion:Decodable,Equatable {let endMs:Int;let greeting:String;let evidence:[String]}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?;let preroll:PrerollSuggestion?}
 struct PlaybackReview:Identifiable {let id=UUID();let title:String;let video:URL;let captions:[CaptionLine]}
-struct BrandMaster:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
+struct BrandMaster:Decodable,Equatable {let videoHash:String?;let subtitleHash:String?;let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
 struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let videoHash:String?}
 struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?;let brandMasters:[BrandMaster]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
@@ -142,6 +142,11 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var currentPriceSuggestions:PriceSuggestions? {project?.priceSuggestions?.last(where:{$0.revision==project?.activeRevision && !$0.stale})}
  var currentSimulation:MockDelivery?{project?.deliverySimulations?.last(where:{$0.revision==project?.activeRevision && $0.simulationOnly && $0.archived != true})}
  var currentBrandMaster:BrandMaster?{project?.brandMasters?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.technicalOnly && $0.alphaAuditPassed==true && currentBrandReview?.videoHash != nil && $0.reviewVideoHash==currentBrandReview?.videoHash})}
+ var deliveryBinding:SimulationBinding?{
+  guard let p=project,let r=activeRevision else{return nil}
+  return SimulationBinding(project:p.id,revision:r.id,inputHash:r.inputHash,packageID:localPackage?.id,brandKey:currentBrandProposal?.key,masterVideoHash:currentBrandMaster?.videoHash,masterSubtitleHash:currentBrandMaster?.subtitleHash,reviewVideoHash:currentBrandMaster?.reviewVideoHash)
+ }
+ var simulationStale:Bool{guard let prior=currentSimulation else{return false};return prior.binding==nil || prior.binding != deliveryBinding}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
  var canResumeDraft:Bool {currentJob?.kind=="draft" && ["interrupted","failed"].contains(currentJob?.status ?? "") && activeRevision==nil && project?.assets.filter{$0.role=="video"}.count==1}
@@ -721,7 +726,7 @@ struct StudioView:View {
     Card{VStack(alignment:.leading,spacing:8){Label("Az arculati próbacsomag még hiányos",systemImage:"exclamationmark.circle").font(.headline);Text("Előbb készítsd el az ellenőrzött 4K próbát, majd mentsd az aktuális adatlapot és indexképet.").foregroundStyle(.secondary);Button("Vissza a YouTube-adatlaphoz"){m.stage = .details}}}
    }else if m.currentBrandMaster != nil,let d=m.localPackage,d.chapters.split(whereSeparator:{$0.isNewline}).filter({!$0.trimmingCharacters(in:.whitespaces).isEmpty}).count<3{
     Card{VStack(alignment:.leading,spacing:8){Label("A fejezetek még hiányoznak",systemImage:"list.bullet.rectangle").font(.headline);Text("A YouTube-feltöltő legalább három, 0:00-kor induló, minimum tíz másodperces fejezetet igényel. A piszkozatod megmarad.").foregroundStyle(.secondary);Button("Fejezetek szerkesztése"){m.stage = .details;m.editingPackage=true}.disabled(m.isWorking)}}
-   }else{DeliverySimulation(record:m.currentSimulation,busy:m.isWorking,run:m.simulateDelivery).id(r.id)}
+   }else{DeliverySimulation(record:m.currentSimulation,stale:m.simulationStale,busy:m.isWorking,run:m.simulateDelivery).id(m.deliveryBinding)}
   }
  }}
  var footerTitle:String{

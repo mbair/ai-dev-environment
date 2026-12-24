@@ -86,6 +86,14 @@ def exact_package(s,r,p=None):
     identity=e.fingerprint(data)
     return dict(technicalOnly=False,simulationOnly=True,artifacts=[dict(kind=k,verified=True,sha256=e.fingerprint(["MOCK",identity,k])) for k in ("video","subtitle","thumbnail","metadata")])
 
+def selection_binding(s,r):
+    """Cheap UI identity only; exact_package still rehashes the real files."""
+    package=next((x for x in reversed(s.get("packages",[])) if x["revision"]==r["id"]),{})
+    proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),{})
+    master=next((x for x in reversed(s.get("brandMasters",[])) if x["revision"]==r["id"] and proposal and x["key"]==proposal["key"]),{})
+    return dict(project=s["id"],revision=r["id"],inputHash=r.get("inputHash"),packageID=package.get("id"),brandKey=proposal.get("key"),
+                masterVideoHash=master.get("videoHash"),masterSubtitleHash=master.get("subtitleHash"),reviewVideoHash=master.get("reviewVideoHash"))
+
 def active(s,revision):
     r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
     if not r:raise ValueError("A kiválasztott változat elavult.")
@@ -102,11 +110,14 @@ def simulate(p,s,revision,action,values,confirmation):
         if record:record["archived"]=True;e.save(p,s)
         return
     package=exact_package(s,r,p)
+    binding=selection_binding(s,r)
+    if record is not None and record.get('binding')!=binding:
+        raise ValueError('A kiválasztott csomag változott. A régi próba megmarad, indíts új szimulációt.')
     if action=="private":
         if len(values)!=4 or any(x not in {"yes","no"} for x in values[:3]) or values[3]!="yes":raise ValueError("A három próbanyilatkozat és a jogok jelölése szükséges.")
         declarations=dict(zip(("kids","paid","synthetic"),[x=="yes" for x in values[:3]]))
         if record is None:
-            record=dict(revision=revision,simulationOnly=True,state={},calls=[],declarations=declarations,rights=True,package=package)
+            record=dict(revision=revision,simulationOnly=True,state={},calls=[],declarations=declarations,rights=True,package=package,binding=binding)
             s.setdefault("deliverySimulations",[]).append(record);e.save(p,s)
         if record["package"]!=package or record["declarations"]!=declarations:raise ValueError("A próba adatai megváltoztak. Indíts új szimulációt.")
     elif record is None:raise ValueError("Előbb privát szimulációt készíts.")

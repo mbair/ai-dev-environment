@@ -89,3 +89,5 @@ A fejlesztői Studio az eredeti forráson alapuló ellenőrzött nyers MLX-átir
 A `youtube_adapter_dry_run.py` csak a külön fejlesztői ellenőrzésben fut a meglévő Google SDK-val; a transport minden hálózati kérést elutasít. A régi feltöltő privát videó, indexkép és magyar SRT kérését ellenőrzi, helyi ideiglenes feljegyzéssel. A tényleges fájlszintű szimulációhoz legalább három, 0:00-kor induló, minimum tíz másodperces fejezet szükséges, a jelenlegi feltöltővel egyezően. Az üres fejezetű helyi piszkozat megőrizhető, de nem kész feltöltési csomag. Nincs hitelesítés, hálózati művelet vagy éles publikáció.
 
 A fejléc bal oldalán az eredeti jóváhagyott alkalmazásikon (SzimiStudio.icns) jelenik meg a márkafelirat mellett, 52 pontos méretben. A 2026-12-24-i natív próba vizuálisan ellenőrzött.
+
+A Studio 2 szimulált jóváhagyásai a projekt, revízió, adatlap és aktuális arculati master lenyomatához kötöttek. A módosított vagy régi, nem kötött rekord nem mutathat kész állapotot; az „Új szimuláció” megőrzi a korábbi próbát, de új nyilatkozatokat kér. Az SDKStateMachineMock kizárólag helyi adapter a hibamátrixhoz; az éles API-hívásokat nem tartalmazza.

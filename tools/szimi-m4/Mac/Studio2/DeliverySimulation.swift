@@ -2,7 +2,10 @@ import SwiftUI
 import Combine
 
 struct MockDeliveryState:Decodable,Equatable {let phase:String?;let video:String?;let captionDone:Bool?;let thumbnailDone:Bool?}
-struct MockDelivery:Decodable,Equatable {let revision:Int;let simulationOnly:Bool;let state:MockDeliveryState;let archived:Bool?;let declarations:[String:Bool];let calls:[String]}
+struct SimulationBinding:Decodable,Equatable,Hashable {
+ let project:String;let revision:Int;let inputHash:String?;let packageID:String?;let brandKey:String?;let masterVideoHash:String?;let masterSubtitleHash:String?;let reviewVideoHash:String?
+}
+struct MockDelivery:Decodable,Equatable {let binding:SimulationBinding?;let revision:Int;let simulationOnly:Bool;let state:MockDeliveryState;let archived:Bool?;let declarations:[String:Bool];let calls:[String]}
 final class MockDeliveryForm:ObservableObject{
  @Published var kids=""
  @Published var paid=""
@@ -15,6 +18,7 @@ final class MockDeliveryForm:ObservableObject{
 }
 struct DeliverySimulation:View{
  let record:MockDelivery?
+ let stale:Bool
  let busy:Bool
  let run:(String,[String])->Void
  @StateObject private var form=MockDeliveryForm()
@@ -26,7 +30,10 @@ struct DeliverySimulation:View{
   Card{VStack(alignment:.leading,spacing:14){
    Label("Közzétételi gyakorló mód",systemImage:"checklist").font(.title3.bold())
    Text("Ez teljesen helyi próba. Tesztcsatornát és fiktív videóazonosítót használunk; sem videó, sem adat nem kerül a YouTube-ra.").foregroundStyle(.secondary)
-   if phase=="public"{
+   if stale{
+    Label("A korábbi próba már nem az aktuális csomaghoz tartozik.",systemImage:"exclamationmark.triangle").font(.headline).foregroundStyle(.orange)
+    Text("A videó vagy az adatlap megváltozott. A régi eredmény megmarad, de nem használható fel új jóváhagyásként.").foregroundStyle(.secondary)
+   }else if phase=="public"{
     Label("A szimuláció sikeresen befejeződött",systemImage:"checkmark.circle.fill").font(.headline).foregroundStyle(.green)
     Text("Valódi videó nem lett nyilvános. A helyi eredmények megmaradtak.").foregroundStyle(.secondary)
    }else if privateReady{
@@ -56,7 +63,7 @@ struct DeliverySimulation:View{
     Button("Új szimuláció · a korábbi megmarad"){run("reset",[])}.disabled(busy)
    }
   }}.onAppear{
-   if let record{
+   if let record,!stale{
     func choice(_ name:String)->String{record.declarations[name].map{$0 ? "yes":"no"} ?? ""}
     form.kids=choice("kids");form.paid=choice("paid");form.synthetic=choice("synthetic");form.rights=true
    }

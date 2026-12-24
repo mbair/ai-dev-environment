@@ -43,6 +43,19 @@ class Simulation(unittest.TestCase):
   self.do("private",["no","no","no","yes"]);(self.p/"v.srt").write_bytes(b"changed")
   with self.assertRaises(ValueError):self.do("public",["yes"]*4)
   self.do("reset",[])
+ def test_metadata_change_or_old_record_requires_new_confirmation(self):
+  self.s["packages"]=[dict(revision=1,id="draft1")]
+  self.do("private",["no","no","no","yes"])
+  old=m.record_for(self.s,1);self.assertEqual(old["binding"]["packageID"],"draft1")
+  self.s["packages"].append(dict(revision=1,id="draft2"))
+  with self.assertRaisesRegex(ValueError,"csomag változott"):self.do("public",["yes"]*4)
+  self.assertEqual(old["calls"],["video","thumbnail","caption"])
+  self.do("reset",[]);self.assertTrue(old["archived"])
+  self.do("private",["no","no","no","yes"])
+  current=m.record_for(self.s,1);self.assertEqual(current["binding"]["packageID"],"draft2")
+  current.pop("binding")
+  with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+  self.assertNotIn("public",current["calls"])
  def test_changed_draft_and_reset(self):
   self.do("private",["no","no","no","yes"])
   self.s["revisions"][0]["inputHash"]="changed"
