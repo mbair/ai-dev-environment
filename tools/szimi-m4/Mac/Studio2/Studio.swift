@@ -61,7 +61,9 @@ struct Revision:Decodable,Identifiable,Equatable {let inputHash:String?;let plan
 struct PictureEvidence:Decodable,Equatable {let first:String;let second:String;let suggestedPicture:String?}
 struct CameraSync:Decodable,Equatable {let first:String;let second:String;let strongCorrelation:Bool?;let offsetSeconds:Double?;let drift:Double?;let maxResidualSeconds:Double?;let points:[[Double]]?}
 struct CameraSyncReport:Decodable {let sync:[CameraSync]}
-struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;let pairs:Int;let pictureEvidence:[PictureEvidence]?;let pictureWarnings:Int?}
+struct CoverageInterval:Decodable,Equatable {let asset:String;let startMs:Int;let endMs:Int;let residualMs:Double}
+struct GroupCoverage:Decodable,Equatable {let reference:String;let group:[String];let intervals:[CoverageInterval];let missing:[String];let gapMilliseconds:[Int];let ordered:Bool;let allStrong:Bool;let withinOneFrame:Bool}
+struct AnalysisSummary:Decodable,Equatable {let groupCoverage:[GroupCoverage]?;let path:String;let strongPairs:Int;let pairs:Int;let pictureEvidence:[PictureEvidence]?;let pictureWarnings:Int?}
 struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clippedFraction:Double;let sha256:String}
 struct AudioAB:Decodable,Equatable {let analysis:String?;let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
@@ -590,6 +592,9 @@ struct StudioView:View {
        Text("Az expozíció és részletesség becslése nem helyettesíti a jelenet ellenőrzését.").font(.caption).foregroundStyle(.secondary)
       }
       if (p.analysis?.pictureWarnings ?? 0)>0{Label("Néhány képminta nem olvasható; nézd meg a kamerákat kézzel.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+      if let coverage=p.analysis?.groupCoverage,!coverage.isEmpty{
+       GroupCoverageSummary(coverage:coverage,assets:p.assets)
+      }
       Text("Külön kép- és hangforrás").font(.headline)
       Picker("Kép",selection:$m.pictureChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.pictureChoice){_,_ in m.syncConfirmed=false;m.syncFramesReady=false}
       Picker("Főhang",selection:$m.audioChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.audioChoice){_,_ in m.syncConfirmed=false;m.syncFramesReady=false}

@@ -56,3 +56,31 @@ def groups(assets):
             run.append(clip)
         finish()
     return sorted(out,key=lambda x:x["names"][0])
+
+def coverage(assets,groups,pairs):
+    """Report each detected clip's real audio overlap on a common reference.
+    No joining, gap filling, or approval of audio or video continuity."""
+    from audio_sync import transform,overlap
+    by_id={a["id"]:a for a in assets if a.get("role")=="video" and a.get("verified")}
+    reports=[]
+    for group in groups:
+        ids=group["ids"]
+        if not all(i in by_id for i in ids):continue
+        for ref in by_id.values():
+            if ref["id"] in ids:continue
+            intervals=[];missing=[]
+            for ident in ids:
+                pair=next((x for x in pairs if {x["first"],x["second"]}=={ref["id"],ident}),None)
+                try:
+                    if not pair:raise ValueError("No matching pair")
+                    ratio,offset=transform(pair,ref["id"],ident)
+                    start,end=overlap(ref["duration"],by_id[ident]["duration"],ratio,offset)
+                    intervals.append(dict(asset=ident,startMs=start,endMs=end,residualMs=round(pair["maxResidualSeconds"]*1000,3)))
+                except (ValueError,TypeError,KeyError):missing.append(ident)
+            if not intervals:continue
+            gaps=[b["startMs"]-a["endMs"] for a,b in zip(intervals,intervals[1:])]
+            ordered=all(a["startMs"]<b["startMs"] and a["endMs"]<b["endMs"] for a,b in zip(intervals,intervals[1:]))
+            reports.append(dict(reference=ref["id"],group=ids,intervals=intervals,missing=missing,
+                                gapMilliseconds=gaps,ordered=ordered,requiresReview=True,
+                                allStrong=not missing,withinOneFrame=not missing and ordered and all(abs(x)<=1000/60 for x in gaps)))
+    return reports

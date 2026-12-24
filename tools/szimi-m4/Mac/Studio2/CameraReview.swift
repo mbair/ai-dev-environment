@@ -217,3 +217,23 @@ struct InitialSyncReview:View {
   }
  }
 }
+
+struct GroupCoverageSummary:View {
+ let coverage:[GroupCoverage]
+ let assets:[Asset]
+ var body:some View {
+  VStack(alignment:.leading,spacing:7){
+   Text("Darabolt kamera szinkronlefedettsége").font(.headline)
+   ForEach(Array(coverage.enumerated()),id:\.offset){_,c in
+    let name=assets.first(where:{$0.id==c.reference})?.name ?? "Referencia"
+    VStack(alignment:.leading,spacing:3){
+     Text(name+" · \(c.intervals.count)/\(c.group.count) illeszkedő klip").font(.callout.weight(.medium))
+     if c.withinOneFrame{Label("A becsült közös idővonalon nincs egy képkockánál nagyobb kliphatár-eltérés.",systemImage:"checkmark.circle")}
+     else{Label("Hiányzó vagy eltérő kliphatárok – külön ellenőrzés szükséges.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+     if let maxGap=c.gapMilliseconds.map({abs($0)}).max(){Text("Legnagyobb becsült határeltérés: \(maxGap) ms").font(.caption).foregroundStyle(.secondary)}
+    }
+   }
+   Text("A hangbecslés nem egyesíti a felvételeket; a folytonosságot meg kell nézni.").font(.caption).foregroundStyle(.secondary)
+  }
+ }
+}

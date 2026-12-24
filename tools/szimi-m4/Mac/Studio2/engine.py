@@ -515,13 +515,15 @@ def analyze(p,s):
                         if evidence:visual.append(evidence)
                     except (ValueError,OSError,subprocess.SubprocessError) as exc:
                         visual_warnings.append(f"{a['id']} / {b['id']}: {type(exc).__name__}")
-        report=dict(sync=comparisons,visual=visual,visualWarnings=visual_warnings,sources=[dict(id=a["id"],levels=levels(sounds[a["id"]])) for a in vids],verified=False)
+        from source_catalog import coverage
+        group_coverage=coverage(vids,s.get("sourceGroups",[]),comparisons)
+        report=dict(sync=comparisons,groupCoverage=group_coverage,visual=visual,visualWarnings=visual_warnings,sources=[dict(id=a["id"],levels=levels(sounds[a["id"]])) for a in vids],verified=False)
         atomic(folder/"analysis.json",report)
         j["outputs"]=[{"path":str((folder/"analysis.json").relative_to(p)),"sha256":digest(folder/"analysis.json")}]
-        s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons),"pictureEvidence":[{k:x[k] for k in ("first","second","suggestedPicture")} for x in visual],"pictureWarnings":len(visual_warnings)}
+        s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons),"pictureEvidence":[{k:x[k] for k in ("first","second","suggestedPicture")} for x in visual],"pictureWarnings":len(visual_warnings),"groupCoverage":group_coverage}
         progress(p,s,j,"Kamerák összevetése elkészült",len(vids)+1,len(vids)+1)
         return f"{s['analysis']['strongPairs']}/{len(comparisons)} erős hangegyezés. A kép és a főhang ellenőrzése szükséges; nem választok mikrofont pusztán hangerő alapján."
-    task(p,s,"analysis",{"sources":[a["id"] for a in vids],"algorithm":3},run)
+    task(p,s,"analysis",{"sources":[a["id"] for a in vids],"algorithm":4},run)
 
 
 def brand_sample(p,s):
