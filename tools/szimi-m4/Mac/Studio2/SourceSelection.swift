@@ -6,7 +6,12 @@ struct SourceMaterial: Identifiable, Equatable, Sendable {
     let section: String
     let bytes: Int64?
     let pending: Bool
-    var id: String {url.standardizedFileURL.path}
+    // Finder and Foundation may spell the same local temporary path in
+    // either form. Normalize only the two macOS aliases, not user symlinks.
+    static func localKey(_ path:String)->String {
+        path.hasPrefix("/var/") || path.hasPrefix("/tmp/") ? "/private"+path:path
+    }
+    var id: String {Self.localKey(url.standardizedFileURL.path)}
     var isVideo: Bool {MediaFilter.category(name) == "video"}
     var usable: Bool {(bytes ?? 0) > 0 && MediaFilter.category(name) != nil}
     static func pendingItems(_ files:[URL])->[SourceMaterial] {
@@ -85,5 +90,16 @@ struct SourceSelection: Equatable {
     }
     mutating func undo() {if let old=history.popLast(){choices=old}}
     mutating func reset() {update(Choices())}
+    // An individually verified source now lives at the worker's content-addressed URL.
+    // Undo must not reintroduce the old path as a second, pending item.
+    mutating func acknowledge(_ paths:Set<String>) {
+        guard !paths.isEmpty else {return}
+        let old=choices.additions.count
+        choices.additions.removeAll{paths.contains($0.url.path)}
+        if old != choices.additions.count {
+            choices.omitted.formIntersection(Set(items.map(\.id)))
+            history=[]
+        }
+    }
     mutating func imported(){choices=Choices();history=[]}
 }

@@ -157,6 +157,14 @@ A SourceSelection a nyersanyag útvonalát azonosítja, így két azonos fájln�
 
 A bélyegképek korlátozott méretű memóriatárban maradnak. A videóból az AVFoundation, sikertelen képkockaolvasás esetén a helyi FFmpeg emel ki egy állóképet. A forrásfájlt egyik sem módosítja. Importáláskor a munkás ellenőrzi a fájlok tartalmát és a szabad helyet. A saját, azonos köteten levő forrásoknál lehetőség szerint önálló APFS-klónt készít. A helybecslés továbbra is egy teljes másolattal számol. A korábbi USB-másolatot a helyi beérkezési adatokhoz ellenőrzi, és új projekthez csak a kifejezetten kiválasztott tételeket viszi tovább.
 
+### Félbemaradt forrásátvétel
+
+A kiválasztott klipek hosszát a Studio a bélyegképekhez is használt helyi mérésből összesíti. Részleges eredménynél csak a megmért klipek arányát mutatja. Az összeg a nyersanyagra vonatkozik. A végleges hossz vágás és szinkron után ismert. Keskeny ablakban a korábbi vágás kimeneteit lenyitható sorban találod meg.
+
+Az import indításakor a felület az adott projekt számára saját, privát jegyzékbe menti a beküldött útvonalakat. Ez a fejlesztői mappa `.source-drafts` alkönyvtárában marad. A fájlmappa hozzáférése 0700, a mentés 0600. A munkás a projekt állapotába kizárólag a projekthez kötött útvonalazonosítót és a fájl ellenőrzött tartalomazonosítóját párosítja. A kiválasztás sorrendje és az előző import azonosítója is számít. Azonos név vagy régi sikeres feladat alapján semmit sem hagyunk ki. Sikeres import után a felület üres, lezárt rekordot ír. A puszta böngészést és a még el nem indított kijelöléseket nem mentjük lemezre.
+
+Ha az alkalmazást bezárták, a munkás tovább dolgozhat. Az újraindítás a helyi feladatnaplót olvassa. A még hiányzó útvonalakat csak a felhasználó kérésére ellenőrzi, és az import újabb indítást igényel. A helyreállítás nem böngész teljes mappát, nem indít feldolgozást, és nem töröl forrást. Ha a privát jegyzék nem írható, a kijelölés csak az ablak munkamenetében marad meg. A telefonról érkező fájloknál továbbra is szükséges az USB-átvétel nyugtája. Egy korábbi vágással rendelkező projekt új videóforrását külön projektben kezeljük, így az előző vágás elérhető marad.
+
 ### Előzetes és vágás
 
 A nézet figyeli a megnyitott projekt mappáit, az eseményeket összevonja. Háttérfeladat közben két, üresjáratban húsz másodpercenként ismételt ellenőrzés is fut. A kiválasztott változat megmarad, ha új változat érkezik. A fájl cseréje érvényteleníti a korábbi lejátszót és a hullámformát. Ha a 4K már nem olvasható, a megfelelő előzetesre tér vissza. A régi epizód jelenetei a saját vágási tervből és az aktuális adatlapból származnak. A még csak tervezett árak külön jelölést kapnak.

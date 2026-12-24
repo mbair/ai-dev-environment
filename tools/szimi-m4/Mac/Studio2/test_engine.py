@@ -34,6 +34,74 @@ class StudioTest(unittest.TestCase):
   src.write_bytes(png([0,255,0]))
   e.import_one(self.p,self.s,src);self.assertEqual(len(self.s["assets"]),2)
   self.assertEqual(len(list((self.p/"sources").iterdir())),2)
+ def test_batch_private_identity_at_start(self):
+  from unittest.mock import patch
+  import hashlib,unicodedata
+  # The Studio URL may reach Python in its decomposed macOS spelling.
+  a=str(self.base/"Őszi vásárlás.png");b=str(self.base/"2.png")
+  submitted=[unicodedata.normalize("NFD",a),b,b]
+  def token(path):
+   return hashlib.sha256((self.s["id"]+"\0"+path).encode("utf-8")).hexdigest()
+  expected=hashlib.sha256("\n".join(map(token,[a,b,b])).encode("utf-8")).hexdigest()
+  self.assertEqual(e._input_key(self.s["id"],submitted[0]),token(a))
+  self.assertNotEqual(e._input_key("other",a),token(a))
+  def reject(*args,**kwargs):
+   job=e.load(self.p)["jobs"][-1]
+   self.assertEqual(job["status"],"running")
+   self.assertEqual(job["selectionHash"],expected)
+   self.assertEqual(job["importedInputs"],{})
+   raise ValueError("Nincs hely.")
+  with patch.object(e,"import_budget",side_effect=reject):
+   with self.assertRaisesRegex(ValueError,"Nincs hely"):e.import_files(self.p,self.s,submitted)
+  failed=e.load(self.p)["jobs"][-1]
+  self.assertEqual(failed["importedInputs"],{})
+  self.assertNotIn(str(self.base),json.dumps(failed))
+ def test_partial_import_receipts_for_distinct_paths_and_duplicate_bytes(self):
+  from unittest.mock import patch
+  first,duplicate,failed=[self.base/name for name in ("a.png","b.png","c.png")]
+  first.write_bytes(png([1,2,3]));duplicate.write_bytes(first.read_bytes());failed.write_bytes(png([3,2,1]))
+  paths=list(map(str,[first,duplicate,failed]))
+  expected={e._input_key(self.s["id"],path):e.digest(first) for path in paths[:2]}
+  copy=e._copy_for_import
+  def interrupted(src,clone_source,tmp):
+   if src==failed:
+    # Both previous receipts must be on disk before processing this input.
+    self.assertEqual(e.load(self.p)["jobs"][-1]["importedInputs"],expected)
+    tmp.write_bytes(b"corrupt")
+   else:copy(src,clone_source,tmp)
+  with patch.object(e,"_copy_for_import",side_effect=interrupted):
+   with self.assertRaisesRegex(ValueError,"másolási hiba"):e.import_files(self.p,self.s,paths)
+  saved=e.load(self.p)
+  self.assertEqual(len(saved["assets"]),1)
+  self.assertEqual(saved["jobs"][-1]["status"],"failed")
+  self.assertEqual(saved["jobs"][-1]["importedInputs"],expected)
+  self.assertNotIn(str(self.base),json.dumps(saved))
+  e.import_files(self.p,saved,[str(failed)])
+  later=e.load(self.p)["jobs"]
+  self.assertEqual(later[0]["importedInputs"],expected)
+  self.assertNotEqual(later[0]["selectionHash"],later[1]["selectionHash"])
+  self.assertEqual(later[1]["importedInputs"],{e._input_key(self.s["id"],failed):e.digest(failed)})
+ def test_import_interrupt_preserves_atomic_receipt(self):
+  from unittest.mock import patch
+  src=self.base/"eredeti.png";src.write_bytes(png([10,20,30]))
+  expected={e._input_key(self.s["id"],src):e.digest(src)}
+  original=e.import_one
+  def stop(*args,**kwargs):
+   original(*args,**kwargs)
+   raise KeyboardInterrupt
+  for _ in range(2): # a new asset, then the previously imported duplicate
+   with patch.object(e,"import_one",side_effect=stop):
+    with self.assertRaises(KeyboardInterrupt):e.import_files(self.p,self.s,[str(src)])
+   self.s=e.load(self.p)
+   self.assertEqual(len(self.s["assets"]),1)
+   self.assertEqual(self.s["jobs"][-1]["status"],"running")
+   self.assertTrue(e.recover_jobs(self.p,self.s))
+   job=e.load(self.p)["jobs"][-1]
+   self.assertEqual(job["status"],"interrupted")
+   self.assertEqual(job["importedInputs"],expected)
+  self.s["assets"][0]["verified"]=False
+  with self.assertRaises(ValueError):e.import_files(self.p,self.s,[str(src)])
+  self.assertEqual(e.load(self.p)["jobs"][-1]["importedInputs"],{})
  def sibling_original(self):
   project=e.create(self.base,"Forrás")
   folder=e.project(self.base,project["id"])

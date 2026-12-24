@@ -8,6 +8,8 @@ studio_sources=(
   Mac/Studio2/StudioSettings.swift
   Mac/Studio2/MediaFilter.swift
   Mac/Studio2/SourceSelection.swift
+  Mac/Studio2/SourceDraft.swift
+  Mac/Studio2/SourceRecovery.swift
   Mac/Studio2/SourceThumbnail.swift
   Mac/Studio2/SourceBoard.swift
   Mac/Studio2/ReviewTimeline.swift

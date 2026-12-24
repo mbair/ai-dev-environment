@@ -70,6 +70,7 @@ private struct ProjectInventory:Sendable {
 private final class FileListState:ObservableObject{
  @Published var inventory:ProjectInventory?
  @Published var refresh=0
+ @Published var showOutputs=false
  @Published var error=""
 }
 struct ProjectFiles:View {
@@ -78,6 +79,7 @@ struct ProjectFiles:View {
  let cut:LegacyCut?
  let versions:[LegacyCut]
  let select:(LegacyCut)->Void
+ let compact:Bool
  @StateObject private var state=FileListState()
  private func group(_ g:FileGroup)->some View {
   Card{VStack(alignment:.leading,spacing:6){
@@ -114,14 +116,26 @@ struct ProjectFiles:View {
    if !state.error.isEmpty{Text(state.error).foregroundStyle(.orange)}
    if let data=state.inventory{
     if !data.warnings.isEmpty{Text("Nem olvasható: "+data.warnings.joined(separator:", "))}
-    HStack(alignment:.top,spacing:12){
-     VStack(alignment:.leading,spacing:8){
-      SourceBoard(model:model)
-     }.frame(maxWidth:.infinity,alignment:.leading)
-     VStack(alignment:.leading,spacing:8){
-      Text(cut.map{"v\($0.id) · Elkészült fájlok"} ?? "Nincs előzetes").font(.headline)
-      ForEach(data.outputs){g in group(g)}
-     }.frame(minWidth:300,idealWidth:355,maxWidth:420,alignment:.leading)
+    let title=cut.map{"v\($0.id) · Elkészült fájlok"} ?? "Nincs előzetes"
+    if compact {
+     if !data.outputs.isEmpty {
+      DisclosureGroup(isExpanded:$state.showOutputs){
+       LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],alignment:.leading,spacing:10) {
+        ForEach(data.outputs){g in group(g)}
+       }
+      } label:{
+       Label(title,systemImage:"folder").font(.headline)
+      }.padding(10).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:10))
+     }
+     SourceBoard(model:model).id(state.refresh)
+    }else{
+     HStack(alignment:.top,spacing:16){
+      SourceBoard(model:model).id(state.refresh).frame(maxWidth:.infinity,alignment:.leading)
+      VStack(alignment:.leading,spacing:8){
+       Text(title).font(.headline)
+       ForEach(data.outputs){g in group(g)}
+      }.frame(minWidth:300,idealWidth:355,maxWidth:420,alignment:.leading)
+     }
     }
    }else{ProgressView("Fájlok beolvasása…")}
   }.task(id:state.refresh){

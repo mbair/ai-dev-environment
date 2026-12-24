@@ -49,6 +49,10 @@ Ha két kamerával dolgozol, a főhangot mindig a felvétel alapján válaszd ki
 - Régi Haul esetén az **Új projekt a kijelöltekből** gomb a kiválasztott nyersanyaggal indít külön munkát. A korábbi vágás, a kész 4K videó és az adatlap az eredeti projektben marad. A kijelölés önmagában semmit sem töröl. Kilépés előtt indítsd el az importot, ha meg szeretnéd őrizni a válogatást.
 - Az új projektnél az **USB** gombbal olvashatod be a telefont. Régi Haulnál a hárompontos menüben indíthatsz hozzá új projektet. Ha a kábel kicsúszott, a **Korábbi USB-másolatok** menüben keresd a teljesen átmásolt fájlokat.
 
+A videók melletti óra a kijelölt nyersanyag hosszát mutatja. Ha két kamerával vetted fel ugyanazt a jelenetet, az idő mindkét kameránál beleszámít. Keskeny ablakban az **Elkészült fájlok** sort lenyitva találod meg a kiválasztott vágás fájljait.
+
+**Ha megszakad az import**, csatlakoztasd újra a forrást. Nyisd meg a félbemaradt projektet a **Felvételek** lapon. Ha újraindítottad a Studiót, válaszd a **Kijelölés visszaállítása** gombot. Ellenőrizd a képeket és indítsd az importot. A program a már átvett klipeket megtartja. Ha egy szerkesztett videóhoz adsz új klipet, az **Új projekt a kijelöltekből** gombbal külön vágást kezdhetsz.
+
 ### Jelenet és vágás
 
 A **Jelenetek** menü az adott változatban elérhető fejezetekre, vágásokra és grafikákra ugrik. Az idővonalon kattintással vagy húzással is kereshetsz. Új próbaprojektben jelölj ki egy mondatot, vagy állj a kivágás kezdetére. Állítsd be a két szélt, nézd meg az **Eredeti rész** és a **Vágás után** mintát. Az érintett feliratokat, ismétléseket és árkártyákat is ellenőrizd. Csak a **Kivágás új változatba** gomb indítja a vágást.

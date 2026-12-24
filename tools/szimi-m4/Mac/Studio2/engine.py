@@ -1,6 +1,6 @@
 """Local Studio 2 worker. No network, no shell commands from project data."""
 from __future__ import annotations
-import argparse, base64, contextlib, datetime, fcntl, hashlib, json, math, os, re, shutil, stat, subprocess, sys, tempfile, time, uuid
+import argparse, base64, contextlib, datetime, fcntl, hashlib, json, math, os, re, shutil, stat, subprocess, sys, tempfile, time, unicodedata, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -161,7 +161,8 @@ def verified_duplicate(p,s,h,size):
     for a in s["assets"]:
         if a["sha256"]!=h:continue
         existing=child(p,a["path"])
-        if not existing.is_file() or existing.stat().st_nlink!=1 or existing.stat().st_size!=size or digest(existing)!=h:
+        if (a.get("verified") is not True or a.get("id")!=h or not existing.is_file()
+                or existing.stat().st_nlink!=1 or existing.stat().st_size!=size or digest(existing)!=h):
             raise ValueError("A korábban importált helyi másolat hiányzik vagy sérült. Az eredetit és a hibás másolatot megőrzöm; ellenőrizd a tárhelyet.")
         return True
     return False
@@ -268,10 +269,24 @@ def _install_copy(tmp,dst):
     os.link(tmp,dst,follow_symlinks=False)
     tmp.unlink()
 
-def import_one(p, s, source, expected_hash=None):
+def _input_key(project_id,source):
+    # Match the submitted Swift URL.path, including its original /var or /tmp
+    # prefix. Paths in the project journal are not needed for reconciliation.
+    path=unicodedata.normalize("NFC",os.fspath(source))
+    return hashlib.sha256((project_id+"\0"+path).encode("utf-8")).hexdigest()
+
+def import_one(p, s, source, expected_hash=None, *, job=None):
     src,ext,size,h=import_source(p,source)
     if expected_hash is not None and h!=expected_hash:raise ValueError("A forrás megváltozott a tárhelyellenőrzés óta.")
-    if verified_duplicate(p,s,h,size):return
+    def commit():
+        # Write the verified asset and its receipt together, even on a partial
+        # batch. Identical bytes from different paths get separate receipts.
+        if job is not None:
+            job["importedInputs"][_input_key(s["id"],source)]=h
+        save(p,s)
+    if verified_duplicate(p,s,h,size):
+        if job is not None:commit()
+        return
     storage_check(p,size*2+2_000_000_000)
     local=f"sources/{h}{ext}"; dst=child(p,local)
     clone_source,display_name=_studio_source(p,src,h,size)
@@ -296,7 +311,7 @@ def import_one(p, s, source, expected_hash=None):
     if ext in VIDEO:s["activeRevision"]=None
     s["assets"].append(dict(id=h,sha256=h,path=local,name=display_name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,captureDate=capture_date(tags),duration=duration,media=info.get("streams",[]),verified=True))
     s["sourceGroups"]=groups(s["assets"])
-    save(p,s)
+    commit()
 
 def finish(p,s,j,status,detail):
     j.update(status=status,detail=detail,updated=now()); save(p,s)
@@ -322,6 +337,9 @@ def task(p,s,kind,inputs,fn):
             outputs=j.get("outputs")
             if outputs is not None and all(child(p,x["path"]).is_file() and digest(child(p,x["path"]))==x["sha256"] for x in outputs): return
     j=dict(id=uuid.uuid4().hex,projectID=s["id"],kind=kind,inputHash=key,status="running",detail="Előkészítés",done=0,total=1,updated=now())
+    if kind=="import":
+        ordered="\n".join(_input_key(s["id"],path) for path in inputs["paths"])
+        j.update(selectionHash=hashlib.sha256(ordered.encode("utf-8")).hexdigest(),importedInputs={})
     if kind in {"export-trial","approved-export-trial","brand-master-trial"} and "request" in inputs:
         j["exportRevision"]=inputs["request"]["revision"]
         j["exportFingerprint"]=fingerprint(inputs["request"])
@@ -343,7 +361,7 @@ def import_files(p,s,paths):
         j["storageBudget"]=budget
         for i,path in enumerate(paths):
             progress(p,s,j,f"Másolás és ellenőrzés ({i+1}/{len(paths)})",len(paths)+i,len(paths)*2)
-            import_one(p,s,path,hashes[i])
+            import_one(p,s,path,hashes[i],job=j)
         j["outputs"]=[{"path":a["path"],"sha256":a["sha256"]} for a in s["assets"]]
         progress(p,s,j,"Helyi másolatok ellenőrizve",len(paths)*2,len(paths)*2)
         return "Biztonságosan leválaszthatod az importált forrást."

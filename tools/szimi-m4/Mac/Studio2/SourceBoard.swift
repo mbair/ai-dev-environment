@@ -8,11 +8,13 @@ private final class SourceBoardState: ObservableObject {
     @Published var folded=Set<String>()
     @Published var inspecting:URL?
     @Published var highlight=false
+    @Published var duration:(videos:[SourceMaterial],summary:SourceDurationSummary)?
 }
 
 struct SourceBoard: View {
     @ObservedObject var model: StudioModel
     @StateObject private var state=SourceBoardState()
+    @FocusState private var searching:Bool
     private var selection:SourceSelection {model.basket}
     private var disabled:Bool {model.scanningFiles || model.isWorking}
     private var visible:[SourceMaterial] {selection.visible(state.filter,state.query)}
@@ -24,6 +26,20 @@ struct SourceBoard: View {
     }
     private func badge(_ name:String,_ icon:String)->some View {
         Label(name,systemImage:icon).font(.callout.weight(.medium)).fixedSize()
+    }
+    private func rawDuration(_ videos:[SourceMaterial])->some View {
+        let result = state.duration?.videos == videos ? state.duration?.summary : nil
+        let help = result?.tooltip ?? "A kijelölt felvételek hosszát mérem. Az egyszerre készült videókat külön számoljuk."
+        let icon = result?.complete == false ? "questionmark.circle" : "clock"
+        return Label(result?.label ?? "Mérés…", systemImage:icon)
+            .font(.callout.monospacedDigit()).lineLimit(1).fixedSize()
+            .foregroundStyle(result?.complete == false ? StudioPalette.rose : Color.secondary)
+            .help(help).accessibilityLabel(help).accessibilityIdentifier("source-duration")
+            .task(id:videos) {
+                guard let summary = await SourceDurationSummary.measure(videos.map(\.url),decoder:model.waveformTool),
+                      !Task.isCancelled else {return}
+                state.duration=(videos,summary)
+            }
     }
     private var actions:some View {
         HStack(spacing:8) {
@@ -53,6 +69,8 @@ struct SourceBoard: View {
             Button {model.basket.undo();reveal()} label:{Label("Visszavonás",systemImage:"arrow.uturn.backward")}
                 .disabled(!selection.canUndo).help("Az utolsó kijelölés vagy hozzáadás visszavonása")
                 .accessibilityIdentifier("source-undo")
+                .keyboardShortcut(searching || model.showSettings || model.creating || model.deviceSession != nil || state.inspecting != nil
+                                   ? nil : KeyboardShortcut("z",modifiers:.command))
         }.disabled(disabled)
     }
     private var filterBar:some View {
@@ -65,7 +83,7 @@ struct SourceBoard: View {
             }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:355)
             HStack(spacing:4) {
                 Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                TextField("Keresés",text:$state.query).textFieldStyle(.plain)
+                TextField("Keresés",text:$state.query).textFieldStyle(.plain).focused($searching)
                 if !state.query.isEmpty {
                     Button {state.query=""} label:{Image(systemName:"xmark.circle.fill")}
                         .buttonStyle(.plain).accessibilityLabel("Keresés törlése")
@@ -136,6 +154,7 @@ struct SourceBoard: View {
          .overlay{RoundedRectangle(cornerRadius:12).strokeBorder(StudioPalette.outline)}
     }
     var body: some View {
+        let videos=selection.selected.filter(\.isVideo)
         let files=visible
         let groups=Dictionary(grouping:files,by:\.section)
         var used=Set<String>()
@@ -143,10 +162,11 @@ struct SourceBoard: View {
         return VStack(alignment:.leading,spacing:9) {
             actions
             if !selection.items.isEmpty {
-                HStack(spacing:14) {
-                    badge("\(selection.videoCount) videó","video")
-                    badge("\(selection.selected.count-selection.videoCount) kép","photo")
-                    Spacer()
+                HStack(spacing:10) {
+                    badge("\(videos.count) videó","video")
+                    badge("\(selection.selected.count-videos.count) kép","photo")
+                    Spacer(minLength:0)
+                    if !videos.isEmpty {rawDuration(videos)}
                     Text(ByteCountFormatter.string(fromByteCount:selection.size,countStyle:.file))
                         .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }

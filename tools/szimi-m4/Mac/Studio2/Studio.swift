@@ -69,7 +69,7 @@ struct JobOutput:Decodable,Equatable {let path:String;let sha256:String}
 struct ASRCheckpoint:Decodable,Equatable {let reused:Bool;let seconds:Double}
 struct PreviewCheckpoint:Decodable,Equatable {let sections:Int;let cachedSections:Int}
 struct StorageBudget:Decodable,Equatable {let copyBytes:Int64;let workingBytes:Int64;let requiredBytes:Int64;let availableBytes:Int64;let uniqueNew:Int}
-struct Job:Decodable,Identifiable,Equatable {let exportSchema:Int?;let exportRevision:Int?;let exportFingerprint:String?;let storageBudget:StorageBudget?;let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
+struct Job:Decodable,Identifiable,Equatable {let selectionHash:String?;let importedInputs:[String:String]?;let exportSchema:Int?;let exportRevision:Int?;let exportFingerprint:String?;let storageBudget:StorageBudget?;let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
 struct PauseCandidate:Decodable,Equatable,Identifiable {
  let startMs:Int
@@ -180,15 +180,65 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var playbackReview:PlaybackReview?
  @Published var basket=SourceSelection()
  private var savedBaskets=[String:SourceSelection]()
- var sourceKey:String {legacyURL?.path ?? selected ?? ""}
- var needsSourceCopy:Bool {legacyURL != nil || basket.changesExisting}
+ var sourceKey:String {legacyURL.map{SourceMaterial.localKey($0.path)} ?? selected ?? ""}
+ var needsSourceCopy:Bool {
+  legacyURL != nil || basket.changesExisting ||
+   (!(project?.revisions.isEmpty ?? true) && basket.waiting.contains(where:\.isVideo))
+ }
+ private let draftStore=SourceDraftStore(directory:base.deletingLastPathComponent())
+ @Published private(set) var sourceRecovery:SourceRecovery?
+ func finishSourceRecovery(){
+  guard let draft=sourceRecovery?.draft,draft.projectID==selected else{return}
+  sourceRecovery=nil
+  do {try draftStore.clear(draft.projectID)}
+  catch {scanMessage="A folytatáshoz mentett listát nem sikerült lezárni. A médiafájlok megmaradtak."}
+ }
+ private func reconcileSources(_ project:Project){
+  guard var recovery=sourceRecovery,project.id==recovery.draft.projectID else{return}
+  let paths=recovery.reconcile(project)
+  if !paths.isEmpty {
+   var next=basket
+   next.acknowledge(paths)
+   if next != basket {basket=next}
+  }
+  if recovery.remaining.isEmpty {finishSourceRecovery()}
+  else if sourceRecovery != recovery {sourceRecovery=recovery}
+ }
+ func recoverSelection() {
+  guard let recovery=sourceRecovery,selected==recovery.draft.projectID,!isWorking,!scanningFiles else{return}
+  scanningFiles=true
+  scanMessage=""
+  let scan=Task.detached(priority:.userInitiated){recovery.inspect()}
+  scanTask=Task { [weak self] in
+   let files=await withTaskCancellationHandler(operation:{await scan.value},onCancel:{scan.cancel()})
+   guard !Task.isCancelled,let self else{return}
+   self.scanningFiles=false
+   self.scanTask=nil
+   guard self.sourceRecovery==recovery,self.selected==recovery.draft.projectID,!self.isWorking else{return}
+   guard files.count==recovery.remaining.count else{
+    let found=Set(files.map(\.id))
+    let absent=recovery.remaining.filter{!found.contains(SourceMaterial.localKey($0))}
+    let sample=absent.prefix(2).map{($0 as NSString).lastPathComponent}.joined(separator:", ")
+    self.scanMessage="Még \(absent.count) fájl hiányzik (\(sample)). Csatlakoztasd a forrást, majd próbáld újra."
+    return
+   }
+   self.basket.add(files)
+   self.error=""
+   self.scanMessage="Kijelölés visszaállítva. Indítás előtt ellenőrizd a fájlokat."
+  }
+ }
  var selections:[URL] {basket.waiting.map(\.url)}
  func rememberSources(){
   if !sourceKey.isEmpty {savedBaskets[sourceKey]=basket.canReset ? basket:nil}
  }
  func restoreSources(){
   basket=savedBaskets[sourceKey] ?? SourceSelection()
-  if let project {syncSources(project)}
+  sourceRecovery=nil
+  if let project {
+   do {if let draft=try draftStore.load(project.id){sourceRecovery=SourceRecovery(draft)}}
+   catch {scanMessage="A korábbi kijelölés nem olvasható. A Hozzáadás gombbal újra kiválaszthatod a fájlokat."}
+   syncSources(project)
+  }
  }
  func syncSources(_ p:Project) {
   guard selected==p.id,legacyURL==nil else{return}
@@ -200,6 +250,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
       section:a.role=="video" ? (a.device=="Ismeretlen" ? "Videók":a.device):"Blokkfotók és képek",
       bytes:a.size,pending:false)
   }
+  reconcileSources(p)
   showOriginals(files)
  }
  func showOriginals(_ files:[SourceMaterial]){
@@ -499,7 +550,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
      self.busy=false
      guard self.sourceKey==owner else{return}
      if !self.projects.contains(where:{$0.id==next.id}) {self.projects.insert(next,at:0)}
-     self.basket.imported()
+     // Keep the parent's choices available, including if USB browsing is cancelled.
      self.openProject(next.id)
      self.basket.add(pending)
      // A directory notification can still carry the busy bit of the create
@@ -585,13 +636,21 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func correctCaption(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};launch(["correct",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded())),correctedText]){_ in}}
  func restore(_ rev:Int){guard let p=project else{return};launch(["restore",p.id,String(rev)]){_ in}}
  func importSelected(){
-  guard let p=project,!selections.isEmpty,!scanningFiles,!isWorking else{return}
+  guard let p=project,!selections.isEmpty,!scanningFiles,!isWorking,!needsSourceCopy else{return}
+  let record=SourceDraft(projectID:p.id,paths:selections.map(\.path),previousImportID:p.jobs.last(where:{$0.kind=="import"})?.id)
+  do {try draftStore.save(record)}
+  catch {
+   // A bad reminder must not block importing files explicitly chosen by the user.
+   scanMessage="A kijelölést most csak a Studio bezárásáig tudom megjegyezni. A fájlok átvételét külön ellenőrzöm."
+  }
+  sourceRecovery=SourceRecovery(record)
   stage = .processing
   let prepare=preferences.autoPrepare
-  launch([preferences.importAction,p.id]+selections.map(\.path)){[weak self] _ in
+  launch([preferences.importAction,p.id]+record.paths){[weak self] _ in
    guard let self, self.selected==p.id else{return}
    self.basket.imported()
    self.scanMessage=""
+   self.finishSourceRecovery()
    if !prepare,self.stage == .processing{self.stage = .sources}
   }
  }
@@ -885,7 +944,7 @@ struct StudioView:View {
     VStack(alignment:.leading,spacing:10){
      if !m.error.isEmpty {Label(m.error,systemImage:"exclamationmark.triangle").padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:10))}
      switch m.stage{
-     case .sources:sources
+     case .sources:sources(compact:viewport.size.width<1100)
      case .processing:processingPage
      case .review:review(viewport.size.height)
      case .details:details(min(viewport.size.width,1450)-36)
@@ -962,12 +1021,13 @@ struct StudioView:View {
   case .publish:return m.cut == nil ? "A technikai próbák helyben maradnak." : "A képre vagy egy fejezetre kattintva megnézheted a végleges videót. A csatorna és a csomag ellenőrzése nem küld videót a YouTube-ra. A privát feltöltés és a nyilvános közzététel külön jóváhagyást kér."
   }
  }
- var sources:some View{
+ func sources(compact:Bool)->some View{
   VStack(alignment:.leading,spacing:18){
    if let dir=m.legacyURL {
-    ProjectFiles(model:m,project:dir,cut:m.cut,versions:m.cuts,select:m.select).id(m.cut?.url ?? dir)
+    ProjectFiles(model:m,project:dir,cut:m.cut,versions:m.cuts,select:m.select,compact:compact).id(m.cut?.url ?? dir)
    }
    else if let p=m.project{
+    SourceRecoveryNotice(model:m)
     SourceBoard(model:m).id(p.id)
     if let groups=p.sourceGroups,!groups.isEmpty{
      Card{VStack(alignment:.leading,spacing:9){
@@ -1001,6 +1061,7 @@ struct StudioView:View {
  }
  var processing:some View{
   VStack(alignment:.leading,spacing:18){
+   SourceRecoveryNotice(model:m)
    if let j=m.resumableExport,!m.isWorking{
     Card{VStack(alignment:.leading,spacing:8){
      Text("A 4K-próba félbemaradt").font(.headline)
@@ -1233,6 +1294,7 @@ struct StudioView:View {
  }}
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
+  if m.sourceRecovery != nil && (m.stage == .sources || m.stage == .processing){return "Az import folytatható"}
   if m.stage == .sources && m.legacyURL != nil && !m.basket.edited {return "Nyersanyag az új vágáshoz"}
   if m.stage == .sources && m.basket.edited {
    return m.needsSourceCopy ? "Új vágás külön projektben":"Importálásra váró fájlok"
@@ -1249,6 +1311,9 @@ struct StudioView:View {
  }
  var footerDetail:String{
   if m.busy || m.workerBusy{return "A háttérfolyamat az ablak bezárásakor is folytatódhat."}
+  if m.sourceRecovery != nil && (m.stage == .sources || m.stage == .processing){
+   return "A már ellenőrzött fájlokat megtartjuk. Csak a hiányzókat kell újra kiválasztani."
+  }
   if m.stage == .sources && (m.legacyURL != nil || m.project != nil){
    if m.needsSourceCopy && m.basket.edited {
     return m.basket.videoCount==0 ? "Jelölj ki legalább egy videót.":"Csak a kijelölt nyersanyag kerül át. A kész videó és a régi vágások megmaradnak."
@@ -1273,12 +1338,18 @@ struct StudioView:View {
    else{Button(m.stage == .review ? "YouTube-adatlap" : m.stage == .details ? "Közzététel ellenőrzése":"Előzetes megtekintése"){m.stage=m.stage == .review ? .details : m.stage == .details ? .publish : .review}}
   }else if m.project==nil{Button("Új videó"){m.creating=true}}
   else if m.stage == .sources{
-   if m.selections.isEmpty && !(m.project?.assets.isEmpty ?? true){
+   if m.sourceRecovery != nil && m.basket.items.allSatisfy({!$0.pending}) {
+    Button("Kijelölés visszaállítása"){m.recoverSelection()}.disabled(m.scanningFiles || m.isWorking)
+     .accessibilityIdentifier("source-restore")
+   }else if m.selections.isEmpty && !(m.project?.assets.isEmpty ?? true){
     if m.activeRevision != nil{Button("Előzetes megtekintése"){m.stage = .review}.disabled(m.isWorking)}
     else if m.project?.assets.filter({$0.role=="video"}).count == 1{Button(m.canResumeDraft ? "Feldolgozás folytatása":"Magyar átirat és előzetes indítása"){m.draft()}.disabled(m.isWorking)}
     else if (m.project?.assets.filter({$0.role=="video"}).count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}
     else{Button("Tovább a blokkfotókhoz"){m.stage = .processing}.disabled(m.isWorking)}
    }else{Button(m.preferences.autoPrepare ? "Importálás és feldolgozás":"Csak importálás"){m.importSelected()}.disabled(m.selections.isEmpty || m.isWorking || m.scanningFiles)}
+  }
+  else if m.stage == .processing,m.sourceRecovery != nil,!m.isWorking {
+   Button("Félbemaradt import áttekintése"){m.stage = .sources}
   }
   else if m.stage == .processing,let j=m.resumableExport,let p=m.project,let revision=j.exportRevision{
    let branded=j.kind=="brand-master-trial"
