@@ -205,7 +205,7 @@ Az öt lépés saját címe a navigációban marad. A kérdőjel a kiválasztott
 
 ### G8 – végleges Haul-csomag és csatornakapcsolat
 
-A korábbi, végleges Final-vN Haul csomaghoz a Közzététel nézet a mentett Google-kapcsolatot használja. A technikai Studio 2 projektek feltöltése továbbra is szimulált. A fejlesztői példányban a végleges Haul privát és nyilvános megerősítése már valós műveletet indítana. Teszt során csak a Google-kapcsolat és a Csomag ellenőrzése gombokat használd. Nincs automatikus feltöltés.
+A korábbi, végleges Final-vN Haul csomaghoz a Közzététel nézet a mentett Google-kapcsolatot használja. A technikai Studio 2 projektek feltöltése továbbra is szimulált. A fejlesztői példányban a végleges Haul privát és nyilvános megerősítése már valós műveletet indítana. A két ellenőrzés az új nézetben egyetlen Csatorna és csomag ellenőrzése gombbal indítható. A próba itt véget ér. Nincs automatikus feltöltés.
 
 2026-12-24: natív 125306 build, API-csatorna egyezik a bejelentkezett YouTube Studio csatornával. A partnerprogram, videóoldali hirdetések és köztes hirdetések alapbeállítása aktív. A v5 videó, kép, fejezetek és SRT helyi vizsgálata sikerült. Három üres nyilatkozat, kikapcsolt jogi jóváhagyás, inaktív privát gomb. Videónként külön ellenőrzés kell. Token, felvétel, csatornaazonosító és API-válasz nem kerül Gitbe.
 
@@ -218,3 +218,13 @@ Felvételek → Projektfájlok. Közös források és verzióhoz kötött kimene
 ### G2 – korábbi projekt állapota
 
 A Feldolgozás és a navigáció a kiválasztott korábbi verzió helyi fájljai alapján jelez. AVFoundation ellenőrzi a végleges kép méretét, névleges képfrekvenciáját, időtartamát és a hangsáv meglétét. A többi fájlnál a Megvan nem üres helyi fájlt jelent. Teljes csomagvizsgálat külön, a Közzététel oldalon. Natív próba v5 → v3 → v4 → v5. A v3 csak előzetes, v4 4K60 és SRT, v5 ezenfelül kép és adatlap. A távoli publikálás helyi fájlból nem következik.
+
+### G8 – a végleges Haul áttekintése és ellenőrzése
+
+2026-12-24, aláírt arm64 fejlesztői példány, 13:41:39. A korábbi változat forrása a 5831c53 revízióban maradt meg. A helyi fejlesztői archívum visszabontás után is átment az aláírás-ellenőrzésen.
+
+- A bal oldalon a kiválasztott végleges videó képe, hossza, címe, leírásrészlete és kattintható fejezetei láthatók. A teljes adatlap változatlanul megnyitható. Az időpontok a végleges videóhoz és annak magyar SRT-jéhez tartoznak. A fájllista négy elemét külön meg lehet mutatni a Finderben.
+- A jobb oldali ellenőrzés a csatorna lekérése után a helyi csomagot vizsgálja. A megjelenítéshez tagolt szöveg nem kerül vissza a fájlba. A fájltartalom összehasonlítása a sorvégek egységesítése előtt történik. A feltöltő által nem kezelt órás vagy behúzott időpontokra a vizsgálat hibát jelez. A vágás, a végleges videó, az SRT, az adatlap vagy a kép változása új ellenőrzést és jóváhagyást igényel.
+- Korábbi feltöltést csak az egyező csatorna, projekt, változat és csomag helyi bejegyzése alapján jelez. A nyilvános jóváhagyáshoz friss távoli állapot, öt kézi ellenőrzés és külön megerősítés kell. A technikai projektek továbbra is csak helyi szimulációt használnak.
+- Natív próba a MacBookon. v5 → v4 → v5. A v4 hiányzó képét és adatlapját jelzi, a feltöltés tiltott. A v5 mind a kilenc időpontja látható görgetés nélkül 1280 × 820 pontos ablakban. A teljes adatlap megnyílt a záró szöveggel. A 01:05 és 17:16 időpontot külön próbáltuk, a megjelenő felirat egyezett az SRT-vel. A csatorna és a v5 csomag ellenőrzése sikerült. A lejátszó bezárása után az ellenőrzés eredménye megmaradt, nulla megválaszolt nyilatkozattal a feltöltés tiltott.
+- 154 Python-teszt, az SRT és az önálló Swift jelenet-, ablak- és adatlappróbák sikeresek. A korábbi feltöltés folytatását szimulált adatokkal vizsgáltuk. Éles feltöltés vagy nyilvános közzététel nem történt.

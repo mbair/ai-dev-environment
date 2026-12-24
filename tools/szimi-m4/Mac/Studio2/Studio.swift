@@ -590,16 +590,18 @@ struct StudioView:View {
      case .processing:processingPage
      case .review:review(viewport.size.height)
      case .details:details
-     case .publish:publish
+     case .publish:publish(min(viewport.size.width,1450)-36)
      }
     }.padding(.horizontal,18).padding(.vertical,10).frame(maxWidth:1450)
    }.id(m.stage).frame(maxWidth:.infinity,maxHeight:.infinity)}
-   Divider()
-   HStack{
-    VStack(alignment:.leading,spacing:3){Text(footerTitle).font(.headline);Text(footerDetail).font(.callout).foregroundStyle(.secondary)}
-    Spacer()
-    primary.controlSize(.large).buttonStyle(.borderedProminent).tint(accent).font(.body.weight(.semibold))
-   }.padding(.horizontal,18).padding(.vertical,9).background(StudioPalette.secondarySurface)
+   if m.stage != .publish || m.cut == nil {
+    Divider()
+    HStack{
+     VStack(alignment:.leading,spacing:3){Text(footerTitle).font(.headline);Text(footerDetail).font(.callout).foregroundStyle(.secondary)}
+     Spacer()
+     primary.controlSize(.large).buttonStyle(.borderedProminent).tint(accent).font(.body.weight(.semibold))
+    }.padding(.horizontal,18).padding(.vertical,9).background(StudioPalette.secondarySurface)
+   }
   }.frame(minWidth:1000,minHeight:660)
    .background(StudioPalette.canvas)
    .tint(accent)
@@ -650,7 +652,7 @@ struct StudioView:View {
   case .processing:return "Itt követheted a helyi feldolgozást, és ellenőrizheted a hangforrást és az árakat."
   case .review:return m.legacyURL != nil ? "A Változat menüben ugyanannál a jelenetnél hasonlíthatod össze a vágásokat. Egy feliratsorra kattintva oda ugorhatsz." : "A feliratsorral a megfelelő jelenetre ugorhatsz. A technikai próba még nem végleges videó."
   case .details:return "Az adatlap és a videófájl állapota a kiválasztott változathoz tartozik."
-  case .publish:return "Végleges Haul esetén a privát feltöltést és a nyilvános közzétételt külön kell jóváhagynod. A technikai próbák helyben maradnak."
+  case .publish:return m.cut == nil ? "A technikai próbák helyben maradnak." : "A képre vagy egy fejezetre kattintva megnézheted a végleges videót. A csatorna és a csomag ellenőrzése nem küld videót a YouTube-ra. A privát feltöltés és a nyilvános közzététel külön jóváhagyást kér."
   }
  }
  var sources:some View{
@@ -919,11 +921,13 @@ struct StudioView:View {
    }else{Card{Text("A teljes arculati és tartalmi előzetes hiányzik. Az új motor nem készít még publikálható csomagot.")}}
   }
  }
- var publish:some View{VStack(alignment:.leading,spacing:18){
+ func publish(_ width:CGFloat)->some View{VStack(alignment:.leading,spacing:18){
   if let c=m.cut {
-   Card{ChannelDelivery(cut:c,root:root).id(c.final.path)}
+   let summary=m.haul?.cut == c ? m.haul:nil
+   ChannelDelivery(cut:c,root:root,summary:summary,width:width)
+    .id([c.final.path]+(summary.map{Array($0.stamp.dropFirst(2))} ?? []))
   }else{Card{Label("Technikai próba · csak helyi szimuláció",systemImage:"lock.shield")}}
-  if m.legacyURL==nil,let r=m.activeRevision{
+  if m.legacyURL==nil,m.activeRevision != nil{
    if m.currentBrandProposal != nil && (m.currentBrandMaster == nil || m.localPackage?.metadataPath == nil || m.localPackage?.thumbnailPath == nil || m.packageNeedsBrandAlignment){
     Card{VStack(alignment:.leading,spacing:8){Label("Az arculati próbacsomag még hiányos",systemImage:"exclamationmark.circle").font(.headline);Text("Előbb készítsd el az ellenőrzött 4K próbát, majd mentsd az aktuális adatlapot és indexképet.").foregroundStyle(.secondary);Button("Vissza a YouTube-adatlaphoz"){m.stage = .details}}}
    }else if m.currentBrandMaster != nil,let d=m.localPackage,d.chapters.split(whereSeparator:{$0.isNewline}).filter({!$0.trimmingCharacters(in:.whitespaces).isEmpty}).count<3{

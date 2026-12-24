@@ -24,6 +24,32 @@ class ChannelDelivery(unittest.TestCase):
   self.video=video
   self.d=dict(channel='ch',day='2026-12-23',version=5,metadata='A\nB',imageHash=c.digest(img),action='inspect')
   self.d.update(key=c.run(self.d)['key'],action='upload',consent='private',rights=True,kids=False,paid=False,synthetic=False)
+ def test_inspect_windows_metadata(self):
+  raw='Cím\r\nBevezetés\r\n00:00 Eleje\r\n00:15 Közepe\r\n01:23 Vége'
+  (self.video.parent.parent/'YouTube/v5.txt').write_bytes(raw.encode())
+  d=dict(self.d,action='inspect',metadata=raw)
+  self.assertIn('key',c.run(d))
+  self.assertEqual(c.yt.check.call_args.args[1]['description'],raw.split('\r\n',1)[1].replace('\r\n','\n'))
+  with self.assertRaises(c.yt.Problem):c.run(dict(d,metadata=raw+'!'))
+  c.yt.account.assert_not_called()
+ def test_never_skip_displayed_chapter(self):
+  for extra in ('1:02:03 Később',' 00:45 Utolsó'):
+   raw='Videó\n00:00 A\n00:10 B\n00:20 C\n'+extra
+   (self.video.parent.parent/'YouTube/v5.txt').write_text(raw)
+   with self.assertRaises(c.yt.Problem):c.run(dict(self.d,action='inspect',metadata=raw))
+ def test_inspect_previous_delivery_requires_new_status(self):
+  d=dict(self.d,action='inspect')
+  self.assertNotIn('video',c.run(d))
+  c.run(self.d)
+  c.yt.account.reset_mock()
+  result=c.run(d)
+  self.assertEqual(result['video'],'abc')
+  self.assertFalse(result['ready'])
+  self.video.write_bytes(b'changed content')
+  self.assertNotIn('video',c.run(d))
+  c.yt.account.assert_not_called()
+  self.api.videos().insert.assert_called_once()
+  self.api.videos().update.assert_not_called()
  def test_permissions(self):
   for change in (dict(rights=False),dict(kids=None),dict(consent='public'),dict(key='other'),dict(channel='other')):
    with self.assertRaises(c.yt.Problem):c.run(dict(self.d,**change))

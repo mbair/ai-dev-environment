@@ -27,16 +27,28 @@ def perform(d):
     img=p/f'YouTube/Szimi-Haul-v{n}-indexkep.jpg'
     for f in (p,meta,img,p/f'Final-v{n}'):
         require(f.resolve()==f and f.exists(),'A kiválasztott végleges csomag hiányos.')
-    title,desc=meta.read_text().split('\n',1)
+    # Compare exactly what the Mac displayed, then use the same newline
+    # convention as the existing uploader, including for Windows exports.
+    raw=meta.read_bytes().decode('utf-8')
+    require(d['channel'] and d['metadata']==raw and d['imageHash']==digest(img),'Az adatlap vagy a kép változott. Nyisd meg újra.')
+    title,_,desc=raw.replace('\r\n','\n').replace('\r','\n').partition('\n')
+    # The uploader understands minute:second timestamps only. Never mark
+    # additional visible hour or indented timestamps as checked by that parser.
+    require(not re.search(r'(?m)^(?:[ \t]+[0-9]+:[0-9]{2}|[ \t]*[0-9]+:[0-9]{2}:[0-9]{2})[ \t]+\S',desc),
+            'Minden időpont a sor elejére kerüljön, perc és másodperc formában (például 62:03).')
     data=dict(project='Videok/'+day,version=n,title=title,description=desc,image=str(img))
     files=yt.check(p,data)
-    require(d['channel'] and d['metadata']==meta.read_text() and d['imageHash']==digest(img),'Az adatlap vagy a kép változott. Nyisd meg újra.')
     key=hashlib.sha256(json.dumps([day,n,d['channel'],title,desc,[digest(f) for f in files[:3]]]).encode()).hexdigest()
-    if op=='inspect':return dict(key=key,message='A 4K60 videó, az SRT, a kép és a fejezetek ellenőrizve.')
-    require(key==d.get('key'),'Változott a csomag. Ellenőrizd újra.')
+    if op!='inspect':require(key==d.get('key'),'Változott a csomag. Ellenőrizd újra.')
     ch=d['channel']
     store=yt.home/(hashlib.sha256((ch+str(p)+'/v'+str(n)).encode()).hexdigest()+'.json')
     state=json.loads(store.read_text()) if store.exists() else {}
+    if op=='inspect':
+        # A local receipt helps resume a review. Only a separate remote status
+        # check can confirm that the video is private and ready.
+        if state.get('studioKey')==key and state.get('id') and state.get('caption') and state.get('thumbnail'):
+            return dict(key=key,video=state['id'],ready=False,message='Korábbi feltöltést találtam. Ellenőrizd a YouTube-állapotot.')
+        return dict(key=key,message='A 4K60 videó, az SRT, a kép és a fejezetek ellenőrizve.')
     if op=='upload':
         require(d.get('consent')=='private' and d.get('rights') is True,'Hiányzik a privát jóváhagyás.')
         for k in ('kids','paid','synthetic'):
