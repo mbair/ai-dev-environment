@@ -97,12 +97,14 @@
     "codebase-memory-mcp",
     "ouroboros",
     "openaiDeveloperDocs",
+    "chrome-devtools",
     "reserve-diagnostics"
   ],
   "mcp_packages": {
     "graft": "0.18.0",
     "reticle": "3.5.0",
     "ouroboros": "0.55.4",
+    "chrome-devtools-mcp": "1.17.0",
     "primeng": "22.1.2"
   },
   "profiles": {

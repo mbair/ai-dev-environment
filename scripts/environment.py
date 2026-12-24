@@ -73,6 +73,11 @@ def doctor(root, dest):
         target = dest / source.name
         checks.append({'name': 'skill:' + source.name,
                        'status': 'PASS' if target.exists() and tree_hash(source) == tree_hash(target) else 'MISSING_OR_DIFFERENT'})
+    web = root / 'tools/node_modules/modern-web-guidance/skills/modern-web-guidance'
+    target = dest / web.name
+    checks.append({'name': 'skill:' + web.name,
+                   'status': 'PASS' if (web / 'SKILL.md').is_file() and target.is_dir()
+                   and tree_hash(web) == tree_hash(target) else 'MISSING_OR_DIFFERENT'})
     code, output = command(['codex', 'plugin', 'list', '--json'], timeout=60)
     if code == 0:
         installed = json.loads(output).get('installed', [])
@@ -102,8 +107,31 @@ def missing_mcp(servers, installed):
     return [name for name in servers if name not in configured]
 
 
-def configure_mcp(root, apply):
-    servers = json.loads((root / 'config/mcp.json').read_text())['mcpServers']
+def setup_web(root):
+    modules = root / 'tools/node_modules'
+    home = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')).expanduser().resolve()
+    if str(home).startswith('/mnt/'):
+        raise ValueError('Use a Linux CODEX_HOME for web tools.')
+    source = modules / 'modern-web-guidance/skills/modern-web-guidance'
+    server = (modules / '.bin/chrome-devtools-mcp').resolve(strict=True)
+    node = shutil.which('node')
+    if not node or not (source / 'SKILL.md').is_file():
+        raise ValueError('Missing locked web tools. Run setup with Node activated.')
+    args = [str(server), '--headless', '--isolated', '--no-usage-statistics', '--no-performance-crux']
+    chrome = os.environ.get('CHROME_PATH')
+    if chrome:
+        if not Path(chrome).is_absolute() or not Path(chrome).is_file() or not os.access(chrome, os.X_OK):
+            raise ValueError('CHROME_PATH must be an absolute executable browser path.')
+        args.append('--executable-path=' + chrome)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    status = install_skill(source, home / 'skills' / source.name, home / 'environment-backups' / stamp)
+    print(f'{status}: {source.name}')
+    configure_mcp(root, True, {'chrome-devtools': {'command': node, 'args': args}})
+
+
+def configure_mcp(root, apply, servers=None):
+    if servers is None:
+        servers = json.loads((root / 'config/mcp.json').read_text())['mcpServers']
     codex = str(root / 'tools/node_modules/.bin/codex')
     code, output = command([codex, 'mcp', 'list', '--json'])
     if code:
@@ -144,13 +172,18 @@ def configure_mcp(root, apply):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['verify', 'install-skills', 'configure-mcp', 'doctor'])
+    parser.add_argument('action', choices=['verify', 'install-skills', 'configure-mcp', 'setup-web', 'doctor'])
     parser.add_argument('--dest', type=Path, default=Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex'))) / 'skills')
     parser.add_argument('--apply', action='store_true', help='Apply skill copies; otherwise print the plan.')
     args = parser.parse_args()
     count = verify(ROOT)
     if args.action == 'verify':
         print(f'PASS: {count} locked plugin files')
+    elif args.action == 'setup-web':
+        if args.apply:
+            setup_web(ROOT)
+        else:
+            print('PLAN: install modern-web-guidance and register chrome-devtools if missing')
     elif args.action == 'configure-mcp':
         configure_mcp(ROOT, args.apply)
     elif args.action == 'doctor':

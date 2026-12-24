@@ -8,6 +8,8 @@
   "dependencies": {
     "@nanonets/graft": "0.18.0",
     "@openai/codex": "0.159.2",
-    "@primeng/mcp": "22.1.2"
+    "@primeng/mcp": "22.1.2",
+    "chrome-devtools-mcp": "1.17.0",
+    "modern-web-guidance": "1.0.5"
   }
 }

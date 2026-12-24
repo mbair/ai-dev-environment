@@ -1,6 +1,6 @@
 # Shared AI development environment
 
-[Modern Web Guidance and Chrome DevTools](docs/modern-web-guidance.md) covers desktop setup, browser compatibility and before/after measurements.
+[Modern Web Guidance and Chrome DevTools](docs/modern-web-guidance.md) covers automated Linux/WSL setup, browser compatibility and before/after measurements.
 
 The read-only [Reserve diagnostics MCP](mcp/reserve-diagnostics/README.md) supports NFCReserve and AlpenReserve as independent projects, with explicit project/tenant selection and manual file comparison. Install its locked dependencies through setup; register it separately against each host's private profile using `scripts/register-reserve-mcp.py`. Existing project processes and client MCP settings are preserved.
 
@@ -21,7 +21,7 @@ bash scripts/setup.sh --apply
 bash scripts/doctor.sh
 ```
 
-Setup verifies SHA-256 integrity, installs the locked Codex/Graft npm toolchain in `tools/node_modules`, copies versioned skills into `${CODEX_HOME:-$HOME/.codex}/skills` with backups of differing originals, and registers the private marketplace through Codex's CLI. Unchanged skill folders are preserved. It does not replace `config.toml`, change system Node/GLIBC, install Docker, trust hooks, sign in, or change running project processes. Backups are under the destination Codex home's `environment-backups/<timestamp>/`; restore a skill by moving the backed-up folder back after removing the installed copy.
+Setup verifies SHA-256 integrity, installs the locked Codex/Graft npm toolchain in `tools/node_modules`, copies versioned skills into `${CODEX_HOME:-$HOME/.codex}/skills` with backups of differing originals, and registers the private marketplace through Codex's CLI. Unchanged skill folders are preserved. Setup also installs Modern Web Guidance and adds only a missing chrome-devtools MCP definition. Chrome is a separate runtime prerequisite. Set CHROME_PATH before setup for an alternate executable. It preserves unrelated settings in `config.toml` and does not change system Node/GLIBC, install Docker, trust hooks, sign in, or change running project processes. Backups are under the destination Codex home's `environment-backups/<timestamp>/`; restore a skill by moving the backed-up folder back after removing the installed copy.
 
 The default deployment uses direct skill copies. The same skills are available as `mbair-engineering@mbair-dev` through the private marketplace for plugin-based distribution. Choose one discovery method for a given skill; don't enable the bundled skill plugin in addition to direct copies. Existing duplicate user/legacy skill locations should be consolidated during a planned client restart.
 

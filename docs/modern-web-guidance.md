@@ -14,29 +14,13 @@ modern-web-guidance retrieve light-dismiss-a-dialog --telemetry=false
 modern-web-guidance legacy-scan web --telemetry=false
 ~~~
 
-## Reproduce the setup
+## Automatic setup on Linux and WSL
 
-The verified desktop versions were modern-web-guidance 1.0.5 and chrome-devtools-mcp 1.17.0. Review upstream releases before changing pins. On a new workstation with compatible Node.js and Chrome, install into a dedicated user directory. The following example uses a POSIX shell.
+Run bash scripts/setup.sh to preview, then bash scripts/setup.sh --apply with the repository Node version active. The npm lock pins modern-web-guidance 1.0.5 and chrome-devtools-mcp 1.17.0. Setup copies the complete upstream skill with backups and adds only a missing chrome-devtools entry to the Linux Codex profile. Existing entries, including disabled ones, remain untouched. Use scripts/codex.sh for the local CLI tools.
 
-~~~sh
-tools="$HOME/.codex/web-tools"
-npm install --prefix "$tools" --save-exact --ignore-scripts modern-web-guidance@1.0.5 chrome-devtools-mcp@1.17.0
-export PATH="$tools/node_modules/.bin:$PATH"
-mkdir -p "$HOME/.agents/skills"
-target="$HOME/.agents/skills/modern-web-guidance"
-if [ ! -e "$target" ]; then
-  cp -R "$tools/node_modules/modern-web-guidance/skills/modern-web-guidance" "$target"
-fi
-codex mcp get chrome-devtools
-~~~
+Install Chrome separately on browser hosts. For Chromium or a nonstandard location, set CHROME_PATH to an absolute executable path before the first registration. Browserless machines can install the tools but cannot run browser checks. The MCP launches headless, isolated, with usage statistics and CrUX queries disabled. Keep the checkout and Node runtime at their installed paths. Review existing registration manually after moving them.
 
-Check existing registrations first. Only if the entry is absent, register the local executable.
-
-~~~sh
-codex mcp add chrome-devtools -- "$tools/node_modules/.bin/chrome-devtools-mcp" --headless --isolated --no-usage-statistics --no-performance-crux
-~~~
-
-On Windows use the .cmd CLI wrapper and register Node with the absolute path of the chrome-devtools-mcp bin entry from its package.json. Keep personal profiles, credentials and debugging ports out of the setup. These are manual desktop instructions. The shared installer and lock files are unchanged.
+To verify, query the guide CLI and use list_pages through the configured server. A configuration check alone does not establish browser availability. Native Windows desktop settings remain independent.
 
 ## Measure the affected behavior
 
