@@ -52,7 +52,9 @@ def render_chunk(p,source,source_hash,a,b,n):
     e.atomic(folder/"manifest.json",{"key":key,"frames":n,"file":file.name,"sha256":e.digest(file)})
     return file,False
 
-def render(p,s,revision):
+def render(p,s,revision,approved=False):
+    from trial_approval import require
+    approval=require(p,s,revision,PROFILE) if approved else None
     r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
     if not r:raise ValueError("A változat már nem aktív")
     plan=r["plan"];duration=sum(b-a for a,b in plan["spans"])
@@ -69,7 +71,7 @@ def render(p,s,revision):
     if e.digest(e.child(p,sub["path"]))!=sub["sha256"]:raise ValueError("Megváltozott felirat")
     from audio_sync import validate_aligned
     alternate=validate_aligned(p,s,plan)
-    request={"revision":revision,"plan":plan,"source":asset["sha256"],"subtitle":sub["sha256"],"profile":PROFILE}
+    request={"approval":approval,"revision":revision,"plan":plan,"source":asset["sha256"],"subtitle":sub["sha256"],"profile":PROFILE}
     def run(j):
         folder=e.child(p,"work/export-trial-"+j["id"]);folder.mkdir()
         all_chunks=chunks(plan["spans"]);parts=[];hits=0;begin=time.monotonic()
@@ -101,10 +103,12 @@ def render(p,s,revision):
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
         target=folder/"4K60-technical-only.hu.srt";shutil.copyfile(e.child(p,sub["path"]),target)
         sec=round(time.monotonic()-begin,3)
-        measure={"seconds":sec,"frames":n,"cachedSections":hits,"sections":len(parts),"avDifference":diff,"fps":round(n/sec,2),"profile":PROFILE}
+        measure={"technicalOnly":True,"revision":revision,"approval":approval,"seconds":sec,"frames":n,"cachedSections":hits,"sections":len(parts),"avDifference":diff,"fps":round(n/sec,2),"profile":PROFILE}
         e.atomic(folder/"measure.json",measure)
         j["outputs"]=[{"path":str(f.relative_to(p)),"sha256":e.digest(f)} for f in (out,target,folder/"measure.json")]
+        if approval:
+            s.setdefault("trialExports",[]).append(dict(revision=revision,approval=approval,video=str(out.relative_to(p)),subtitle=str(target.relative_to(p)),videoHash=e.digest(out),subtitleHash=e.digest(target),seconds=sec,technicalOnly=True))
         e.progress(p,s,j,"4K technikai próba ellenőrizve",len(parts)+2,len(parts)+2)
         return f"4K technikai próba: {sec} mp, {n} képkocka, {hits}/{len(parts)} gyorsítótárazott szakasz. Nem publikálható."
     # Explicit repeat is useful for cache recovery tests. Each output gets a unique directory.
-    e.task(p,s,"export-trial",dict(request=request,invocation=uuid.uuid4().hex),run)
+    e.task(p,s,"approved-export-trial" if approved else "export-trial",dict(request=request,invocation=uuid.uuid4().hex),run)

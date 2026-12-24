@@ -98,4 +98,4 @@ def run(p,s,revision):
         j["outputs"]=[dict(path=str(f.relative_to(p)),sha256=e.digest(f)) for f in (dest,srt,folder/"measure.json")]
         e.progress(p,s,j,"Arculati integrációs próba kész",3,3)
         return f"Arculati TESZT: {metrics['frames']} képkocka, {metrics['totalSeconds']} mp. Képi/hangellenőrzés és feliratkorrektúra szükséges."
-    e.task(p,s,"brand-trial",{"revision":revision,"plan":props,"source":a["technicalPreview"]["sha256"],"component":e.digest(source)},render)
+    e.task(p,s,"brand-trial",{"revision":revision,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":e.digest(music),"subtitle":a["draftSubtitle"]["sha256"]},render)

@@ -39,7 +39,8 @@ struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;
 struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;let pairs:Int}
 struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clippedFraction:Double;let sha256:String}
 struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
-struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?}
+struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
+struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
  var final:URL {project.appendingPathComponent("Final-v\(id)/Haul-v\(id)-4K60.mp4")}
@@ -67,6 +68,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var editingPackage=false
  @Published var linkingPrice=false
  @Published var technical=false
+ @Published var trialApproval=false
  @Published var selections:[URL]=[]
  @Published var finalReady=false
  @Published var showFinal=false
@@ -96,6 +98,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var project:Project? {projects.first{$0.id==selected}}
  var localPackage:LocalPackage?{project?.packages?.last(where:{$0.revision==project?.activeRevision})}
  var activeRevision:Revision? {project?.revisions.first{$0.id==project?.activeRevision}}
+ var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
  var isWorking:Bool {busy || currentJob?.status=="running" || currentJob?.status=="queued"}
  var legacyProjects:[URL] {(try? fm.contentsOfDirectory(at:reference,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.filter{exists($0.appendingPathComponent("04-Elozetes"))}.sorted{$0.lastPathComponent>$1.lastPathComponent} ?? []}
@@ -223,10 +226,12 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func brandTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["brand-trial",p.id,String(r.id)]){_ in}}
  func brandSample(){guard let p=project else{return};stage = .processing;launch(["brand-sample",p.id]){_ in}}
  func analyze(){guard let p=project else{return};stage = .processing;launch(["analyze",p.id]){_ in}}
+ func approveExportTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["approve-and-export-trial",p.id,String(r.id),"confirmed"]){_ in}}
+ func openApprovedTrial(){guard let p=project,let trial=currentTrial else{return};let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath();let file=folder.appendingPathComponent(trial.video).standardizedFileURL.resolvingSymlinksInPath();guard file.path.hasPrefix(folder.path+"/"),exists(file) else{error="A 4K-próba fájlja hiányzik.";return};NSWorkspace.shared.open(file)}
  func exportTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["export-trial",p.id,String(r.id)]){_ in}}
  func benchmark(){guard let p=project else{return};stage = .processing;launch(["benchmark",p.id]){_ in}}
  func openTestOutput(){
-  guard let p=project,let j=currentJob,j.status=="succeeded",["brand-sample","brand-trial","export-trial","benchmark"].contains(j.kind),let f=j.outputs?.first(where:{$0.path.hasSuffix(".mp4")}) else{return}
+  guard let p=project,let j=currentJob,j.status=="succeeded",["brand-sample","brand-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind),let f=j.outputs?.first(where:{$0.path.hasSuffix(".mp4")}) else{return}
   let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath()
   let target=folder.appendingPathComponent(f.path).standardizedFileURL.resolvingSymlinksInPath()
   guard target.path.hasPrefix(folder.path+"/"),exists(target) else{error="A próbarender fájlja nem érhető el.";return}
@@ -370,6 +375,7 @@ struct StudioView:View {
    .tint(accent)
    .onReceive(timer){_ in m.refresh()}
 
+   .confirmationDialog("Elkészíted a kijelölt változat 4K-próbáját?",isPresented:$m.trialApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid 4K-próba"){m.approveExportTrial()};Button("Mégsem",role:.cancel){}}message:{Text("A megtekintett változathoz tartozó eredeti képből és hangból, a magyar felirattal. Ez teszt, nem végleges arculatos videó, nem tölthető fel.") }
    .confirmationDialog("Kivágod ezt a mondatot?",isPresented:$m.editConfirmation,titleVisibility:.visible){Button("Kivágás új változatba",role:.destructive){m.applyExclusion()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvétel és a korábbi változat megmarad. A magyar feliratot az új vágáshoz igazítjuk.")}
    .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500)}
    .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460)}
@@ -400,7 +406,7 @@ struct StudioView:View {
  var processing:some View{
   VStack(alignment:.leading,spacing:18){
    heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
-   if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy{Button("Megszakadt feladat ellenőrzése"){m.recover()}};if j.status=="succeeded",["brand-sample","brand-trial","export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
+   if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy{Button("Megszakadt feladat ellenőrzése"){m.recover()}};if j.status=="succeeded",["brand-sample","brand-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
    else{Card{Text("Még nincs feldolgozási feladat.")}}
    if m.currentJob?.kind=="import" && m.currentJob?.status=="succeeded"{Card{Status(title:"A kiválasztott fájlok helyben vannak. Leválaszthatod a forrást.",good:true)}}
    if let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
@@ -496,6 +502,9 @@ struct StudioView:View {
        VStack(alignment:.leading,spacing:8){Text(d.title).font(.title3.bold());Text(d.description.isEmpty ? "A leírás még nincs megadva.":d.description).lineLimit(5);Button("Adatlap és képek szerkesztése"){m.editingPackage=true}.disabled(m.busy)}}
      }else{Text("Készíts három változatlan képkockát, majd add meg az adatlapot.").foregroundStyle(.secondary);Button("Helyi adatlap előkészítése"){m.preparePackage()}.buttonStyle(.borderedProminent).disabled(m.busy)}
      Status(title:"Technikai előzetes (nem végleges)",good:true)
+     if let trial=m.currentTrial{Status(title:"Jóváhagyott rövid 4K60 próba elkészült",good:true);HStack{Text(String(format:"%.1f mp feldolgozási idő",trial.seconds)).foregroundStyle(.secondary);Spacer();Button("4K-próba lejátszása"){m.openApprovedTrial()}}}
+     else if (1...90).contains(r.duration){Button("Rövid 4K60 próba jóváhagyása"){m.trialApproval=true}.disabled(m.isWorking)}
+     else{Text("A 4K technikai próba csak 1–90 másodperces fejlesztői anyaghoz érhető el.").font(.caption).foregroundStyle(.secondary)}
      Status(title:"Publikálható arculati csomag",good:false)
      Text("Az adatlap változatonként külön mentődik. A teljes végleges videó és jóváhagyott indexkép hiányában nem indítható feltöltés.").font(.callout).foregroundStyle(.secondary)
     }}

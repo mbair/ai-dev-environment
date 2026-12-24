@@ -104,7 +104,7 @@ def import_one(p, s, source):
     duration=check_media(dst,info) if ext in VIDEO else 0
     tags=info.get("format",{}).get("tags",{})
     device=tags.get("com.apple.quicktime.model",tags.get("model","Ismeretlen"))
-    s["activeRevision"]=None
+    if ext in VIDEO:s["activeRevision"]=None
     s["assets"].append(dict(id=h,sha256=h,path=local,name=src.name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,duration=duration,media=info.get("streams",[]),verified=True))
     save(p,s)
 
@@ -193,17 +193,17 @@ def encode(p,source,spans,out,profile,progress_cb=lambda i,n:None,audio_source=N
     command([BIN/"ffmpeg","-nostdin","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
     return info
 
-def selected_source(s, requested=None):
+def selected_source(s, requested=None, require_audio=True):
     vids=[a for a in s["assets"] if a["role"]=="video"]
-    if requested is None and len(vids)==1: return vids[0]
+    if requested is None and len(vids)==1:requested=vids[0]["id"]
     asset=next((a for a in vids if a["id"]==requested and a.get("verified") is True),None)
     if asset is None: raise ValueError("Válassz ellenőrzött kamerafelvételt a technikai próbához.")
-    if not any(t["codec_type"]=="audio" for t in asset.get("media",[])): raise ValueError("A kiválasztott kamerán nincs hangsáv.")
+    if require_audio and not any(t["codec_type"]=="audio" for t in asset.get("media",[])): raise ValueError("A kiválasztott kamerán nincs hangsáv.")
     return asset
 
 
 def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
-    asset=selected_source(s,requested); source=child(p,asset["path"])
+    asset=selected_source(s,requested,require_audio=not audio_id); source=child(p,asset["path"])
     if digest(source)!=asset["sha256"]: raise ValueError("A forrás ellenőrzőösszege eltér.")
     pair=None
     if audio_id:
@@ -442,6 +442,9 @@ def main():
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
     co=sub.add_parser("correct");co.add_argument("id");co.add_argument("revision",type=int);co.add_argument("start",type=int);co.add_argument("end",type=int);co.add_argument("text")
     et=sub.add_parser("export-trial");et.add_argument("id");et.add_argument("revision",type=int)
+    ar=sub.add_parser("approve-trial");ar.add_argument("id");ar.add_argument("revision",type=int);ar.add_argument("confirmation")
+    ax=sub.add_parser("approved-export-trial");ax.add_argument("id");ax.add_argument("revision",type=int)
+    ae=sub.add_parser("approve-and-export-trial");ae.add_argument("id");ae.add_argument("revision",type=int);ae.add_argument("confirmation")
     sc=sub.add_parser("receipt-scan");sc.add_argument("id")
     rc=sub.add_parser("receipt-record");rc.add_argument("id");rc.add_argument("asset");rc.add_argument("index",type=int)
     for arg in ("name","store","paid","quantity","unit","kind","confirmed"):rc.add_argument(arg)
@@ -462,7 +465,7 @@ def main():
         s=load(p)
         if args.action in {"import","prepare"}:
             import_files(p,s,args.paths)
-            if args.action=="prepare":
+            if args.action=="prepare" and not s["activeRevision"]:
                 with (base/".model.lock").open("a") as model_lock:
                     fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
                     if len([a for a in s["assets"] if a["role"]=="video"])==1: draft(p,s)
@@ -488,9 +491,12 @@ def main():
         elif args.action=="brand-trial":
             import brand_trial
             brand_trial.run(p,s,args.revision)
-        elif args.action=="export-trial":
-            import export_trial
-            export_trial.render(p,s,args.revision)
+        elif args.action in {"export-trial","approve-trial","approved-export-trial","approve-and-export-trial"}:
+            import export_trial, trial_approval
+            if args.action=="approve-trial":trial_approval.approve(p,s,args.revision,export_trial.PROFILE,args.confirmation)
+            else:
+                if args.action=="approve-and-export-trial":trial_approval.approve(p,s,args.revision,export_trial.PROFILE,args.confirmation)
+                export_trial.render(p,s,args.revision,approved=args.action!="export-trial")
         elif args.action=="brand-sample": brand_sample(p,s)
         elif args.action=="benchmark": benchmark(p,s)
         elif args.action=="analyze": analyze(p,s)
