@@ -41,6 +41,34 @@ class StudioTest(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"hiányzik vagy sérült"):e.import_one(self.p,self.s,src)
   self.assertEqual(src.read_bytes(),orig);self.assertEqual(dst.read_bytes(),b"damaged")
   self.assertEqual(len(self.s["assets"]),1)
+ def test_batch_space_preflight_no_partial_copy(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  a=self.base/"a.png";b=self.base/"b.png"
+  a.write_bytes(png([1,2,3]));b.write_bytes(png([3,2,1]))
+  before=(a.read_bytes(),b.read_bytes())
+  # One file would fit its per-file guard, but the complete selection won't.
+  with patch.object(e.shutil,"disk_usage",return_value=SimpleNamespace(free=2_000_000_000+2*a.stat().st_size)):
+   with self.assertRaisesRegex(ValueError,"Kevés a szabad hely"):e.import_files(self.p,self.s,[str(a),str(b)])
+  self.assertFalse(self.s["assets"]);self.assertFalse(list((self.p/"sources").iterdir()))
+  self.assertEqual((a.read_bytes(),b.read_bytes()),before)
+ def test_duplicate_does_not_need_new_disk_space(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  a=self.base/"a.png";a.write_bytes(png([1,2,3]));e.import_one(self.p,self.s,a)
+  with patch.object(e.shutil,"disk_usage",return_value=SimpleNamespace(free=0)):
+   budget,hashes=e.import_budget(self.p,self.s,[a,a])
+   self.assertEqual(budget["requiredBytes"],0)
+   e.import_one(self.p,self.s,a,hashes[0])
+  self.assertEqual(len(self.s["assets"]),1)
+ def test_budget_unique_and_changed_source(self):
+  a=self.base/"a.png";b=self.base/"b.png"
+  a.write_bytes(png([1,2,3]));b.write_bytes(a.read_bytes())
+  budget,hashes=e.import_budget(self.p,self.s,[a,b])
+  self.assertEqual(budget["uniqueNew"],1);self.assertEqual(budget["copyBytes"],a.stat().st_size)
+  a.write_bytes(png([2,3,4]))
+  with self.assertRaisesRegex(ValueError,"megváltozott"):e.import_one(self.p,self.s,a,hashes[0])
+  self.assertFalse(self.s["assets"])
  def test_recover_before_cached_task(self):
   e.task(self.p,self.s,"demo",{},lambda j:"ok")
   stale=dict(id="orphan",kind="other",inputHash="x",status="running")

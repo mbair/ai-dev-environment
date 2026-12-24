@@ -91,3 +91,5 @@ A `youtube_adapter_dry_run.py` csak a külön fejlesztői ellenőrzésben fut a 
 A fejléc bal oldalán az eredeti jóváhagyott alkalmazásikon (SzimiStudio.icns) jelenik meg a márkafelirat mellett, 52 pontos méretben. A 2026-12-24-i natív próba vizuálisan ellenőrzött.
 
 A Studio 2 szimulált jóváhagyásai a projekt, revízió, adatlap és aktuális arculati master lenyomatához kötöttek. A módosított vagy régi, nem kötött rekord nem mutathat kész állapotot; az „Új szimuláció” megőrzi a korábbi próbát, de új nyilatkozatokat kér. Az SDKStateMachineMock kizárólag helyi adapter a hibamátrixhoz; az éles API-hívásokat nem tartalmazza.
+
+Az import előtt a teljes kiválasztott állomány becsült helyigényét ellenőrzi a program, nem csak a következő fájlt. Kevés hely esetén a forrásmásolás meg sem indul; a már pontosan ellenőrzött duplikátum nem másolódik le újra. Az USB újrapróbálkozás külön mappát használ, és megszakítás után a teljesen letöltött fájlok külön importálhatók. A telefonról semmi nem törlődik. Fizikai eszközzel a leválás és jogosultsági folyamat tesztje még szükséges.

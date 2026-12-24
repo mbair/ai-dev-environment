@@ -1,6 +1,6 @@
 """Local Studio 2 worker. No network, no shell commands from project data."""
 from __future__ import annotations
-import argparse, contextlib, datetime, fcntl, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+import argparse, contextlib, datetime, fcntl, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,21 +76,59 @@ def check_media(p, info):
         command([BIN/"ffmpeg","-nostdin","-v","error","-ss",str(pos),"-i",p,"-map","0:v:0","-frames:v","1","-f","null","-"],capture_output=True)
     return duration
 
-def import_one(p, s, source):
+def storage_check(p, required):
+    free=shutil.disk_usage(p).free
+    if free<required:
+        raise ValueError(f"Kevés a szabad hely: kb. {required/1e9:.2f} GB szükséges, {free/1e9:.2f} GB érhető el. Nem törlök fájlt.")
+    return free
+
+def source_info(source):
     src=Path(source)
-    if src.is_symlink() or not src.is_file(): raise ValueError("A forrás nem érhető el vagy nem normál fájl")
+    if src.is_symlink() or not src.is_file():raise ValueError("A forrás nem érhető el vagy nem normál fájl")
     ext=src.suffix.lower()
-    if ext not in VIDEO|PHOTO: raise ValueError("Nem támogatott fájlformátum")
+    if ext not in VIDEO|PHOTO:raise ValueError("Nem támogatott fájlformátum")
     size=src.stat().st_size
-    if size<=0: raise ValueError("Üres forrás")
-    if shutil.disk_usage(p).free < size*2+2_000_000_000: raise ValueError("Kevés szabad hely")
-    h=digest(src)
+    if size<=0:raise ValueError("Üres forrás")
+    return src,ext,size
+
+def verified_duplicate(p,s,h,size):
     for a in s["assets"]:
         if a["sha256"]!=h:continue
         existing=child(p,a["path"])
         if not existing.is_file() or existing.stat().st_size!=size or digest(existing)!=h:
             raise ValueError("A korábban importált helyi másolat hiányzik vagy sérült. Az eredetit és a hibás másolatot megőrzöm; ellenőrizd a tárhelyet.")
-        return
+        return True
+    return False
+
+def import_budget(p,s,paths,report=None):
+    """Conservative whole-selection check before the first copy. No reservation
+    or deletion: per-file checks still protect against concurrent disk use."""
+    seen=set();total=0;duration=0.;source_hashes=[]
+    for i,source in enumerate(paths):
+        if report:report(i,len(paths))
+        src,ext,size=source_info(source);h=digest(src)
+        source_hashes.append(h)
+        if verified_duplicate(p,s,h,size) or h in seen:continue
+        seen.add(h);total+=size
+        if ext in VIDEO:
+            info=probe(src);seconds=float(info.get("format",{}).get("duration",0))
+            if not math.isfinite(seconds) or seconds<=0 or not any(x["codec_type"]=="video" for x in info["streams"]):
+                raise ValueError("Nem lejátszható videó")
+            duration+=seconds
+    # Reserve for the local copy, repeated preview and HEVC segments/master.
+    # All selected camera durations are counted conservatively, not silently
+    # treated as overlapping. This is an estimate, not guaranteed final size.
+    working=max(total,math.ceil(duration*3*(5_000_000+45_000_000)/8))
+    required=total+working+2_000_000_000 if total else 0
+    free=storage_check(p,required) if required else shutil.disk_usage(p).free
+    return dict(copyBytes=total,workingBytes=working,reserveBytes=2_000_000_000 if total else 0,requiredBytes=required,availableBytes=free,uniqueNew=len(seen)),source_hashes
+
+def import_one(p, s, source, expected_hash=None):
+    src,ext,size=source_info(source)
+    h=digest(src)
+    if expected_hash is not None and h!=expected_hash:raise ValueError("A forrás megváltozott a tárhelyellenőrzés óta.")
+    if verified_duplicate(p,s,h,size):return
+    storage_check(p,size*2+2_000_000_000)
     local=f"sources/{h}{ext}"; dst=child(p,local)
     if not dst.exists():
         fd,temp=tempfile.mkstemp(dir=dst.parent,prefix=".import-",suffix=ext)
@@ -148,11 +186,13 @@ def task(p,s,kind,inputs,fn):
 def import_files(p,s,paths):
     # Repeated selection is always reverified; no reliance on source paths alone.
     def run(j):
+        budget,hashes=import_budget(p,s,paths,report=lambda i,n:progress(p,s,j,f"Előkészítés és tárhelyellenőrzés ({i+1}/{n})",i,n*2))
+        j["storageBudget"]=budget
         for i,path in enumerate(paths):
-            progress(p,s,j,f"Másolás és ellenőrzés ({i+1}/{len(paths)})",i,len(paths))
-            import_one(p,s,path)
+            progress(p,s,j,f"Másolás és ellenőrzés ({i+1}/{len(paths)})",len(paths)+i,len(paths)*2)
+            import_one(p,s,path,hashes[i])
         j["outputs"]=[{"path":a["path"],"sha256":a["sha256"]} for a in s["assets"]]
-        progress(p,s,j,"Helyi másolatok ellenőrizve",len(paths),len(paths))
+        progress(p,s,j,"Helyi másolatok ellenőrizve",len(paths)*2,len(paths)*2)
         return "Biztonságosan leválaszthatod az importált forrást."
     task(p,s,"import",dict(paths=paths,request=uuid.uuid4().hex),run)
 
