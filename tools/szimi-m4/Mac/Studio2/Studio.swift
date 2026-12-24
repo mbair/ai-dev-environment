@@ -640,7 +640,9 @@ struct StudioView:View {
  }
  var sources:some View{
   VStack(alignment:.leading,spacing:18){
-   if m.legacyURL != nil {Card{VStack(alignment:.leading,spacing:8){Label("Korábbi projekt",systemImage:"archivebox").font(.headline);Text("Az eredeti anyag csak olvasható; új felvételhez hozz létre új projektet.")}}}
+   if let dir=m.legacyURL {
+    ProjectFiles(project:dir,cut:m.cut,versions:m.cuts,select:m.select).id(m.cut?.url ?? dir)
+   }
    else if let p=m.project{
     Card{VStack(alignment:.leading,spacing:14){
      HStack{Image(systemName:"arrow.down.doc").font(.system(size:38)).foregroundStyle(accent);VStack(alignment:.leading){Text("Telefon, SD-kártya és blokkfotók").font(.title3.bold());Text("Helyi fájlok vagy mappák kiválasztása").foregroundStyle(.secondary)};Spacer();Button("USB-eszköz…"){if let p=m.project{m.deviceSession=DeviceSession(projectID:p.id)}}.controlSize(.large).disabled(m.busy);Button("Fájlok…"){m.choose()}.controlSize(.large).disabled(m.busy)}

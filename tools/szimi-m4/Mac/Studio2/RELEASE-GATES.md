@@ -210,3 +210,7 @@ A korábbi, végleges Final-vN Haul csomaghoz a Közzététel nézet a mentett G
 2026-12-24: natív 125306 build, API-csatorna egyezik a bejelentkezett YouTube Studio csatornával. A partnerprogram, videóoldali hirdetések és köztes hirdetések alapbeállítása aktív. A v5 videó, kép, fejezetek és SRT helyi vizsgálata sikerült. Három üres nyilatkozat, kikapcsolt jogi jóváhagyás, inaktív privát gomb. Videónként külön ellenőrzés kell. Token, felvétel, csatornaazonosító és API-válasz nem kerül Gitbe.
 
 A szimulált API teszteli a csatornaváltást, csomagváltozást, hiányzó választ, bizonytalan videófeltöltés tiltását, felirat folytatását és az időzített videó védelmét. A zárolt, eredeti YouTube-segéd ugyanazt a helyi előzményt használja. Az állapotfrissítés kézi, újranyitás után újra ellenőrizd a kapcsolatot és a csomagot, majd kérj állapotot. Azonosító nélküli megszakadásnál kézi egyeztetés szükséges. A kézi ellenőrzések újranyitáskor alaphelyzetbe kerülnek. Nyitott: tartós feladatlista, automatikus állapotfigyelés, új projektek végleges kiadása és külön engedélyezett éles próba. Visszaállítás külön c67ca32 munkapéldánnyal.
+
+### G2 – korábbi Haul projekt fájlnézete
+
+Felvételek → Projektfájlok. Közös források és verzióhoz kötött kimenetek külön oszlopban. Natív ellenőrzés v5 → v4 → v5. Az öt videó, öt blokkfotó és három dm-kép megjelent. A v4 hiányzó adatlapja és indexképe letiltott, a v5 megfelelő fájljai ismét elérhetők. A teljes mappa Finderben nyitható, a lista csak az ismert médiamappákat és kimeneteket jeleníti meg.
