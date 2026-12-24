@@ -28,3 +28,9 @@ enum ExportRecovery {
    ["approved-export-trial","export-trial","brand-master-trial"].contains(kind)
  }
 }
+
+enum DraftNavigation {
+ static func shouldOpen(processing:Bool,kind:String?,status:String?,changed:Bool,ready:Bool) -> Bool {
+  processing && kind=="draft" && status=="succeeded" && changed && ready
+ }
+}

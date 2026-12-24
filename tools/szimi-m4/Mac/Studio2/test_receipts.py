@@ -55,4 +55,30 @@ class ReceiptTests(unittest.TestCase):
    with self.assertRaises(ValueError):r.record(p,s,b,0,"Minta","Tesztbolt","300","2","db","product","confirmed")
    z=r.record(p,s,b,0,"Minta","Tesztbolt","300","2","db","product","confirmed-separate")
    self.assertEqual(len(s["receiptRows"]),2);self.assertTrue(z["separatePurchaseConfirmed"])
+ def test_resume_and_repair(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  with tempfile.TemporaryDirectory() as d:
+   base=Path(d);s=e.create(base,"Teszt");p=e.project(base,s["id"])
+   for name in ("one","two"):
+    f=p/name;f.write_text(name)
+    s["assets"].append(dict(id=e.digest(f),path=name,sha256=e.digest(f),role="receiptCandidate"))
+   result=SimpleNamespace(stdout=b"0.1\t0.2\t0.018\t0.9\tMinta\n")
+   with patch.object(e,"command",side_effect=[result,OSError("stop")]):
+    with self.assertRaises(OSError):r.scan(p,s,False)
+   with patch.object(e,"command",return_value=result) as cmd:
+    r.scan(p,s,False)
+    self.assertEqual(cmd.call_count,1)
+    s["receiptScan"].pop("version")
+    r.scan(p,s,False)
+    self.assertEqual(s["receiptScan"]["version"],r.REPORT_VERSION)
+    (p/s["receiptScan"]["path"]).write_text("broken")
+    r.scan(p,s,False)
+    self.assertEqual(cmd.call_count,1)
+    self.assertEqual(e.digest(p/s["receiptScan"]["path"]),s["receiptScan"]["sha256"])
+    r.scan(p,s,True)
+    self.assertEqual(cmd.call_count,3)
+    (p/"one").write_text("changed")
+    with self.assertRaises(ValueError):r.scan(p,s,False)
+    self.assertFalse(s.get("receiptRows"))
 if __name__=="__main__":unittest.main()

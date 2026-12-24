@@ -3,9 +3,9 @@ import AppKit
 import ImageIO
 
 struct ReceiptScanLink:Decodable,Equatable {let path:String;let sha256:String;let assets:[String]?}
-struct PrintedSuggestion:Decodable {let name:String;let printedTotal:String;let quantity:String;let unit:String}
-struct ReceiptLine:Decodable,Identifiable {let suggestion:PrintedSuggestion?;let suggestedStore:String?;let sourceKind:String?;let index:Int;let text:String;let confidence:Double;let y:Double;var id:Int{index}}
-struct ReceiptReport:Decodable,Identifiable {let asset:String;let lines:[ReceiptLine];var id:String{asset}}
+struct PrintedSuggestion:Decodable,Equatable {let name:String;let printedTotal:String;let quantity:String;let unit:String}
+struct ReceiptLine:Decodable,Identifiable,Equatable {let suggestion:PrintedSuggestion?;let suggestedStore:String?;let sourceKind:String?;let index:Int;let text:String;let confidence:Double;let y:Double;var id:Int{index}}
+struct ReceiptReport:Decodable,Identifiable,Equatable {let asset:String;let lines:[ReceiptLine];var id:String{asset}}
 struct ReceiptRow:Decodable,Identifiable,Equatable {let id:String;let name:String;let store:String;let paid:String;let quantity:String;let unit:String;let kind:String;let verified:Bool}
 
 final class ReceiptForm:ObservableObject {

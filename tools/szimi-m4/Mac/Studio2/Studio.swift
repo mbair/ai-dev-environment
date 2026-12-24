@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import Combine
 import AVKit
 import AppKit
@@ -183,7 +184,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func refresh(){
   let generation=refreshOrder.begin()
-  let b=base
+  let b=base, target=selected
   Task.detached {
    let dirs=(try? fm.contentsOfDirectory(at:b,includingPropertiesForKeys:[.isSymbolicLinkKey],options:.skipsHiddenFiles)) ?? []
    let rows=dirs.compactMap{u -> Project? in
@@ -192,11 +193,13 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
           let p=try? JSONDecoder().decode(Project.self,from:data),p.schema==1,p.id==u.lastPathComponent else{return nil}
     return p
    }.sorted{$0.id>$1.id}
-   return (rows,dispatchLockHeld(b))
+   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}))
   }.valueOnMain { [weak self] result in
-   let (rows,workerBusy)=result
+   let (rows,workerBusy,docs)=result
    guard let self,self.refreshOrder.accept(generation) else{return}
+   if self.selected==target {if self.receiptOwner != target || self.receiptDocs != docs {self.receiptOwner=target;self.receiptDocs=docs}}
    let previousJob=self.currentJob
+   let previousProject=self.project?.id
    if self.projects != rows {self.projects=rows}
    if let previousJob,["failed","interrupted","running","queued"].contains(previousJob.status),let job=self.currentJob,job.kind==previousJob.kind,job.status=="succeeded"{self.error=""}
    if self.workerBusy != workerBusy {self.workerBusy=workerBusy}
@@ -231,6 +234,11 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     if let sub=r.artifacts.first(where:{$0.kind=="draftSubtitle"}) {
      let path=base.appendingPathComponent(p.id).appendingPathComponent(sub.path)
      if self.shownSubtitle != path {self.shownSubtitle=path;self.setSubtitle(read(path))}
+     if DraftNavigation.shouldOpen(processing:self.stage == .processing,kind:self.currentJob?.kind,
+       status:self.currentJob?.status,changed:previousProject==p.id && (previousJob?.id != self.currentJob?.id || previousJob?.status != "succeeded"),
+       ready:sub.verified && exists(u) && exists(path) && !self.lines.isEmpty) {
+      self.stage = .review
+     }
     }
    }
   }
@@ -323,7 +331,20 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func prepareVisuals(){guard let p=project,let r=activeRevision else{return};launch(["package-visuals",p.id,String(r.id)]){_ in}}
  func savePackage(_ title:String,_ description:String,_ chapters:String,_ chosen:Int){guard let p=project,let r=activeRevision else{return};launch(["package-save",p.id,String(r.id),title,description,chapters,String(chosen)]){_ in}}
  func scanReceipts(){guard let p=project else{return};stage = .processing;launch(["receipt-scan",p.id]){_ in}}
- func receiptReport()->[ReceiptReport]{guard let p=project,let scan=p.receiptScan,let data=try? Data(contentsOf:base.appendingPathComponent(p.id).appendingPathComponent(scan.path)) else{return []};return (try? JSONDecoder().decode([ReceiptReport].self,from:data)) ?? []}
+ private var receiptOwner:String?
+ @Published private var receiptDocs:[ReceiptReport]=[]
+ func receiptReport()->[ReceiptReport]{receiptOwner==selected ? receiptDocs:[]}
+ nonisolated static func readReceipts(_ project:Project?)->[ReceiptReport]{
+  guard let p=project,let scan=p.receiptScan else{return []}
+  let ids=p.assets.filter{$0.role=="receiptCandidate"}.map(\.id)
+  let root=base.appendingPathComponent(p.id).resolvingSymlinksInPath()
+  let file=root.appendingPathComponent(scan.path).resolvingSymlinksInPath()
+  guard file.path.hasPrefix(root.path+"/"),let data=try? Data(contentsOf:file),
+        SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==scan.sha256,
+        let reports=try? JSONDecoder().decode([ReceiptReport].self,from:data),
+        reports.map(\.asset)==ids else{return []}
+  return reports
+ }
  func saveReceipt(_ asset:String,_ index:Int,_ name:String,_ store:String,_ paid:String,_ quantity:String,_ unit:String,_ kind:String,_ separate:Bool){guard let p=project else{return};launch(["receipt-record",p.id,asset,String(index),name,store,paid,quantity,unit,kind,separate ? "confirmed-separate":"confirmed"]){_ in}}
  func draft(){guard let p=project else{return};stage = .processing;launch(["draft",p.id]){_ in}}
  func listen(_ a:Asset){guard let p=project else{return};auditionPlayer.pause();audition=a;auditionPlayer.replaceCurrentItem(with:AVPlayerItem(url:base.appendingPathComponent(p.id).appendingPathComponent(a.path)))}
@@ -627,8 +648,8 @@ struct StudioView:View {
     Card{VStack(alignment:.leading,spacing:10){
      Text("Blokkfotók és árak").font(.headline)
      Text("\(p.assets.filter{$0.role=="receiptCandidate"}.count) blokkfotó · \(p.receiptRows?.count ?? 0) ellenőrzött tétel").foregroundStyle(.secondary)
-     if let scan=p.receiptScan,let scanned=scan.assets,Set(scanned) != Set(p.assets.filter{$0.role=="receiptCandidate"}.map(\.id)){Label("Új blokkfotó vár beolvasásra.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
-     HStack{Button(p.receiptScan==nil ? "Blokkok beolvasása":"Újraolvasás"){m.scanReceipts()}.disabled(m.isWorking);if p.receiptScan != nil{Button("Árak ellenőrzése"){m.reviewingReceipts=true}.buttonStyle(.borderedProminent).disabled(m.isWorking)}}
+     if p.receiptScan != nil && m.receiptReport().isEmpty{Label("A beolvasás hiányos vagy elavult. Olvasd újra a blokkfotókat.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+     HStack{Button(p.receiptScan==nil ? "Blokkok beolvasása":"Újraolvasás"){m.scanReceipts()}.disabled(m.isWorking);if !m.receiptReport().isEmpty{Button("Árak ellenőrzése"){m.reviewingReceipts=true}.buttonStyle(.borderedProminent).disabled(m.isWorking)}}
      Text("Ellenőrizetlen ár nem kerül árkártyára. A kupon és betétdíj külön tétel.").font(.callout).foregroundStyle(.secondary)
     }}
    }
@@ -680,7 +701,8 @@ struct StudioView:View {
     Status(title:"Ellenőrzött helyi források",good:!(m.project?.assets.isEmpty ?? true) && m.project?.assets.allSatisfy(\.verified)==true)
     Status(title:"Magyar átirat és technikai előzetes",good:m.activeRevision != nil)
     if m.project?.assets.contains(where:{$0.role=="receiptCandidate"}) == true{
-     Status(title:"Blokkfotók beolvasása",good:m.project?.receiptScan != nil)
+     let reports=m.receiptReport()
+     Status(title:"Blokkfotók beolvasása",good:!reports.isEmpty && reports.allSatisfy{!$0.lines.isEmpty})
     }
     Status(title:"Ellenőrzött arculati próba",good:m.currentBrandReview != nil)
     Status(title:"4K arculati próba",good:m.currentBrandMaster != nil)
@@ -696,6 +718,18 @@ struct StudioView:View {
  var review:some View{
   VStack(alignment:.leading,spacing:14){
    heading("Nézd meg, hogyan sikerült",m.legacyURL != nil ? "Korábbi változatok összehasonlítása ugyanabból a projektből." : "Technikai vágási próba – még nem jóváhagyható végleges videó.")
+   if m.legacyURL==nil,let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
+    let reports=m.receiptReport()
+    HStack{
+     if reports.isEmpty || reports.contains(where:{$0.lines.isEmpty}){
+      Label("Van még olvasatlan blokkfotó.",systemImage:"exclamationmark.triangle")
+      Button("Blokkok újraolvasása"){m.player.pause();m.scanReceipts()}.disabled(m.isWorking)
+     }
+     if reports.contains(where:{!$0.lines.isEmpty}){
+      Button("Árak ellenőrzése"){m.player.pause();m.reviewingReceipts=true}.disabled(m.isWorking)
+     }
+    }
+   }
    if let cut=m.cut{
     HStack{Picker("Változat",selection:Binding(get:{cut.id},set:{id in if let c=m.cuts.first(where:{$0.id==id}){m.select(c)}})){ForEach(m.cuts){c in Text("v\(c.id)"+(c==m.cuts.first ? " · legfrissebb":"")).tag(c.id)}}.frame(maxWidth:250);Spacer();Status(title:m.finalReady ? "4K60 is elkészült":"Csak előzetes",good:m.finalReady);if m.finalReady{Button(m.showFinal ? "Előzetes lejátszása":"4K változat"){m.toggleFinal()}}}
    }

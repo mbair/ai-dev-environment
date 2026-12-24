@@ -1,7 +1,9 @@
 """Conservative local receipt evidence. OCR is never an approved price."""
-import re
+import re,json,hashlib
 from decimal import Decimal, InvalidOperation
 import engine as e
+
+REPORT_VERSION = 2
 
 def rows(tsv):
     boxes=[]
@@ -66,7 +68,17 @@ def scan(p,s,explicit=True):
     assets=[a for a in s["assets"] if a["role"]=="receiptCandidate"]
     if not assets:raise ValueError("Nincs blokkfotó")
     known=s.get("receiptScan")
-    if not explicit and known and known.get("assets")==[a["id"] for a in assets] and e.digest(e.child(p,known["path"]))==known["sha256"]:return
+    ids=[a["id"] for a in assets]
+    if not explicit and known and known.get("version")==REPORT_VERSION and known.get("assets")==ids:
+        try:
+            report=e.child(p,known["path"])
+            data=report.read_bytes()
+            docs=json.loads(data)
+            valid=(hashlib.sha256(data).hexdigest()==known["sha256"]
+                   and [doc["asset"] for doc in docs]==ids and all(doc["lines"] for doc in docs))
+        except (OSError,ValueError,KeyError,TypeError):
+            valid=False
+        if valid and all(e.digest(e.child(p,a["path"]))==a["sha256"] for a in assets):return
     def run(j):
         folder=e.child(p,"work/receipts-"+j["id"]);folder.mkdir()
         reports=[]
@@ -74,11 +86,23 @@ def scan(p,s,explicit=True):
             e.progress(p,s,j,f"Blokkfotó olvasása {i+1}/{len(assets)}",i,len(assets))
             path=e.child(p,a["path"])
             if e.digest(path)!=a["sha256"]:raise ValueError("Megváltozott blokkfotó")
-            raw=e.command([e.BIN/"vision-ocr",path],capture_output=True).stdout.decode()
+            cache=e.child(p,"work/ocr-cache/"+e.fingerprint({"source":a["sha256"],"version":1})+".json")
+            raw=None
+            if not explicit and cache.is_file():
+                try:
+                    saved=json.loads(cache.read_text())
+                    if isinstance(saved["text"],str) and e.fingerprint([a["sha256"],saved["text"]])==saved["key"] and rows(saved["text"]):
+                        raw=saved["text"]
+                except (ValueError,KeyError,TypeError,OSError):pass
+            if raw is None:
+                raw=e.command([e.BIN/"vision-ocr",path],capture_output=True).stdout.decode()
+                if e.digest(path)!=a["sha256"]:raise ValueError("A blokkfotó olvasás közben megváltozott.")
+                cache.parent.mkdir(parents=True,exist_ok=True)
+                e.atomic(cache,dict(text=raw,key=e.fingerprint([a["sha256"],raw])))
             (folder/(a["id"]+".tsv")).write_text(raw)
             reports.append({"asset":a["id"],"lines":suggestions(rows(raw))})
         report=folder/"receipts.json";e.atomic(report,reports)
-        s["receiptScan"]={"path":str(report.relative_to(p)),"sha256":e.digest(report),"assets":[a["id"] for a in assets]}
+        s["receiptScan"]={"version":REPORT_VERSION,"path":str(report.relative_to(p)),"sha256":e.digest(report),"assets":[a["id"] for a in assets]}
         j["outputs"]=[{"path":str(report.relative_to(p)),"sha256":e.digest(report)}]
         e.progress(p,s,j,"Blokkok beolvasva; az árakat még ellenőrizni kell",len(assets),len(assets))
         return f"{len(assets)} blokkfotó beolvasva. OCR-sor nem minősül igazolt árnak."

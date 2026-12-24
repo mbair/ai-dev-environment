@@ -20,6 +20,11 @@ import Foundation
     precondition(!ExportRecovery.available(kind:kind,status:status,revision:2,active:2,fingerprint:nil))
    }
   }
+  for mask in 0..<32 {
+   let open=DraftNavigation.shouldOpen(processing:mask&1 != 0,kind:mask&2 != 0 ? "draft":"receipt-scan",
+    status:mask&4 != 0 ? "succeeded":"failed",changed:mask&8 != 0,ready:mask&16 != 0)
+   precondition(open == (mask==31))
+  }
   print("Window session OK")
  }
 }
