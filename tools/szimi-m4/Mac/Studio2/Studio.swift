@@ -4,7 +4,15 @@ import AVKit
 import AppKit
 import Darwin
 
-private let accent = Color(red:0.59,green:0.18,blue:0.31)
+// Approved original Studio palette (Desktop.swift). Keep the light brand
+// appearance independent of the macOS system's dark-mode preference.
+private enum StudioPalette {
+ static let rose = Color(red:0.63,green:0.21,blue:0.32)
+ static let cream = Color(red:0.975,green:0.96,blue:0.95)
+ static let paper = Color.white
+ static let quietRose = rose.opacity(0.13)
+}
+private let accent = StudioPalette.rose
 private let fm = FileManager.default
 private let config = Bundle.main.url(forResource:"StudioConfig",withExtension:"plist").flatMap{ NSDictionary(contentsOf:$0) as? [String:String] } ?? [:]
 private let root = URL(fileURLWithPath:config["root"] ?? "/nonexistent")
@@ -424,7 +432,7 @@ struct BrandedPlayback:View {
 }
 struct Card<Content:View>:View {
  @ViewBuilder var content:Content
- var body:some View{content.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(.primary.opacity(0.08))}}
+ var body:some View{content.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(.primary.opacity(0.08))}}
 }
 struct Status:View{
  let title:String;let good:Bool
@@ -432,9 +440,8 @@ struct Status:View{
 }
 struct StudioView:View {
  @StateObject private var m=StudioModel()
- @Environment(\.colorScheme) var scheme
  let timer=Timer.publish(every:2,on:.main,in:.common).autoconnect()
- var brand:Color {scheme == .dark ? Color(red:0.93,green:0.55,blue:0.67):accent}
+ var brand:Color {StudioPalette.rose}
  var name:String {m.legacyURL.map{$0.lastPathComponent+" · Haul"} ?? m.project?.title ?? "Új videó"}
  var body:some View{
   VStack(spacing:0){
@@ -444,16 +451,20 @@ struct StudioView:View {
     Menu{ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
     Button{m.creating=true}label:{Label("Új videó",systemImage:"plus")}.disabled(m.busy)
     Button{m.technical=true}label:{Image(systemName:"gearshape").accessibilityLabel("Részletek")}
-   }.padding(.horizontal,26).padding(.vertical,17)
+   }.padding(.horizontal,26).padding(.vertical,17).background(StudioPalette.paper)
    Divider()
    HStack(spacing:8){ForEach(Stage.allCases,id:\.rawValue){s in
     Button{m.stage=s;if s != .review{m.player.pause()};if s != .processing{m.auditionPlayer.pause()}}label:{
      VStack(spacing:8){
-      HStack(spacing:6){Image(systemName:completed(s) ? "checkmark.circle.fill":s.icon);Text(s.title).lineLimit(1)}.font(.callout.weight(m.stage==s ? .semibold:.regular))
-      Capsule().fill(m.stage==s ? brand : Color.secondary.opacity(0.18)).frame(height:3)
-     }.padding(.vertical,9).frame(maxWidth:.infinity).foregroundStyle(m.stage==s ? brand : Color.secondary)
+      HStack(spacing:6){Image(systemName:completed(s) ? "checkmark.circle.fill":s.icon);Text(s.title).lineLimit(1)}
+       .font(.callout.weight(m.stage==s ? .semibold:.regular))
+       .padding(.vertical,10).frame(maxWidth:.infinity)
+       .foregroundStyle(m.stage==s ? Color.white : Color.primary)
+       .background(m.stage==s ? brand : Color.clear,in:RoundedRectangle(cornerRadius:10))
+      Capsule().fill(m.stage==s ? brand : StudioPalette.quietRose).frame(height:3)
+     }.padding(.vertical,8).frame(maxWidth:.infinity)
     }.buttonStyle(.plain)
-   }}.padding(.horizontal,26)
+   }}.padding(.horizontal,26).background(StudioPalette.paper)
    ScrollView{
     VStack(alignment:.leading,spacing:18){
      if !m.error.isEmpty {Label(m.error,systemImage:"exclamationmark.triangle").padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:10))}
@@ -471,9 +482,9 @@ struct StudioView:View {
     VStack(alignment:.leading,spacing:3){Text(footerTitle).font(.headline);Text(footerDetail).font(.callout).foregroundStyle(.secondary)}
     Spacer()
     primary.controlSize(.large).buttonStyle(.borderedProminent).tint(accent).font(.body.weight(.semibold))
-   }.padding(20)
+   }.padding(20).background(StudioPalette.paper)
   }.frame(minWidth:1000,minHeight:660)
-   .background(scheme == .dark ? Color(nsColor:.windowBackgroundColor) : Color(red:0.98,green:0.965,blue:0.95))
+   .background(StudioPalette.cream)
    .tint(accent)
    .onReceive(timer){_ in m.refresh()}
 
@@ -732,5 +743,5 @@ struct StudioView:View {
  }
 }
 @main struct Studio2:App{
- var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView()}.defaultSize(width:1280,height:820)}
+ var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView().preferredColorScheme(.light)}.defaultSize(width:1280,height:820)}
 }
