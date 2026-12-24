@@ -9,6 +9,10 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_receipts.py
 "$py" Mac/Studio2/test_package_trial.py
 "$py" Mac/Studio2/test_delivery_trial.py
+"$py" Mac/Studio2/test_brand_trial.py
+"$py" Mac/Studio2/test_audio_sync.py
+"$py" Mac/Studio2/test_audio_ab.py
+"$py" Mac/Studio2/test_price_timeline.py
 "$py" Mac/test_cta.py
 "$py" Mac/test_queue.py
 "$py" Mac/test_service.py

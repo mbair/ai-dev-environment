@@ -67,6 +67,8 @@ def render(p,s,revision):
     if shutil.disk_usage(p).free < max(2_000_000_000,round(duration/1000*45_000_000/8*3)):raise ValueError("Kevés szabad hely.")
     sub=next(x for x in r["artifacts"] if x["kind"]=="draftSubtitle")
     if e.digest(e.child(p,sub["path"]))!=sub["sha256"]:raise ValueError("Megváltozott felirat")
+    from audio_sync import validate_aligned
+    alternate=validate_aligned(p,s,plan)
     request={"revision":revision,"plan":plan,"source":asset["sha256"],"subtitle":sub["sha256"],"profile":PROFILE}
     def run(j):
         folder=e.child(p,"work/export-trial-"+j["id"]);folder.mkdir()
@@ -90,7 +92,7 @@ def render(p,s,revision):
             a,b=spans[0];graph=f"[1:a:0]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS,"
         graph+="loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
         out=folder/"4K60-technical-only.mp4"
-        e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
+        e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",alternate or source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
         n=sum(c[2] for c in all_chunks)
         e.progress(p,s,j,"A teljes próba dekódolása",len(parts)+1,len(parts)+2)
         info=frame_info(out,n);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")

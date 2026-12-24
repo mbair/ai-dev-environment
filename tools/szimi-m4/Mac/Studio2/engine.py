@@ -175,14 +175,16 @@ def caption_entries(segments, spans, excluded=()):
 def captions(segments, spans, excluded=()):
     return "\n\n".join(f"{i}\n{timestamp(a)} --> {timestamp(b)}\n{t}" for i,(a,b,t,_) in enumerate(caption_entries(segments,spans,excluded),1))+"\n"
 
-def encode(p,source,spans,out,profile,progress_cb=lambda i,n:None):
+def encode(p,source,spans,out,profile,progress_cb=lambda i,n:None,audio_source=None):
     pieces=[]
     width,height,fps=(1280,720,30) if profile=="review" else (3840,2160,60)
     codec=["-c:v","h264_videotoolbox","-b:v","5M"] if profile=="review" else ["-c:v","hevc_videotoolbox","-b:v","45M","-tag:v","hvc1"]
     for i,(a,b) in enumerate(spans):
         progress_cb(i,len(spans)); piece=out.parent/f"part-{i:04d}.mp4"
-        command([BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",str(a/1000),"-i",source,"-t",str((b-a)/1000),
-            "-map","0:v:0","-map","0:a:0","-vf",f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p",
+        alternate=["-ss",str(a/1000),"-i",audio_source] if audio_source is not None else []
+        amap="1:a:0" if audio_source is not None else "0:a:0"
+        command([BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",str(a/1000),"-i",source,*alternate,"-t",str((b-a)/1000),
+            "-map","0:v:0","-map",amap,"-vf",f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p",
             *codec,"-allow_sw","0","-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-movflags","+faststart",piece],capture_output=True)
         check_media(piece,probe(piece)); pieces.append(piece)
     playlist=out.parent/"concat.txt"; playlist.write_text("".join(f"file '{x.name}'\n" for x in pieces))
@@ -200,25 +202,46 @@ def selected_source(s, requested=None):
     return asset
 
 
-def draft(p,s,requested=None):
+def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
     asset=selected_source(s,requested); source=child(p,asset["path"])
     if digest(source)!=asset["sha256"]: raise ValueError("A forrás ellenőrzőösszege eltér.")
+    pair=None
+    if audio_id:
+        if sync_confirmation!="confirmed" or audio_id==asset["id"]:raise ValueError("A két kamera összevetését külön jóvá kell hagyni.")
+        from audio_sync import select_pair
+        pair=select_pair(p,s,asset["id"],audio_id)
+        ab=s.get("audioAB")
+        if not ab or ab["picture"]!=asset["id"] or ab["audio"]!=audio_id:raise ValueError("Előbb készítsd el az A/B mintákat.")
+        for path,stat in zip(ab["paths"],ab["stats"]):
+            if digest(child(p,path))!=stat["sha256"]:raise ValueError("Megváltozott A/B hangminta.")
     def run(j):
         rev=max([r["id"] for r in s["revisions"]]+[0])+1
         if requested is not None:
             s["decisions"].append(dict(kind="singleSourceTrial",asset=asset["id"],revision=rev,time=now()))
         folder=child(p,f"revisions/v{rev}-{j['id'][:8]}"); folder.mkdir()
+        alternate=None;aligned=None;bounds=None
+        if pair:
+            from audio_sync import aligned_audio
+            audio,ratio,offset,bounds=pair
+            alternate=folder/"aligned-main.wav"
+            h=aligned_audio(child(p,audio["path"]),alternate,ratio,offset,bounds)
+            aligned=dict(asset=audio["id"],path=str(alternate.relative_to(p)),sha256=h,ratio=ratio,offset=offset,coverage=list(bounds),sourceHash=audio["sha256"])
+            s["decisions"].append(dict(kind="mainAudioConfirmation",picture=asset["id"],audio=audio_id,revision=rev,time=now()))
         progress(p,s,j,"Magyar beszédfelismerés · helyi MLX",0,4)
         env=dict(os.environ,PATH=str(BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
         try:
-            command([sys.executable,ROOT/"Mac/mlx_job.py",source,folder],env=env,capture_output=True)
+            command([sys.executable,ROOT/"Mac/mlx_job.py",alternate or source,folder],env=env,capture_output=True)
         except subprocess.CalledProcessError as exc:
             detail=exc.stderr.decode(errors="replace")
             if "No Metal device" in detail: raise RuntimeError("A Metal GPU ebben a környezetben nem elérhető. Indítsd a Studio natív alkalmazásából.") from exc
             raise RuntimeError("A magyar átírás nem sikerült: "+detail[-500:]) from exc
         r=json.loads((folder/"transcript.json").read_text())
         spans=ranges(r["segments"],asset["duration"])
+        if bounds:
+            from audio_sync import restrict
+            spans=restrict(spans,bounds)
         plan=dict(schema=1,asset=asset["id"],timebase=1000,spans=spans,kind="technical",excluded=[])
+        if aligned:plan["alignedAudio"]=aligned
         atomic(folder/"plan.json",plan)
         progress(p,s,j,"Blokkfotók helyi beolvasása (nyers OCR)",1,4)
         for a in s["assets"]:
@@ -228,7 +251,7 @@ def draft(p,s,requested=None):
         progress(p,s,j,"Beszéd és kép vágási próbája",2,4)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
         start=time.monotonic()
-        info=encode(p,source,spans,mp4,"review")
+        info=encode(p,source,spans,mp4,"review",audio_source=alternate)
         srt.write_text(captions(r["segments"],spans),encoding="utf-8")
         progress(p,s,j,"Dekódolás és ellenőrzőösszeg kész",3,4)
         artifacts=[]
@@ -239,7 +262,7 @@ def draft(p,s,requested=None):
         j["outputs"]=artifacts
         progress(p,s,j,"Technikai vágási próba elkészült",4,4)
         return "Megnézhető. Arculat, árak, nyitány és tartalmi ellenőrzés még hiányzik; nem publikálható."
-    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"singleSource":asset["id"],"engine":2,"parent":s["activeRevision"]},run)
+    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"singleSource":asset["id"],"audioSource":audio_id,"engine":3,"parent":s["activeRevision"]},run)
 
 def exclusion(spans, start, end):
     """Project a half-open edited-time interval onto immutable source spans."""
@@ -266,6 +289,8 @@ def edit(p,s,revision,start,end):
     source=child(p,asset["path"])
     if digest(source)!=asset["sha256"]: raise ValueError("A forrás megváltozott")
     transcript_path=parent.get("transcript") or str(Path(parent["artifacts"][0]["path"]).parent/"transcript.json")
+    from audio_sync import validate_aligned
+    alternate=validate_aligned(p,s,plan)
     prior=child(p,transcript_path)
     transcript=json.loads(prior.read_text())
     newplan={**plan,"spans":spans,"excluded":plan["excluded"]+removed}
@@ -275,7 +300,7 @@ def edit(p,s,revision,start,end):
         atomic(folder/"plan.json",newplan)
         progress(p,s,j,"Kivágás alkalmazása az eredeti képhez és hanghoz",0,3)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
-        begin=time.monotonic(); info=encode(p,source,spans,mp4,"review")
+        begin=time.monotonic(); info=encode(p,source,spans,mp4,"review",audio_source=alternate)
         progress(p,s,j,"Felirattartományok frissítése",1,3)
         srt.write_text(captions(transcript["segments"],spans,newplan["excluded"]),encoding="utf-8")
         artifacts=[dict(kind=k,path=str(f.relative_to(p)),size=f.stat().st_size,sha256=digest(f),verified=True) for k,f in [("technicalPreview",mp4),("draftSubtitle",srt)]]
@@ -412,7 +437,7 @@ def main():
     sub.add_parser("create").add_argument("title")
     imp=sub.add_parser("import"); imp.add_argument("id"); imp.add_argument("paths",nargs="+")
     prep=sub.add_parser("prepare");prep.add_argument("id");prep.add_argument("paths",nargs="+")
-    dr=sub.add_parser("draft"); dr.add_argument("id"); dr.add_argument("--source")
+    dr=sub.add_parser("draft"); dr.add_argument("id"); dr.add_argument("--source"); dr.add_argument("--audio");dr.add_argument("--sync-confirmation")
     rec=sub.add_parser("recover"); rec.add_argument("id")
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
     co=sub.add_parser("correct");co.add_argument("id");co.add_argument("revision",type=int);co.add_argument("start",type=int);co.add_argument("end",type=int);co.add_argument("text")
@@ -422,6 +447,9 @@ def main():
     for arg in ("name","store","paid","quantity","unit","kind","confirmed"):rc.add_argument(arg)
     pk=sub.add_parser("package-trial");pk.add_argument("id");pk.add_argument("revision",type=int)
     ps=sub.add_parser("package-save");ps.add_argument("id");ps.add_argument("revision",type=int);ps.add_argument("title");ps.add_argument("description");ps.add_argument("chapters");ps.add_argument("chosen",type=int)
+    bt=sub.add_parser("brand-trial");bt.add_argument("id");bt.add_argument("revision",type=int)
+    ab=sub.add_parser("audio-ab");ab.add_argument("id");ab.add_argument("picture");ab.add_argument("audio")
+    pl=sub.add_parser("price-link");pl.add_argument("id");pl.add_argument("revision",type=int);pl.add_argument("row");pl.add_argument("start",type=int);pl.add_argument("end",type=int);pl.add_argument("confirmed")
     br=sub.add_parser("brand-sample");br.add_argument("id")
     ana=sub.add_parser("analyze");ana.add_argument("id")
     bm=sub.add_parser("benchmark");bm.add_argument("id")
@@ -442,7 +470,7 @@ def main():
         elif args.action=="draft":
             with (base/".model.lock").open("a") as model_lock:
                 fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                draft(p,s,args.source)
+                draft(p,s,args.source,args.audio,args.sync_confirmation)
         elif args.action in {"receipt-scan","receipt-record"}:
             import receipts
             if args.action=="receipt-scan":receipts.scan(p,s)
@@ -451,6 +479,15 @@ def main():
             import package_trial
             if args.action=="package-trial":package_trial.prepare(p,s,args.revision)
             else:package_trial.save(p,s,args.revision,args.title,args.description,args.chapters,args.chosen)
+        elif args.action=="audio-ab":
+            import audio_ab
+            audio_ab.prepare(p,s,args.picture,args.audio)
+        elif args.action=="price-link":
+            import price_timeline
+            price_timeline.record(p,s,args.revision,args.row,args.start,args.end,args.confirmed)
+        elif args.action=="brand-trial":
+            import brand_trial
+            brand_trial.run(p,s,args.revision)
         elif args.action=="export-trial":
             import export_trial
             export_trial.render(p,s,args.revision)

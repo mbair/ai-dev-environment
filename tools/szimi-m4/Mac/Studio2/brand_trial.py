@@ -1,0 +1,101 @@
+"""Bounded arculati integration fixture: test-only graphics, never a real episode."""
+from pathlib import Path
+import json, os, shutil, time, re
+import engine as e
+import editorial
+
+def trial_plan(body_seconds):
+    body=round(body_seconds*60)
+    if not 49*60<=body<=79*60:raise ValueError("Az arculati integrációs próbához 49–79 mp technikai előzetes kell.")
+    hook=240;intro=300;closing=body+intro;total=closing+360
+    # Fixed test-only event data, no actual shopping claim.
+    price_start=20*60
+    ctas=[11*60,round(total/2),closing-360]
+    rows=[dict(id="sample",store="TESZT",kind="product",evidence="fiktív teszt",unit="db",verified=True,paid="999",quantity="1")]
+    def ms(x):return round(x*1000/60)
+    product=dict(name="Fiktív teszttétel",store="TESZT",receiptID="sample",unitPrice="999",show=[ms(price_start),ms(price_start+360)],card=[ms(price_start),ms(price_start+360)])
+    # Fixture validates structure only; not human approval or proof of actual product.
+    check=dict(format="longHaul",durationMs=ms(total),products=[product],receiptRows=rows,ctaMs=[ms(t) for t in ctas],overhead=[],speechReviewed=True,musicReviewed=True)
+    errors=editorial.validate(check)
+    if errors:raise ValueError("A fiktív próbatervezés nem megfelelő: "+"; ".join(errors))
+    props=dict(duration=total,bodyFrames=body,hookFrames=hook,introFrames=intro,opening=dict(from_=540,title=["Technikai","arculati próba"],slips=[["TESZT","Nem éles"],["MINTA","Fiktív ár"]]),prices=[dict(from_=price_start,duration=360,name="Fiktív teszttétel",price="999 Ft",detail="Nem valódi termékár")],ctas=ctas,overhead=[],closing=closing)
+    for obj in [props["opening"],*props["prices"]]:obj["from"]=obj.pop("from_")
+    return props
+
+def shift_srt(text,break_ms=4000,added=5000):
+    # Split an overlapping subtitle at the intro gap, preserving text on only one side.
+    # An ambiguous crossing cue is flagged for review rather than silently moved.
+    entries=[];cross=0
+    def read(t):
+        h,m,s,ms=map(int,re.split("[:,]",t));return ((h*60+m)*60+s)*1000+ms
+    for block in text.strip().split("\n\n"):
+        lines=block.splitlines()
+        if len(lines)<3:continue
+        lo,hi=map(read,lines[1].split(" --> "))
+        if lo<break_ms<hi:cross+=1;hi=break_ms
+        elif lo>=break_ms:lo+=added;hi+=added
+        if hi>lo:entries.append((lo,hi,"\n".join(lines[2:])))
+    return "\n\n".join(f"{i}\n{e.timestamp(a)} --> {e.timestamp(b)}\n{t}" for i,(a,b,t) in enumerate(entries,1))+"\n",cross
+
+def run(p,s,revision):
+    r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
+    if not r:raise ValueError("A kijelölt változat már nem aktív")
+    # Explicit fixture command. Never installed as normal render or upload.
+    props=trial_plan(r["duration"])
+    a={x["kind"]:x for x in r["artifacts"]}
+    for kind in ("technicalPreview","draftSubtitle"):
+        if not a[kind]["verified"] or e.digest(e.child(p,a[kind]["path"]))!=a[kind]["sha256"]:raise ValueError("Megváltozott próbaanyag.")
+    components=[e.ROOT/"Remotion/src"/(n+".tsx") for n in ("OpeningCard","PriceTag","SubscribeOverlay","ThankYouCard","Camera02Frame")]
+    source=e.ROOT/"Mac/Studio2/BrandLayer.tsx"
+    music=e.ROOT/"Kozos/Audio/Beds/Szimi_Otthonos_akusztikus_hatterzene.mp3"
+    intro=e.ROOT/"Remotion/public/episode-final/intro.mp4"
+    key=e.fingerprint({"props":props,"body":a["technicalPreview"]["sha256"],"intro":e.digest(intro),"components":{f.name:e.digest(f) for f in [*components,source]},"sfx":{f.name:e.digest(f) for f in (e.ROOT/"Remotion/public/sfx").glob("*.mp3")},"package":e.digest(e.ROOT/"Remotion/package.json")})
+    def render(j):
+        folder=e.child(p,"work/brand-trial-"+j["id"]);folder.mkdir()
+        (folder/"src").mkdir();public=folder/"public";public.mkdir()
+        for f in components:shutil.copyfile(f,folder/"src"/f.name)
+        shutil.copyfile(source,folder/"src/index.tsx")
+        shutil.copyfile(e.ROOT/"Remotion/package.json",folder/"package.json")
+        shutil.copytree(e.ROOT/"Remotion/public/sfx",public/"sfx")
+        os.symlink(e.ROOT/"Remotion/node_modules",folder/"node_modules",target_is_directory=True)
+        shutil.copyfile(e.child(p,a["technicalPreview"]["path"]),public/"body.mp4");shutil.copyfile(intro,public/"intro.mp4")
+        e.atomic(folder/"props.json",props)
+        e.progress(p,s,j,"Arculati integráció · nyitány, intró, három CTA, mintaár és zárás",0,3)
+        base=folder/"base.mp4";begin=time.monotonic()
+        env=dict(os.environ,PATH=str(e.BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
+        reused=False
+        for previous in (p/"work").glob("brand-trial-*"):
+            manifest=previous/"base-manifest.json"
+            if previous==folder or not manifest.is_file():continue
+            try:
+                m=json.loads(manifest.read_text())
+                candidate=e.child(p,str((previous/"base.mp4").relative_to(p)))
+                if m["key"]!=key or e.digest(candidate)!=m["sha256"]:continue
+                info=e.probe(candidate);stream=next(x for x in info["streams"] if x["codec_type"]=="video")
+                if int(stream["nb_frames"])!=props["duration"]:continue
+                shutil.copyfile(candidate,base);reused=True;break
+            except (OSError,ValueError,KeyError,StopIteration):continue
+        if not reused:
+            with (folder/"render.log").open("wb") as log:
+                e.command([e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandTrial",base,"--props=props.json","--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.3333333333333333","--codec=h264","--concurrency=2"],cwd=folder,env=env,stdout=log,stderr=e.subprocess.STDOUT)
+        e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",base,"-f","null","-"],capture_output=True)
+        e.atomic(folder/"base-manifest.json",{"key":key,"sha256":e.digest(base)})
+        elapsed=time.monotonic()-begin
+        e.progress(p,s,j,"Zene halkítása és hangkeverés",1,3)
+        dest=folder/"brand-trial-NOT-PUBLISHABLE.mp4"
+        # Music bed is ducked from the actual speech/effects mix; one final loudness pass.
+        graph="[0:a]asplit=2[voice][side];[1:a]volume=0.075[music];[music][side]sidechaincompress=threshold=0.025:ratio=4:attack=15:release=450[duck];[voice][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=duration="+str(props["duration"]/60)+",asetpts=PTS-STARTPTS[a]"
+        e.command([e.BIN/"ffmpeg","-v","error","-nostdin","-n","-i",base,"-stream_loop","-1","-i",music,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",dest],capture_output=True)
+        e.progress(p,s,j,"Teljes dekódolás és felirat-időzítés",2,3)
+        info=e.probe(dest);e.check_media(dest,info)
+        e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",dest,"-f","null","-"],capture_output=True)
+        v=next(x for x in info["streams"] if x["codec_type"]=="video");audio=next(x for x in info["streams"] if x["codec_type"]=="audio")
+        if int(v["nb_frames"])!=props["duration"] or abs(float(v["duration"])-float(audio["duration"]))>.05:raise ValueError("A teljes arculati próba nem megfelelő hosszú.")
+        text,cross=shift_srt(e.child(p,a["draftSubtitle"]["path"]).read_text())
+        srt=folder/"brand-trial.hu.srt";srt.write_text(text)
+        metrics=dict(renderSeconds=round(elapsed,3),totalSeconds=round(time.monotonic()-begin,3),frames=props["duration"],crossingCaptionNeedsReview=cross,baseReused=reused,technicalOnly=True,sourceHashes={f.name:e.digest(f) for f in [*components,source,music,intro]})
+        e.atomic(folder/"measure.json",metrics)
+        j["outputs"]=[dict(path=str(f.relative_to(p)),sha256=e.digest(f)) for f in (dest,srt,folder/"measure.json")]
+        e.progress(p,s,j,"Arculati integrációs próba kész",3,3)
+        return f"Arculati TESZT: {metrics['frames']} képkocka, {metrics['totalSeconds']} mp. Képi/hangellenőrzés és feliratkorrektúra szükséges."
+    e.task(p,s,"brand-trial",{"revision":revision,"plan":props,"source":a["technicalPreview"]["sha256"],"component":e.digest(source)},render)

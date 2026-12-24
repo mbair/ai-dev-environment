@@ -34,7 +34,17 @@ const Layer:React.FC<Props> = ({opening,prices,ctas,overhead,closing})=><Absolut
 // Catalog is explicitly synthetic, not an actual shopping receipt or episode.
 const sample:Props={duration:1380,opening:{from:0,title:['Technikai','grafikapróba'],slips:[['TESZT','Nem éles'],['MINTA','Fiktív ár']]},prices:[{from:300,duration:360,name:'Technikai minta',price:'999',detail:'Fiktív ár · csak próba'}],ctas:[660],overhead:[],closing:1020};
 const Sample:React.FC<Props>=p=><AbsoluteFill style={{backgroundColor:'#453b36'}}><Layer {...p}/></AbsoluteFill>;
+type TrialProps=Props & {bodyFrames:number;hookFrames:number;introFrames:number};
+const trialDefaults:TrialProps={...sample,duration:3600,bodyFrames:2940,hookFrames:240,introFrames:300,opening:undefined,prices:[],ctas:[],overhead:[],closing:3240};
+const Trial:React.FC<TrialProps>=p=><AbsoluteFill style={{background:'#453b36'}}>
+ <Sequence from={0} durationInFrames={p.hookFrames}><OffthreadVideo src={staticFile('body.mp4')} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
+ <Sequence from={p.hookFrames} durationInFrames={p.introFrames}><OffthreadVideo src={staticFile('intro.mp4')} volume={.55} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
+ <Sequence from={p.hookFrames+p.introFrames} durationInFrames={p.bodyFrames-p.hookFrames}><OffthreadVideo src={staticFile('body.mp4')} startFrom={p.hookFrames} style={{width:'100%',height:'100%',objectFit:'contain'}} /></Sequence>
+ <Layer {...p}/>
+ <div style={{position:'absolute',top:20,left:24,padding:'12px 22px',borderRadius:10,background:'rgba(30,24,24,.75)',color:'white',fontSize:34,fontFamily:'Arial'}}>FEJLESZTŐI PRÓBA · NEM PUBLIKÁLHATÓ</div>
+</AbsoluteFill>;
 registerRoot(()=> <>
+ <Composition id="StudioBrandTrial" component={Trial} defaultProps={trialDefaults} calculateMetadata={({props})=>({durationInFrames:props.duration})} durationInFrames={trialDefaults.duration} width={3840} height={2160} fps={60}/>
  <Composition id="StudioBrandLayer" component={Layer} defaultProps={sample} calculateMetadata={({props})=>({durationInFrames:props.duration})} durationInFrames={sample.duration} width={3840} height={2160} fps={60}/>
  <Composition id="StudioBrandSample" component={Sample} defaultProps={sample} durationInFrames={sample.duration} width={3840} height={2160} fps={60}/>
 </>);
