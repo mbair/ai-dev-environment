@@ -38,7 +38,7 @@ struct ReceiptReviewView:View {
    Text("A beolvasott szöveg csak javaslat. A fotó alapján add meg a ténylegesen fizetett összeget, az alkalmazott akcióval együtt.").foregroundStyle(.secondary)
    if report.isEmpty{Text("Nincs olvasható blokk. Adj hozzá egy másik fotót.").foregroundStyle(.secondary)}
    else{
-    Picker("Blokkfotó",selection:$form.document){ForEach(report){r in Text(assets.first{$0.id==r.asset}?.name ?? "Blokkfotó").tag(r.asset)}}
+    Picker("Blokkfotó",selection:$form.document){ForEach(report){r in Text((assets.first{$0.id==r.asset}?.name ?? "Blokkfotó") + (r.lines.isEmpty ? " · olvasatlan" : "")).tag(r.asset)}}
     HStack(alignment:.top,spacing:16){
      VStack(alignment:.leading,spacing:8){
       if let image=form.image{Image(nsImage:image).resizable().scaledToFit().frame(maxHeight:340).frame(maxWidth:.infinity).background(.black.opacity(0.06),in:RoundedRectangle(cornerRadius:8))}
@@ -48,6 +48,9 @@ struct ReceiptReviewView:View {
      }.frame(width:280)
      VStack(alignment:.leading,spacing:8){
       Text("Felismert sorok").font(.headline)
+      if report.first(where:{$0.asset==form.document})?.lines.isEmpty == true {
+       Text("A fotón nem sikerült szöveget felismerni. Bezárás után válaszd a Kimaradt képek beolvasása gombot.").foregroundStyle(.secondary)
+      }
       ScrollView{LazyVStack(alignment:.leading,spacing:5){ForEach(report.first{$0.asset==form.document}?.lines ?? []){r in
        Button{choose(r)}label:{HStack{Text(r.text).frame(maxWidth:.infinity,alignment:.leading);if r.confidence<0.7{Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange)}}.padding(9).background(form.line?.id==r.id ? Color.accentColor.opacity(0.2):Color.secondary.opacity(0.05),in:RoundedRectangle(cornerRadius:7))}.buttonStyle(.plain)
       }}}.frame(height:230)
@@ -64,7 +67,7 @@ struct ReceiptReviewView:View {
    }
    if !verified.isEmpty {Text("Már ellenőrzött tételek: \(verified.count)").font(.callout)}
    HStack{Button("Bezárás",action:onClose);Spacer();Button("Tétel mentése"){if let line=form.line{onSave(form.document,line.index,form.name,form.store,form.paid,form.quantity,form.unit,form.kind,form.separatePurchase)}}.buttonStyle(.borderedProminent).disabled(form.line==nil || !form.confirmed || form.name.trimmingCharacters(in:.whitespaces).isEmpty || form.store.trimmingCharacters(in:.whitespaces).isEmpty || form.paid.isEmpty || form.quantity.isEmpty || form.unit.isEmpty)}
-  }.padding(24).frame(width:830).background(StudioPalette.canvas).onAppear{form.document=report.first?.asset ?? "";loadImage()}.onChange(of:form.document){_,_ in form.line=nil;form.confirmed=false;form.separatePurchase=false;form.name="";form.paid="";loadImage()}
+  }.padding(24).frame(width:830).background(StudioPalette.canvas).onAppear{form.document=report.first(where:{!$0.lines.isEmpty})?.asset ?? "";loadImage()}.onChange(of:form.document){_,_ in form.line=nil;form.confirmed=false;form.separatePurchase=false;form.name="";form.paid="";loadImage()}
  }
  private func choose(_ r:ReceiptLine){
   form.line=r;form.name=r.suggestion?.name ?? "";form.paid=r.suggestion?.printedTotal ?? "";form.quantity=r.suggestion?.quantity ?? "1";form.unit=r.suggestion?.unit ?? "db";form.store=r.suggestedStore ?? "";form.kind="product";form.confirmed=false;form.separatePurchase=false

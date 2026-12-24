@@ -55,6 +55,28 @@ class ReceiptTests(unittest.TestCase):
    with self.assertRaises(ValueError):r.record(p,s,b,0,"Minta","Tesztbolt","300","2","db","product","confirmed")
    z=r.record(p,s,b,0,"Minta","Tesztbolt","300","2","db","product","confirmed-separate")
    self.assertEqual(len(s["receiptRows"]),2);self.assertTrue(z["separatePurchaseConfirmed"])
+ def test_partial_retry(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  with tempfile.TemporaryDirectory() as d:
+   base=Path(d);s=e.create(base,"Teszt");p=e.project(base,s["id"])
+   for name in ("one","two","three","four"):
+    f=p/name;f.write_text(name)
+    s["assets"].append(dict(id=e.digest(f),path=name,sha256=e.digest(f),role="receiptCandidate"))
+   result=SimpleNamespace(stdout=b"0.1\t0.2\t0.018\t0.9\tMinta\n")
+   import subprocess,json
+   failures=[subprocess.CalledProcessError(-5,"vision"),subprocess.TimeoutExpired("vision",100),SimpleNamespace(stdout=b"")]
+   with patch.object(e,"command",side_effect=failures+[result]):
+    with self.assertRaisesRegex(ValueError,"3 olvasatlan"):r.scan(p,s,False)
+   self.assertEqual(s["jobs"][-1]["status"],"failed")
+   docs=json.loads((p/s["receiptScan"]["path"]).read_text())
+   self.assertEqual([len(x["lines"]) for x in docs],[0,0,0,1])
+   with patch.object(e,"command",return_value=result) as cmd:
+    r.scan(p,s,False)
+    self.assertEqual(cmd.call_count,3)
+    self.assertEqual(s["jobs"][-1]["status"],"succeeded")
+    r.scan(p,s,False)
+    self.assertEqual(cmd.call_count,3)
  def test_resume_and_repair(self):
   from unittest.mock import patch
   from types import SimpleNamespace

@@ -574,7 +574,7 @@ def main():
     et.add_argument("--resume-job")
     ax=sub.add_parser("approved-export-trial");ax.add_argument("id");ax.add_argument("revision",type=int);ax.add_argument("--resume-job")
     ae=sub.add_parser("approve-and-export-trial");ae.add_argument("id");ae.add_argument("revision",type=int);ae.add_argument("confirmation")
-    sc=sub.add_parser("receipt-scan");sc.add_argument("id")
+    sc=sub.add_parser("receipt-scan");sc.add_argument("id");sc.add_argument("--resume",action="store_true")
     rc=sub.add_parser("receipt-record");rc.add_argument("id");rc.add_argument("asset");rc.add_argument("index",type=int)
     for arg in ("name","store","paid","quantity","unit","kind","confirmed"):rc.add_argument(arg)
     pk=sub.add_parser("package-trial");pk.add_argument("id");pk.add_argument("revision",type=int)
@@ -621,7 +621,7 @@ def main():
                 draft(p,s,args.source,args.audio,args.sync_confirmation)
         elif args.action in {"receipt-scan","receipt-record"}:
             import receipts
-            if args.action=="receipt-scan":receipts.scan(p,s)
+            if args.action=="receipt-scan":receipts.scan(p,s,explicit=not args.resume)
             else:receipts.record(p,s,args.asset,args.index,args.name,args.store,args.paid,args.quantity,args.unit,args.kind,args.confirmed)
         elif args.action in {"package-trial","package-save","package-visuals","package-frame","package-align-brand"}:
             import package_trial

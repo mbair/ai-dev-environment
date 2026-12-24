@@ -1,5 +1,5 @@
 """Conservative local receipt evidence. OCR is never an approved price."""
-import re,json,hashlib
+import re,json,hashlib,subprocess
 from decimal import Decimal, InvalidOperation
 import engine as e
 
@@ -95,15 +95,22 @@ def scan(p,s,explicit=True):
                         raw=saved["text"]
                 except (ValueError,KeyError,TypeError,OSError):pass
             if raw is None:
-                raw=e.command([e.BIN/"vision-ocr",path],capture_output=True).stdout.decode()
+                try:
+                    raw=e.command([e.BIN/"vision-ocr",path],capture_output=True,timeout=100).stdout.decode()
+                except (subprocess.SubprocessError,UnicodeDecodeError):
+                    raw=""
                 if e.digest(path)!=a["sha256"]:raise ValueError("A blokkfotó olvasás közben megváltozott.")
                 cache.parent.mkdir(parents=True,exist_ok=True)
                 e.atomic(cache,dict(text=raw,key=e.fingerprint([a["sha256"],raw])))
             (folder/(a["id"]+".tsv")).write_text(raw)
             reports.append({"asset":a["id"],"lines":suggestions(rows(raw))})
+        missing=sum(not doc["lines"] for doc in reports)
         report=folder/"receipts.json";e.atomic(report,reports)
         s["receiptScan"]={"version":REPORT_VERSION,"path":str(report.relative_to(p)),"sha256":e.digest(report),"assets":[a["id"] for a in assets]}
         j["outputs"]=[{"path":str(report.relative_to(p)),"sha256":e.digest(report)}]
+        if missing:
+            j.update(done=len(assets)-missing,total=len(assets))
+            raise ValueError(f"{len(assets)} képből {missing} olvasatlan maradt. A többi eredményt mentettük. Próbáld újra a kimaradt képeket.")
         e.progress(p,s,j,"Blokkok beolvasva; az árakat még ellenőrizni kell",len(assets),len(assets))
         return f"{len(assets)} blokkfotó beolvasva. OCR-sor nem minősül igazolt árnak."
     # Rescan permitted for an explicit new request. Human-confirmed rows remain.

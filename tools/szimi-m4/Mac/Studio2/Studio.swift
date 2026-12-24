@@ -330,7 +330,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func selectThumbFrame(_ slot:Int){guard let p=project,let r=activeRevision,playTime.isFinite else{return};player.pause();launch(["package-frame",p.id,String(r.id),String(Int((playTime*1000).rounded())),String(slot)]){_ in}}
  func prepareVisuals(){guard let p=project,let r=activeRevision else{return};launch(["package-visuals",p.id,String(r.id)]){_ in}}
  func savePackage(_ title:String,_ description:String,_ chapters:String,_ chosen:Int){guard let p=project,let r=activeRevision else{return};launch(["package-save",p.id,String(r.id),title,description,chapters,String(chosen)]){_ in}}
- func scanReceipts(){guard let p=project else{return};stage = .processing;launch(["receipt-scan",p.id]){_ in}}
+ func scanReceipts(resume:Bool=false){guard let p=project else{return};stage = .processing;launch(["receipt-scan",p.id]+(resume ? ["--resume"]:[])){_ in}}
  private var receiptOwner:String?
  @Published private var receiptDocs:[ReceiptReport]=[]
  func receiptReport()->[ReceiptReport]{receiptOwner==selected ? receiptDocs:[]}
@@ -648,8 +648,14 @@ struct StudioView:View {
     Card{VStack(alignment:.leading,spacing:10){
      Text("Blokkfotók és árak").font(.headline)
      Text("\(p.assets.filter{$0.role=="receiptCandidate"}.count) blokkfotó · \(p.receiptRows?.count ?? 0) ellenőrzött tétel").foregroundStyle(.secondary)
-     if p.receiptScan != nil && m.receiptReport().isEmpty{Label("A beolvasás hiányos vagy elavult. Olvasd újra a blokkfotókat.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
-     HStack{Button(p.receiptScan==nil ? "Blokkok beolvasása":"Újraolvasás"){m.scanReceipts()}.disabled(m.isWorking);if !m.receiptReport().isEmpty{Button("Árak ellenőrzése"){m.reviewingReceipts=true}.buttonStyle(.borderedProminent).disabled(m.isWorking)}}
+     let docs=m.receiptReport()
+     let incomplete=docs.isEmpty || docs.contains{$0.lines.isEmpty}
+     if p.receiptScan != nil && incomplete{Label("Van még olvasatlan blokkfotó.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+     HStack{
+      if incomplete{Button(p.receiptScan==nil ? "Blokkok beolvasása":"Kimaradt képek beolvasása"){m.scanReceipts(resume:true)}}
+      if p.receiptScan != nil{Button("Összes újraolvasása"){m.scanReceipts()}}
+      if docs.contains(where:{!$0.lines.isEmpty}){Button("Árak ellenőrzése"){m.reviewingReceipts=true}.buttonStyle(.borderedProminent)}
+     }.disabled(m.isWorking)
      Text("Ellenőrizetlen ár nem kerül árkártyára. A kupon és betétdíj külön tétel.").font(.callout).foregroundStyle(.secondary)
     }}
    }
@@ -723,7 +729,7 @@ struct StudioView:View {
     HStack{
      if reports.isEmpty || reports.contains(where:{$0.lines.isEmpty}){
       Label("Van még olvasatlan blokkfotó.",systemImage:"exclamationmark.triangle")
-      Button("Blokkok újraolvasása"){m.player.pause();m.scanReceipts()}.disabled(m.isWorking)
+      Button("Kimaradt képek beolvasása"){m.player.pause();m.scanReceipts(resume:true)}.disabled(m.isWorking)
      }
      if reports.contains(where:{!$0.lines.isEmpty}){
       Button("Árak ellenőrzése"){m.player.pause();m.reviewingReceipts=true}.disabled(m.isWorking)
