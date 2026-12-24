@@ -95,6 +95,15 @@ class StudioTest(unittest.TestCase):
   self.assertEqual(kept,[[0,4000],[8000,10000]])
   self.assertEqual(removed,[[4000,5000],[7000,8000]])
   self.assertNotIn("titkos",e.captions([{"start":3,"end":5,"text":"titkos"}],kept,removed))
+ def test_exclusion_removes_every_source_occurrence(self):
+  spans=[[4000,8000],[0,10000],[5000,7000]]
+  kept,removed=e.exclusion(spans,1000,2500)
+  self.assertEqual(removed,[[5000,6500]])
+  self.assertEqual(kept,[[4000,5000],[6500,8000],[0,5000],[6500,10000],[6500,7000]])
+  self.assertTrue(all(b<=5000 or a>=6500 for a,b in kept))
+  self.assertNotIn("titkos",e.captions([{"start":5.1,"end":6.2,"text":"titkos"}],kept,removed))
+ def test_exclusion_all_occurrences_minimum(self):
+  with self.assertRaisesRegex(ValueError,"legalább 1 másodperc"):e.exclusion([[0,700],[0,700]],0,600)
  def test_single_source(self):
   self.s["assets"]=[dict(id="a",role="video",verified=True,media=[{"codec_type":"audio"}]),dict(id="b",role="video",verified=True,media=[{"codec_type":"video"}])]
   with self.assertRaises(ValueError):e.selected_source(self.s)

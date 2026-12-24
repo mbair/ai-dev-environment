@@ -41,3 +41,36 @@ struct Scenes {
   return (best,false)
  }
 }
+
+// Studio 2 source-time mapping. Repeated source frames retain their occurrence
+// index when possible; legacy Scenes.locate behavior remains unchanged.
+enum SourceTimeline {
+ static func map(_ seconds:Double,from old:[[Int]],to new:[[Int]])->(Double,Bool){
+  func valid(_ spans:[[Int]])->Bool{
+   !spans.isEmpty && spans.count<100_000 && spans.allSatisfy{$0.count==2 && $0[0]>=0 && $0[0]<$0[1] && $0[1]<=86_400_000}
+  }
+  guard seconds.isFinite,valid(old),valid(new) else{return (0,false)}
+  let total=old.reduce(0){$0+$1[1]-$1[0]}
+  var elapsed=Int(min(Double(total-1),max(0,seconds*1000)))
+  let output=elapsed
+  var source=0,occurrence=0,chosen=0
+  for (i,s) in old.enumerated(){
+   let length=s[1]-s[0]
+   if elapsed<length{source=s[0]+elapsed;chosen=i;break}
+   elapsed-=length
+  }
+  occurrence=old.prefix(chosen).filter{$0[0]<=source && source<$0[1]}.count
+  var candidates:[Int]=[],offset=0,nearest=0,best=Int.max
+  for s in new{
+   if s[0]<=source && source<s[1]{candidates.append(offset+source-s[0])}
+   for (t,pos) in [(s[0],offset),(s[1]-1,offset+s[1]-s[0]-1)]{
+    let distance=abs(t-source)
+    if distance<best || (distance==best && abs(pos-output)<abs(nearest-output)){best=distance;nearest=pos}
+   }
+   offset+=s[1]-s[0]
+  }
+  if candidates.indices.contains(occurrence){return (Double(candidates[occurrence])/1000,true)}
+  if let last=candidates.last{return (Double(last)/1000,false)}
+  return (Double(nearest)/1000,false)
+ }
+}

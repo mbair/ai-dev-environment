@@ -32,6 +32,17 @@ import Foundation
   precondition(Scenes(root,5,949)==nil)
   try write(["fps":30,"length":930,"spans":[[600,0]]],v1.appendingPathComponent("edit.json"))
   precondition(Scenes(root,1,930)==nil)
-  print("Scene model OK: exact, missing, duplicated, invalid, version mapping")
+  let repeated=[[4000,8000],[0,10000],[5000,7000]]
+  let same=SourceTimeline.map(9.5,from:repeated,to:repeated)
+  precondition(same.1 && same.0==9.5)
+  let moved=SourceTimeline.map(9.5,from:repeated,to:[[4000,8000],[0,2000],[3000,10000],[5000,7000]])
+  precondition(moved.1 && moved.0==8.5)
+  let missingOccurrence=SourceTimeline.map(14.5,from:repeated,to:[[0,10000]])
+  precondition(!missingOccurrence.1 && missingOccurrence.0==5.5)
+  let cut=SourceTimeline.map(9.5,from:repeated,to:[[0,5000],[6500,10000]])
+  precondition(!cut.1 && cut.0==4.999)
+  precondition(!SourceTimeline.map(.infinity,from:repeated,to:repeated).1)
+  precondition(!SourceTimeline.map(1,from:[[0,1]],to:[[2,1]]).1)
+  print("Scene model OK: exact, missing, duplicated, invalid, occurrence-aware version mapping")
  }
 }

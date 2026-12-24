@@ -201,7 +201,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
       let (position,exact)=Self.mapPosition(seconds,from:old,to:next)
       let token=self.mediaToken
       Task{await self.player.seek(to:CMTime(seconds:min(max(0,position),max(0,r.duration-0.05)),preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero);if token==self.mediaToken && rate>0{self.player.play()}}
-      if !exact{self.error="Ez a mondat már nincs a változatban; a legközelebbi megtartott részhez ugrottam."}
+      if !exact{self.error="A jelenet eredeti előfordulása nincs ebben a változatban; a legközelebbi megtartott részhez ugrottam."}
      }
     }
     self.shownPlan=r.plan
@@ -233,15 +233,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   persistSelection()
  }
  static func mapPosition(_ seconds:Double,from old:EditPlan,to new:EditPlan)->(Double,Bool){
-  var remaining=max(0,Int(seconds*1000)), source=old.spans.last?.last ?? 0
-  for s in old.spans where s.count==2{let length=s[1]-s[0];if remaining<length{source=s[0]+remaining;break};remaining-=length}
-  var offset=0,nearest=0,distance=Int.max
-  for s in new.spans where s.count==2{
-   if s[0]<=source && source<s[1]{return(Double(offset+source-s[0])/1000,true)}
-   for (t,pos) in [(s[0],offset),(s[1]-1,offset+s[1]-s[0]-1)]{if abs(t-source)<distance{distance=abs(t-source);nearest=pos}}
-   offset+=s[1]-s[0]
-  }
-  return(Double(nearest)/1000,false)
+  guard old.asset==new.asset else{return (0,false)}
+  return SourceTimeline.map(seconds,from:old.spans,to:new.spans)
  }
  func stop(){pictureChoice="";audioChoice="";syncConfirmed=false;shownSubtitle=nil;shownPlan=nil;auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
  func choose(){

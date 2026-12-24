@@ -321,28 +321,44 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         return "Megnézhető. Arculat, árak, nyitány és tartalmi ellenőrzés még hiányzik; nem publikálható."
     task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"singleSource":asset["id"],"audioSource":audio_id,"engine":3,"parent":s["activeRevision"]},run)
 
+def merged_ranges(ranges):
+    result=[]
+    for a,b in sorted(ranges):
+        if result and a<=result[-1][1]:result[-1][1]=max(result[-1][1],b)
+        else:result.append([a,b])
+    return result
+
 def exclusion(spans, start, end):
-    """Project a half-open edited-time interval onto immutable source spans."""
+    """Project the selected output interval to source time, then subtract
+    those source ranges from EVERY occurrence, including repeated montages."""
+    if any(type(a) is not int or type(b) is not int or not 0<=a<b for a,b in spans):
+        raise ValueError("Érvénytelen forrásidővonal.")
     total=sum(b-a for a,b in spans)
-    if not 0<=start<end<=total or total-(end-start)<1000:
-        raise ValueError("A kivágás határai nem megfelelőek; maradjon legalább 1 másodperc.")
-    offset=0; kept=[]; removed=[]
+    if type(start) is not int or type(end) is not int or not 0<=start<end<=total:
+        raise ValueError("A kivágás határai nem megfelelőek.")
+    offset=0;removed=[]
     for a,b in spans:
-        n=b-a
-        lo=max(0,start-offset); hi=min(n,end-offset)
-        if lo<hi:
-            removed.append([a+lo,a+hi])
-            if lo>0: kept.append([a,a+lo])
-            if hi<n: kept.append([a+hi,b])
-        else: kept.append([a,b])
+        n=b-a;lo=max(0,start-offset);hi=min(n,end-offset)
+        if lo<hi:removed.append([a+lo,a+hi])
         offset+=n
+    removed=merged_ranges(removed);kept=[]
+    for a,b in spans:
+        pos=a
+        for lo,hi in removed:
+            if hi<=pos or lo>=b:continue
+            if pos<lo:kept.append([pos,min(lo,b)])
+            pos=max(pos,min(hi,b))
+            if pos>=b:break
+        if pos<b:kept.append([pos,b])
+    if sum(b-a for a,b in kept)<1000:
+        raise ValueError("A kivágás minden előfordulása után maradjon legalább 1 másodperc.")
     return kept,removed
 
 def edit(p,s,revision,start,end):
     parent=next((r for r in s["revisions"] if r["id"]==revision),None)
     if not parent or s["activeRevision"]!=revision: raise ValueError("A kijelölt változat már nem aktív")
     plan=parent["plan"]; spans,removed=exclusion(plan["spans"],start,end)
-    newplan={**plan,"spans":spans,"excluded":plan["excluded"]+removed}
+    newplan={**plan,"spans":spans,"excluded":merged_ranges(plan["excluded"]+removed)}
     revise_picture(p,s,parent,newplan,"edit",removed)
 
 def switch_picture(p,s,revision,camera,start,end,confirmation):
