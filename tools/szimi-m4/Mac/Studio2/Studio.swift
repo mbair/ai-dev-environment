@@ -61,7 +61,12 @@ struct PreviewCheckpoint:Decodable,Equatable {let sections:Int;let cachedSection
 struct StorageBudget:Decodable,Equatable {let copyBytes:Int64;let workingBytes:Int64;let requiredBytes:Int64;let availableBytes:Int64;let uniqueNew:Int}
 struct Job:Decodable,Identifiable,Equatable {let exportRevision:Int?;let exportFingerprint:String?;let storageBudget:StorageBudget?;let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
-struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
+struct PauseCandidate:Decodable,Equatable,Identifiable {
+ let startMs:Int
+ let endMs:Int
+ var id:Int {startMs}
+}
+struct EditPlan:Decodable,Equatable {let pauses:[PauseCandidate]?;let asset:String;let spans:[[Int]]}
 struct Revision:Decodable,Identifiable,Equatable {let inputHash:String?;let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool;let canonicalFPS:Int?}
 struct PictureEvidence:Decodable,Equatable {let first:String;let second:String;let suggestedPicture:String?}
 struct CameraSync:Decodable,Equatable {let first:String;let second:String;let strongCorrelation:Bool?;let offsetSeconds:Double?;let drift:Double?;let maxResidualSeconds:Double?;let points:[[Double]]?}
@@ -740,6 +745,26 @@ struct StudioView:View {
     HStack{Picker("Változat",selection:Binding(get:{cut.id},set:{id in if let c=m.cuts.first(where:{$0.id==id}){m.select(c)}})){ForEach(m.cuts){c in Text("v\(c.id)"+(c==m.cuts.first ? " · legfrissebb":"")).tag(c.id)}}.frame(maxWidth:250);Spacer();Status(title:m.finalReady ? "4K60 is elkészült":"Csak előzetes",good:m.finalReady);if m.finalReady{Button(m.showFinal ? "Előzetes lejátszása":"4K változat"){m.toggleFinal()}}}
    }
    if m.legacyURL==nil,let r=m.activeRevision,let p=m.project{HStack{Text("v\(r.id) · technikai próba").font(.headline);Spacer();if p.revisions.count>1{Menu("Korábbi változat"){ForEach(p.revisions){rev in Button("v\(rev.id)"){m.restore(rev.id)}}}.disabled(m.busy)}}}
+   if m.legacyURL==nil,let r=m.activeRevision,let p=m.project,let pauses=r.plan?.pauses,!pauses.isEmpty{
+    Card{DisclosureGroup("Hosszabb szünetek (\(pauses.count))"){
+     VStack(alignment:.leading,spacing:10){
+      Text("Ezeken a részeken nem találtam beszédet. Nézd meg, mutatsz-e valamit a kamerának. A szünetek a videóban maradnak, amíg nem kéred a kivágásukat.").foregroundStyle(.secondary)
+      ForEach(pauses){gap in
+       HStack{
+        Text(time(Double(gap.startMs)/1000)+" – "+time(Double(gap.endMs)/1000)).monospacedDigit()
+        Spacer()
+        Button("Visszanézés"){m.seek(Double(gap.startMs)/1000-1.5);m.player.play()}
+        Button("Kivágás új változatba"){
+         guard m.project?.id==p.id,m.activeRevision?.id==r.id else{return}
+         m.player.pause()
+         m.stage = .processing
+         m.launch(["edit",p.id,String(r.id),String(gap.startMs),String(gap.endMs)]){_ in}
+        }
+       }
+      }
+     }.disabled(m.isWorking)
+    }}
+   }
    if m.legacyURL==nil,let r=m.activeRevision,(49...79).contains(r.duration){
     Card{VStack(alignment:.leading,spacing:10){
      if r.canonicalFPS != 60{Button("Régi előzetes időzítésének frissítése"){m.rebuildTimeline()}.disabled(m.isWorking).help("A vágások és a felirat megmaradnak, új változat készül.")}

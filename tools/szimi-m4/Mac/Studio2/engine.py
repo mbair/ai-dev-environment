@@ -205,7 +205,7 @@ def ranges(segments,duration):
     # Keep speech plus breathing room; only long interior silence is a cut candidate.
     d=int(duration*1000)
     intervals=[]
-    for seg in segments:
+    for seg in sorted(segments,key=lambda item:item["start"]):
         a=max(0,int(seg["start"]*1000)-350); b=min(d,int(seg["end"]*1000)+450)
         if b<=a: continue
         if intervals and a-intervals[-1][1]<2200: intervals[-1][1]=max(b,intervals[-1][1])
@@ -214,6 +214,19 @@ def ranges(segments,duration):
     # Keep intro/outro and avoid excessive clipping near edges.
     intervals[0][0]=0; intervals[-1][1]=d
     return intervals
+
+def pause_candidates(segments,duration,spans):
+    """Only interior ASR gaps with context on both sides, in preview time."""
+    speech=ranges(segments,duration)
+    gaps=[(a[1],b[0]) for a,b in zip(speech,speech[1:])]
+    result=[]
+    offset=0
+    for start,end in spans:
+        for lo,hi in gaps:
+            if start<lo<hi<end:
+                result.append(dict(startMs=offset+lo-start,endMs=offset+hi-start))
+        offset+=end-start
+    return result
 
 def timestamp(ms):
     h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); sec,ms=divmod(ms,1000)
@@ -300,11 +313,12 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         begin_asr=time.monotonic()
         r,asr_hit=transcribe(p,alternate or source,folder,run_mlx,aligned["sha256"] if aligned else asset["sha256"])
         j["asrCheckpoint"]={"reused":asr_hit,"seconds":round(time.monotonic()-begin_asr,3)}
-        spans=ranges(r["segments"],asset["duration"])
+        spans=[[0,int(asset["duration"]*1000)]]
         if bounds:
             from audio_sync import restrict
             spans=restrict(spans,bounds)
         plan=dict(schema=1,asset=asset["id"],timebase=1000,spans=spans,kind="technical",excluded=[])
+        plan["pauses"]=pause_candidates(r["segments"],asset["duration"],spans)
         if aligned:plan["alignedAudio"]=aligned
         atomic(folder/"plan.json",plan)
         progress(p,s,j,"Ellenőrzött magyar átirat újrahasználva" if asr_hit else "Magyar átirat elkészült",1,4)
@@ -324,7 +338,7 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         j["outputs"]=artifacts
         progress(p,s,j,"Technikai vágási próba elkészült",4,4)
         return "Megnézhető. Arculat, árak, nyitány és tartalmi ellenőrzés még hiányzik; nem publikálható."
-    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"singleSource":asset["id"],"audioSource":audio_id,"engine":3,"parent":s["activeRevision"]},run)
+    task(p,s,"draft",{"assets":[a["id"] for a in s["assets"]],"singleSource":asset["id"],"audioSource":audio_id,"engine":4,"parent":s["activeRevision"]},run)
 
 def merged_ranges(ranges):
     result=[]
@@ -364,6 +378,16 @@ def edit(p,s,revision,start,end):
     if not parent or s["activeRevision"]!=revision: raise ValueError("A kijelölt változat már nem aktív")
     plan=parent["plan"]; spans,removed=exclusion(plan["spans"],start,end)
     newplan={**plan,"spans":spans,"excluded":merged_ranges(plan["excluded"]+removed)}
+    if "pauses" in plan:
+        # Project only intact suggestions into the shortened preview.
+        newplan["pauses"]=[]
+        for candidate in plan["pauses"]:
+            lo,hi=candidate["startMs"],candidate["endMs"]
+            if hi<=start:newplan["pauses"].append(candidate)
+            elif lo>=end and sum(b-a for a,b in removed)==end-start:
+                newplan["pauses"].append(dict(startMs=lo-end+start,endMs=hi-end+start))
+        if sum(b-a for a,b in plan["spans"])-sum(b-a for a,b in spans)!=end-start:
+            newplan["pauses"]=[]
     if "pictureSwitches" in plan:
         from picture_timeline import retained_switches
         newplan["pictureSwitches"]=retained_switches(plan,spans)

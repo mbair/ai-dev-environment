@@ -90,6 +90,28 @@ class StudioTest(unittest.TestCase):
   self.assertEqual(spans,[[0,2450],[9650,12000]])
   s=e.captions(seg,spans)
   self.assertIn("00:00:02,800 --> 00:00:03,800",s)
+ def test_pause_suggestions(self):
+  from unittest.mock import patch
+  seg=[dict(start=x,end=x+1,text=str(x)) for x in (1,10,16)]
+  spans=[[500,18000]]
+  pauses=e.pause_candidates(seg,18,spans)
+  self.assertEqual(pauses,[dict(startMs=1950,endMs=9150),dict(startMs=10950,endMs=15150)])
+  self.assertEqual(e.pause_candidates(seg,18,[[3000,9000]]),[])
+  self.assertEqual(e.pause_candidates(seg[::-1],18,spans),pauses)
+  self.assertIn("00:00:09,500",e.captions(seg,spans))
+  plan=dict(spans=spans,excluded=[],pauses=pauses)
+  state=dict(activeRevision=1,revisions=[dict(id=1,plan=plan)])
+  with patch.object(e,"revise_picture") as revise:
+   e.edit(self.p,state,1,1950,9150)
+   new=revise.call_args.args[3]
+   self.assertEqual(new["pauses"],[dict(startMs=3750,endMs=7950)])
+   self.assertEqual(new["spans"],[[500,2450],[9650,18000]])
+   self.assertIn("00:00:02,300",e.captions(seg,new["spans"],new["excluded"]))
+   self.assertEqual(len(plan["pauses"]),2)
+ def test_pause_protection(self):
+  seg=[dict(start=x,end=x+1,text="teszt") for x in (1,4.99)]
+  self.assertEqual(e.pause_candidates(seg,20,[[0,20000]]),[])
+  with self.assertRaises(ValueError):e.pause_candidates([],20,[[0,20000]])
  def test_exclusion(self):
   kept,removed=e.exclusion([[0,5000],[7000,10000]],4000,6000)
   self.assertEqual(kept,[[0,4000],[8000,10000]])
