@@ -4,7 +4,7 @@ import ImageIO
 
 struct ReceiptScanLink:Decodable,Equatable {let path:String;let sha256:String;let assets:[String]?}
 struct PrintedSuggestion:Decodable {let name:String;let printedTotal:String;let quantity:String;let unit:String}
-struct ReceiptLine:Decodable,Identifiable {let suggestion:PrintedSuggestion?;let suggestedStore:String?;let index:Int;let text:String;let confidence:Double;let y:Double;var id:Int{index}}
+struct ReceiptLine:Decodable,Identifiable {let suggestion:PrintedSuggestion?;let suggestedStore:String?;let sourceKind:String?;let index:Int;let text:String;let confidence:Double;let y:Double;var id:Int{index}}
 struct ReceiptReport:Decodable,Identifiable {let asset:String;let lines:[ReceiptLine];var id:String{asset}}
 struct ReceiptRow:Decodable,Identifiable,Equatable {let id:String;let name:String;let store:String;let paid:String;let quantity:String;let unit:String;let kind:String;let verified:Bool}
 
@@ -53,7 +53,10 @@ struct ReceiptReviewView:View {
       }}}.frame(height:230)
       if let line=form.line{Text(line.text).font(.callout.weight(.medium));if line.suggestion != nil{Text("A blokk nyomtatott összege előtöltve. Akciónál javítsd a ténylegesen fizetett összegre.").font(.caption).foregroundStyle(.orange)};TextField("Termék vagy tétel neve",text:$form.name);TextField("Üzlet neve",text:$form.store);HStack{TextField("Fizetett összeg (Ft)",text:$form.paid);TextField("Mennyiség",text:$form.quantity).frame(width:90);TextField("Egység",text:$form.unit).frame(width:70)}
        Picker("Típus",selection:$form.kind){Text("Termék").tag("product");Text("Kupon").tag("coupon");Text("Betétdíj").tag("deposit");Text("Visszaváltás").tag("return");Text("Egyéb").tag("other")}
-       Toggle("A fotón ellenőriztem az összeget és az egységet.",isOn:$form.confirmed)
+       if line.sourceKind=="dmAppScreenshot"{
+        Label("A dm alkalmazás listázott ára nem feltétlenül a fizetett összeg. Kupont ne számolj automatikusan a termékhez.",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+       }
+       Toggle(line.sourceKind=="dmAppScreenshot" ? "A ténylegesen fizetett árat és az egységet is ellenőriztem." : "A fotón ellenőriztem a fizetett összeget és az egységet.",isOn:$form.confirmed)
        if verified.contains(where:{$0.name.caseInsensitiveCompare(form.name) == .orderedSame && $0.store.caseInsensitiveCompare(form.store) == .orderedSame}){Toggle("Ha azonos tétel, ez biztosan külön vásárlás.",isOn:$form.separatePurchase).font(.caption)}
       }
      }.textFieldStyle(.roundedBorder)

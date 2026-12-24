@@ -13,6 +13,12 @@ class ReceiptTests(unittest.TestCase):
   self.assertEqual(result[2]["suggestion"]["quantity"],"2.000")
   self.assertNotIn("suggestion",result[3])
   self.assertNotIn("suggestion",r.suggestions([dict(text="HAB 100 B00")])[0])
+ def test_dm_app_price_not_a_verified_payment(self):
+  raw=[dict(text="Dátum 2026. 12. 22."),dict(text="Minta tejpép"),dict(text="Termék értékelése"),dict(text="1 399 Ft"),dict(text="dm Ügyfélfiók")]
+  result=r.suggestions(raw)
+  self.assertTrue(all(x["sourceKind"]=="dmAppScreenshot" and x["suggestedStore"]=="dm" for x in result))
+  self.assertFalse(any("suggestion" in x or x.get("verified") for x in result))
+  self.assertEqual(r.source_kind([dict(text="dm Ügyfélfiók")]),"unknown")
  def test_money(self):
   self.assertEqual(str(r.money("2,5")),"2.5")
   for x in ["-3","1 000","NaN","1e3","Ft 500"]:

@@ -23,13 +23,25 @@ def rows(tsv):
         result.append({"index":i,"text":raw,"confidence":round(min(x[3] for x in group),3),"y":round(sum(x[1] for x in group)/len(group),5),"verified":False})
     return result
 
+def source_kind(lines):
+    # A dated dm purchase-history screen still shows order availability and
+    # product listing prices. It is not proof of the net payment.
+    dm_account=any(re.search(r"\bdm\s+ügyfélfiók\b",r["text"],re.I) for r in lines)
+    dm_catalog=any(re.search(r"\bdm\s+üzletem\b|termék\s+értékelése",r["text"],re.I) for r in lines)
+    if dm_account and dm_catalog:return "dmAppScreenshot"
+    if any(re.search(r"\bTESCO[- ]GLOBAL\b",r["text"],re.I) for r in lines):return "printedTesco"
+    return "unknown"
+
 def suggestions(lines):
     # Recognize the printed Tesco line format conservatively. Do not mark as paid/verified:
-    # discounts may be on a different photo. Other stores stay manual.
-    store="Tesco" if any(re.search(r"\bTESCO[- ]GLOBAL\b",r["text"],re.I) for r in lines) else ""
+    # discounts may be on a different photo. App listing prices stay manual.
+    kind=source_kind(lines)
+    store={"printedTesco":"Tesco","dmAppScreenshot":"dm"}.get(kind,"")
     for i,r in enumerate(lines):
         raw=r["text"]
+        r["sourceKind"]=kind
         r["suggestedStore"]=store
+        if kind!="printedTesco":continue
         if not store or re.search(r"kupon|kedvezm|discount|clubcard|bet[ée]t|visszav|összesen|fizetend",raw,re.I):continue
         match=re.fullmatch(r"(.+?)\s+([0-9]+(?: [0-9]{3})*)\s+[ABCDE][0O]{2}",raw,re.I)
         if not match:continue
@@ -87,13 +99,15 @@ def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
     a=next((x for x in s["assets"] if x["id"]==asset_id and x["role"]=="receiptCandidate"),None)
     if not a or e.digest(e.child(p,a["path"]))!=a["sha256"]:raise ValueError("Nem elérhető eredeti blokk.")
     reports=json.loads(e.child(p,scan["path"]).read_text())
-    line=next((l for r in reports if r["asset"]==asset_id for l in r["lines"] if l["index"]==index),None)
+    selected=next((r for r in reports if r["asset"]==asset_id),None)
+    line=next((l for l in selected["lines"] if l["index"]==index),None) if selected else None
     if not line:raise ValueError("A bizonylatsor nem található.")
+    evidence_kind=source_kind(selected["lines"])
     # Identity belongs to the source photograph/line, not a rescan of the entire project.
     raw=" ".join(line["text"].split())
     stable=e.fingerprint({"asset":asset_id,"raw":raw,"y":round(line["y"],5)})
     old=next((r for r in s.get("receiptRows",[]) if r["id"]==stable or (isinstance(r.get("evidence"),dict) and r["evidence"].get("asset")==asset_id and " ".join(r["evidence"].get("raw","").split())==raw and abs(r["evidence"].get("y",-1)-line["y"])<.0001)),None)
-    row={"id":old["id"] if old else stable,"name":name,"store":store,"quantity":str(qty),"paid":str(paid),"unit":unit,"kind":kind,"evidence":{"asset":asset_id,"index":index,"y":line["y"],"raw":line["text"],"scan":scan["sha256"]},"verified":True}
+    row={"id":old["id"] if old else stable,"name":name,"store":store,"quantity":str(qty),"paid":str(paid),"unit":unit,"kind":kind,"evidence":{"asset":asset_id,"index":index,"y":line["y"],"raw":line["text"],"scan":scan["sha256"],"sourceKind":evidence_kind},"verified":True}
     def norm(x):return " ".join(x.casefold().split())
     similar=[x for x in s.get("receiptRows",[]) if x.get("id")!=row["id"] and isinstance(x.get("evidence"),dict) and x["evidence"].get("asset")!=asset_id and x["kind"]==kind and norm(x["name"])==norm(name) and norm(x["store"])==norm(store) and norm(x["unit"])==norm(unit) and Decimal(x["paid"])==paid and Decimal(x["quantity"])==qty]
     if similar and confirmed!="confirmed-separate":raise ValueError("Másik blokkfotón már van azonos tétel. Csak eltérő vásárlásként erősítsd meg, ha nem ugyanaz a bizonylat.")
