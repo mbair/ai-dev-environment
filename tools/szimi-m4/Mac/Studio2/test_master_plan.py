@@ -1,4 +1,5 @@
-import unittest
+import unittest,tempfile
+from pathlib import Path
 from master_plan import compile_plan,filter_graph
 from brand_trial import trial_plan
 class MasterPlan(unittest.TestCase):
@@ -7,6 +8,11 @@ class MasterPlan(unittest.TestCase):
   self.assertEqual(plan["frames"],4560);self.assertEqual(len(plan["events"]),6);self.assertEqual(plan["uniqueClips"],4)
   cta=next(x for x in plan["events"] if x["kind"]=="cta");self.assertIsNone(cta["props"]["opening"]);self.assertIsNone(cta["props"]["closing"])
   self.assertIn("concat=n=4",filter_graph(plan));self.assertIn("NEM PUBLIKALHATO",filter_graph(plan))
+ def test_ffmpeg_progress(self):
+  from branded_master_trial import ffmpeg_count
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/"log";p.write_text("frame=12\nprogress=continue\nframe=100\nprogress=end\n")
+   self.assertEqual(ffmpeg_count(p,99),99)
  def test_teaser_and_reject_mismatch(self):
   p=trial_plan(65);p.update(teaser=True,hookStartFrame=2400,closing=p["closing"]+240,duration=p["duration"]+240)
   # Shift existing product/callouts away from their previous overlap for this fixture.

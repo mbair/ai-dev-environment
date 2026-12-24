@@ -23,6 +23,12 @@ class Simulation(unittest.TestCase):
   self.do("public",["yes"]*4)
   self.assertEqual(r["state"]["phase"],"public");self.assertEqual(r["calls"].count("public"),1)
   with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+ def test_master_hash_binding(self):
+  (self.p/"v.mp4").write_bytes(b"mock-file");(self.p/"v.srt").write_bytes(b"mock-srt")
+  self.s["brandProposals"]=[dict(revision=1,key="k")];self.s["brandMasters"]=[dict(revision=1,key="k",video="v.mp4",subtitle="v.srt",videoHash=e.digest(self.p/"v.mp4"),subtitleHash=e.digest(self.p/"v.srt"))]
+  self.do("private",["no","no","no","yes"]);(self.p/"v.srt").write_bytes(b"changed")
+  with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+  self.do("reset",[])
  def test_changed_draft_and_reset(self):
   self.do("private",["no","no","no","yes"])
   self.s["revisions"][0]["inputHash"]="changed"

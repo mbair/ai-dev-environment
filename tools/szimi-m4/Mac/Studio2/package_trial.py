@@ -29,8 +29,19 @@ def artifacts(p,r):
         if not a[kind]["verified"] or e.digest(e.child(p,a[kind]["path"]))!=a[kind]["sha256"]:raise ValueError("A kiválasztott változat fájlja megváltozott.")
     return a
 
+def brand_context(p,s,r):
+    """Only a hash-verified matching review may determine final chapter timecodes."""
+    from price_timeline import current
+    proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),None)
+    if not proposal or proposal["evidenceHash"]!=e.fingerprint(current(s,r["id"])):return None,None
+    review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==r["id"] and x["key"]==proposal["key"]),None)
+    if not review:return None,None
+    for k in ("video","subtitle"):
+        if e.digest(e.child(p,review[k]))!=review[k+"Hash"]:raise ValueError("Megváltozott a márkázott előzetes.")
+    return proposal["key"],proposal["props"]
+
 def prepare(p,s,revision):
-    r=active(s,revision);a=artifacts(p,r)
+    r=active(s,revision);a=artifacts(p,r);brand_key,brand=brand_context(p,s,r)
     def run(j):
         folder=e.child(p,"work/package-"+j["id"]);folder.mkdir()
         preview=e.child(p,a["technicalPreview"]["path"])
@@ -43,7 +54,7 @@ def prepare(p,s,revision):
             if not dest.is_file() or dest.stat().st_size==0:raise ValueError("Nem készült kép.")
             images.append(dict(path=str(dest.relative_to(p)),seconds=round(t,3),sha256=e.digest(dest),kind="original"))
         from metadata_suggest import propose
-        draft=dict(id=j["id"],revision=revision,**propose(s,r),images=images,chosen=0,technicalOnly=True,sourceHashes={k:v["sha256"] for k,v in a.items()})
+        draft=dict(id=j["id"],revision=revision,**propose(s,r,brand),brandKey=brand_key,images=images,chosen=0,technicalOnly=True,sourceHashes={k:v["sha256"] for k,v in a.items()})
         e.atomic(folder/"draft.json",draft)
         s.setdefault("packages",[]).append(draft)
         j["outputs"]=[{"path":x["path"],"sha256":x["sha256"]} for x in images]
@@ -51,13 +62,15 @@ def prepare(p,s,revision):
         return "Három változatlan videóképkocka elkészült. Ez helyi piszkozat, nem publikálható csomag."
     # Existing manual draft can be opened rather than overwritten.
     if any(x["revision"]==revision for x in s.get("packages",[])):return
-    e.task(p,s,"package-trial",{"revision":revision,"artifacts":[v["sha256"] for v in a.values()]},run)
+    e.task(p,s,"package-trial",{"revision":revision,"artifacts":[v["sha256"] for v in a.values()],"brandKey":brand_key},run)
 
 def save(p,s,revision,title,description,chapters,chosen):
     r=active(s,revision);a=artifacts(p,r)
     old=next((x for x in reversed(s.get("packages",[])) if x["revision"]==revision),None)
     if not old:raise ValueError("Előbb készítsd el az adatlapot.")
-    check_fields(title,description,chapters,r["duration"])
+    key,brand=brand_context(p,s,r)
+    if old.get("brandKey")!=key:raise ValueError("Az adatlap időzítése elavult; frissítsd az arculatos videóhoz.")
+    check_fields(title,description,chapters,brand["duration"]/60 if brand else r["duration"])
     if not 0<=chosen<len(old["images"]):raise ValueError("Ismeretlen kép")
     selected=old["images"][chosen]
     if e.digest(e.child(p,selected["path"]))!=selected["sha256"]:raise ValueError("A választott kép sérült.")
@@ -72,6 +85,18 @@ def save(p,s,revision,title,description,chapters,chosen):
     s["packages"].append(draft)
     s["decisions"].append({"kind":"localPackage","revision":revision,"id":draft["id"],"time":e.now()})
     e.save(p,s)
+
+def align_brand(p,s,revision):
+    r=active(s,revision);a=artifacts(p,r);key,brand=brand_context(p,s,r)
+    old=next((x for x in reversed(s.get("packages",[])) if x["revision"]==revision),None)
+    if not old or not brand:raise ValueError("Előbb készítsd el az arculatos előzetest és a helyi adatlapot.")
+    if old.get("sourceHashes")!={k:v["sha256"] for k,v in a.items()}:raise ValueError("A piszkozat forrása megváltozott.")
+    if old.get("brandKey")==key:return
+    from metadata_suggest import propose
+    new={**old,"id":uuid.uuid4().hex,"brandKey":key,"chapters":propose(s,r,brand)["chapters"],"previousChapters":old.get("chapters",""),"suggestionNote":"A fejezetek az arculatos videó idővonalára frissültek; ellenőrizd őket. A korábbi piszkozat és a kézi cím/leírás megmaradt."}
+    new.pop("metadataPath",None);new.pop("thumbnailPath",None)
+    folder=e.child(p,"work/package-"+new["id"]);folder.mkdir();e.atomic(folder/"draft.json",new)
+    s["packages"].append(new);e.save(p,s)
 
 def visuals(p,s,revision):
     r=active(s,revision);a=artifacts(p,r)

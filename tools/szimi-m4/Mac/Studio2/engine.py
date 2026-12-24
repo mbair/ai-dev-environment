@@ -254,7 +254,7 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         artifacts=[]
         for kind,path in [("technicalPreview",mp4),("draftSubtitle",srt)]:
             artifacts.append(dict(kind=kind,path=str(path.relative_to(p)),size=path.stat().st_size,sha256=digest(path),verified=True))
-        s["revisions"].append(dict(id=rev,parent=s["activeRevision"],plan=plan,inputHash=fingerprint(plan),artifacts=artifacts,renderSeconds=round(time.monotonic()-start,2),duration=float(info["format"]["duration"]),contentApproved=False,transcript=str((folder/"transcript.json").relative_to(p))))
+        s["revisions"].append(dict(id=rev,parent=s["activeRevision"],plan=plan,inputHash=fingerprint(plan),artifacts=artifacts,renderSeconds=round(time.monotonic()-start,2),duration=float(info["format"]["duration"]),canonicalFPS=60,contentApproved=False,transcript=str((folder/"transcript.json").relative_to(p))))
         s["activeRevision"]=rev
         j["outputs"]=artifacts
         progress(p,s,j,"Technikai vágási próba elkészült",4,4)
@@ -336,7 +336,7 @@ def revise_picture(p,s,parent,newplan,kind,detail):
             shutil.copyfile(f,srt)
         else:srt.write_text(captions(transcript["segments"],spans,newplan["excluded"]),encoding="utf-8")
         artifacts=[dict(kind=k,path=str(f.relative_to(p)),size=f.stat().st_size,sha256=digest(f),verified=True) for k,f in [("technicalPreview",mp4),("draftSubtitle",srt)]]
-        s["revisions"].append(dict(id=rev,parent=revision,plan=newplan,inputHash=fingerprint(newplan),artifacts=artifacts,renderSeconds=round(time.monotonic()-begin,2),duration=float(info["format"]["duration"]),contentApproved=False,transcript=transcript_path))
+        s["revisions"].append(dict(id=rev,parent=revision,plan=newplan,inputHash=fingerprint(newplan),artifacts=artifacts,renderSeconds=round(time.monotonic()-begin,2),duration=float(info["format"]["duration"]),canonicalFPS=60,contentApproved=False,transcript=transcript_path))
         s["activeRevision"]=rev
         j["outputs"]=artifacts
         s["decisions"].append(dict(kind="exclude" if kind=="edit" else kind,revision=revision,result=rev,source=detail,time=now()))
@@ -365,7 +365,7 @@ def correct(p,s,revision,start,end,text):
         srt=folder/"technical-preview.hu.srt"
         srt.write_text(captions(transcript["segments"],plan["spans"],plan.get("excluded",[])),encoding="utf-8")
         artifacts=[v,dict(kind="draftSubtitle",path=str(srt.relative_to(p)),size=srt.stat().st_size,sha256=digest(srt),verified=True)]
-        s["revisions"].append(dict(id=rev,parent=revision,plan=plan,inputHash=fingerprint({"plan":plan,"transcript":digest(folder/"transcript.json")}),artifacts=artifacts,renderSeconds=0,duration=parent["duration"],contentApproved=False,transcript=str((folder/"transcript.json").relative_to(p))))
+        s["revisions"].append(dict(id=rev,parent=revision,plan=plan,inputHash=fingerprint({"plan":plan,"transcript":digest(folder/"transcript.json")}),artifacts=artifacts,renderSeconds=0,duration=parent["duration"],canonicalFPS=parent.get("canonicalFPS"),contentApproved=False,transcript=str((folder/"transcript.json").relative_to(p))))
         s["activeRevision"]=rev
         s["decisions"].append(dict(kind="captionCorrection",revision=revision,result=rev,sourceSegment=i,time=now()))
         j["outputs"]=artifacts
@@ -491,6 +491,7 @@ def main():
     rc=sub.add_parser("receipt-record");rc.add_argument("id");rc.add_argument("asset");rc.add_argument("index",type=int)
     for arg in ("name","store","paid","quantity","unit","kind","confirmed"):rc.add_argument(arg)
     pk=sub.add_parser("package-trial");pk.add_argument("id");pk.add_argument("revision",type=int)
+    pa=sub.add_parser("package-align-brand");pa.add_argument("id");pa.add_argument("revision",type=int)
     pv=sub.add_parser("package-visuals");pv.add_argument("id");pv.add_argument("revision",type=int)
     pf=sub.add_parser("package-frame");pf.add_argument("id");pf.add_argument("revision",type=int);pf.add_argument("position",type=int);pf.add_argument("slot",type=int)
     ps=sub.add_parser("package-save");ps.add_argument("id");ps.add_argument("revision",type=int);ps.add_argument("title");ps.add_argument("description");ps.add_argument("chapters");ps.add_argument("chosen",type=int)
@@ -535,9 +536,10 @@ def main():
             import receipts
             if args.action=="receipt-scan":receipts.scan(p,s)
             else:receipts.record(p,s,args.asset,args.index,args.name,args.store,args.paid,args.quantity,args.unit,args.kind,args.confirmed)
-        elif args.action in {"package-trial","package-save","package-visuals","package-frame"}:
+        elif args.action in {"package-trial","package-save","package-visuals","package-frame","package-align-brand"}:
             import package_trial
             if args.action=="package-trial":package_trial.prepare(p,s,args.revision)
+            elif args.action=="package-align-brand":package_trial.align_brand(p,s,args.revision)
             elif args.action=="package-visuals":package_trial.visuals(p,s,args.revision)
             elif args.action=="package-frame":package_trial.select_frame(p,s,args.revision,args.position,args.slot)
             else:package_trial.save(p,s,args.revision,args.title,args.description,args.chapters,args.chosen)

@@ -42,7 +42,7 @@ def filter_graph(plan):
     for i,ev in enumerate(plan["events"]):
         at=ev["fromFrame"];end=at+ev["frames"]-1;label=f"ov{i}";out=f"c{i}"
         filters.append(f"[{4+i}:v]fps=60,scale=3840:2160:flags=lanczos,format=yuva420p,settb=1/60,setpts=N+{at}[{label}]")
-        filters.append(f"[{current}][{label}]overlay=eof_action=pass:repeatlast=0:enable='gte(t,{at}/60)*lt(t,{end+1}/60)'[{out}]")
+        filters.append(f"[{current}][{label}]overlay=eof_action=pass:repeatlast=0:enable='gte(t,({at}-0.5)/60)*lt(t,({end+0.5})/60)'[{out}]")
         current=out
     # The trial retains an unmistakable watermark, even though no footage is upscaled from 720p.
     filters.append(f"[{current}]drawtext=text='FEJLESZTOI 4K PROBA - NEM PUBLIKALHATO':fontfile=/System/Library/Fonts/Supplemental/Arial.ttf:fontsize=44:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=28:y=28,format=yuv420p[final]")

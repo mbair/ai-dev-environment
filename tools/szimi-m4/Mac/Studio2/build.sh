@@ -24,7 +24,12 @@ app,root,dev=map(Path,sys.argv[1:])
 with (app/'Contents/Resources/StudioConfig.plist').open('wb') as f: plistlib.dump({'root':str(root),'projects':str((dev/'projects').resolve())},f)
 PY
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier hu.beautybyszimi.desktop.development.b$stamp" "$app/Contents/Info.plist"
-xattr -cr "$app"
-codesign --force --sign - "$app"
-codesign --verify --deep --strict "$app"
+# Finder/File Provider can restore FinderInfo during bundle creation. Retry only the
+# freshly created development bundle, never an existing production application.
+for attempt in 1 2 3; do
+  xattr -cr "$app"
+  if codesign --force --sign - "$app" && codesign --verify --deep --strict "$app"; then break; fi
+  if [[ "$attempt" == 3 ]]; then echo "A fejlesztői csomag aláírása nem sikerült." >&2; exit 1; fi
+  sleep 1
+done
 echo "$app"

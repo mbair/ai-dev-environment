@@ -42,11 +42,21 @@ class LocalMock:
         remote=self.status(video)
         return remote.get("captionID") if remote["key"]==key else None
 
-def exact_package(s,r):
+def exact_package(s,r,p=None):
     # Synthetic manifest: hashes bind the rehearsal to the local draft version and metadata,
     # never mark a technical preview as an actual uploadable master.
     package=next((x for x in reversed(s.get("packages",[])) if x["revision"]==r["id"]),None)
-    identity=e.fingerprint({"project":s["id"],"revision":r["id"],"draft":r.get("inputHash"),"package":package})
+    # A rehearsal with an available master is bound to the exact files, even though
+    # the mock still never receives their bytes. Older rehearsal-only projects are supported.
+    proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),None)
+    master=next((x for x in reversed(s.get("brandMasters",[])) if x["revision"]==r["id"] and proposal and x["key"]==proposal["key"]),None)
+    if master and p:
+        for k in ("video","subtitle"):
+            if not master.get(k+"Hash") or e.digest(e.child(p,master[k]))!=master[k+"Hash"]:raise ValueError("A 4K próbacsomag megváltozott.")
+        if package and package.get("brandKey")!=master["key"]:raise ValueError("Az adatlap időzítése nem az aktuális arculati próbához tartozik.")
+    data={"project":s["id"],"revision":r["id"],"draft":r.get("inputHash"),"package":package}
+    if master:data["master"]=master
+    identity=e.fingerprint(data)
     return dict(technicalOnly=False,simulationOnly=True,artifacts=[dict(kind=k,verified=True,sha256=e.fingerprint(["MOCK",identity,k])) for k in ("video","subtitle","thumbnail","metadata")])
 
 def active(s,revision):
@@ -58,12 +68,13 @@ def record_for(s,revision):
     return next((x for x in reversed(s.get("deliverySimulations",[])) if x["revision"]==revision and not x.get("archived")),None)
 
 def simulate(p,s,revision,action,values,confirmation):
-    r=active(s,revision);package=exact_package(s,r)
+    r=active(s,revision)
     if confirmation!="confirmed":raise ValueError("A felhasználó szimulációs megerősítése szükséges.")
     record=record_for(s,revision)
     if action=="reset":
         if record:record["archived"]=True;e.save(p,s)
         return
+    package=exact_package(s,r,p)
     if action=="private":
         if len(values)!=4 or any(x not in {"yes","no"} for x in values[:3]) or values[3]!="yes":raise ValueError("A három próbanyilatkozat és a jogok jelölése szükséges.")
         declarations=dict(zip(("kids","paid","synthetic"),[x=="yes" for x in values[:3]]))

@@ -42,7 +42,34 @@ def check_clip(path,frames):
         raise ValueError("A grafikai klip képkockaszáma vagy alfa csatornája hibás.")
     e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",path,"-f","null","-"],capture_output=True)
 
-def clip(p,folder,ev,snapshot_key,env):
+def run_logged(args,log,frames,poll,parser,cwd=None,env=None):
+    """Progress comes from completed frames, not a fabricated percentage."""
+    with log.open("wb") as out:
+        proc=e.subprocess.Popen([str(x) for x in args],cwd=cwd,env=env,stdout=out,stderr=e.subprocess.STDOUT,stdin=e.subprocess.DEVNULL)
+        last=-1;begin=time.monotonic()
+        try:
+            while proc.poll() is None:
+                count=parser(log,frames)
+                if count>last:
+                    poll(count,time.monotonic()-begin);last=count
+                time.sleep(2)
+            if proc.returncode:raise RuntimeError(f"A 4K próba egy szakasza hibával leállt ({proc.returncode}). A korábbi fájlok megmaradtak; napló: {log.name}")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:proc.wait(timeout=10)
+                except e.subprocess.TimeoutExpired:proc.kill();proc.wait()
+    poll(frames,time.monotonic()-begin)
+
+def ffmpeg_count(log,frames):
+    import re
+    try:
+        with log.open("rb") as f:
+            f.seek(max(0,log.stat().st_size-16384));tail=f.read().decode(errors="replace")
+        return max((min(frames,int(n)) for n in re.findall(r"(?:^|\n)frame=(\d+)",tail)),default=0)
+    except OSError:return 0
+
+def clip(p,folder,ev,snapshot_key,env,poll):
     key=e.fingerprint({"source":snapshot_key,"props":ev["props"],"profile":"1080p60-prores4444-alpha-v1"})
     cache=e.child(p,"work/graphic-cache/"+key);cache.mkdir(parents=True,exist_ok=True)
     manifest=cache/"manifest.json"
@@ -54,8 +81,8 @@ def clip(p,folder,ev,snapshot_key,env):
         except (ValueError,OSError,KeyError,StopIteration,e.subprocess.SubprocessError):pass
     props=folder/("event-"+ev["key"]+".json");e.atomic(props,ev["props"])
     target=cache/("clip-"+uuid.uuid4().hex+".mov")
-    with (folder/("event-"+ev["key"]+".log")).open("wb") as log:
-        e.command([e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandLayer",target,"--props="+props.name,"--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.5","--codec=prores","--prores-profile=4444","--pixel-format=yuva444p10le","--image-format=png","--muted","--concurrency=2"],cwd=folder,env=env,stdout=log,stderr=e.subprocess.STDOUT)
+    from brand_trial import rendered_count
+    run_logged([e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandLayer",target,"--props="+props.name,"--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.5","--codec=prores","--prores-profile=4444","--pixel-format=yuva444p10le","--image-format=png","--muted","--concurrency=2"],folder/("event-"+ev["key"]+".log"),ev["frames"],poll,rendered_count,cwd=folder,env=env)
     check_clip(target,ev["frames"]);e.atomic(manifest,dict(key=key,file=target.name,sha256=e.digest(target)))
     return target,False
 
@@ -71,20 +98,28 @@ def run(p,s,revision,confirmation):
         shutil.copyfile(snapshot/"package.json",folder/"package.json")
         os.symlink(e.ROOT/"Remotion/node_modules",folder/"node_modules",target_is_directory=True)
         env=dict(os.environ,PATH=str(e.BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
-        start=time.monotonic();files={};hits=0;total=plan["uniqueClips"]+2
+        start=time.monotonic();files={};hits=0;unique={ev["key"]:ev["frames"] for ev in plan["events"]};graphics=sum(unique.values());total=graphics+plan["frames"]+1;done=0
         e.atomic(folder/"plan.json",request)
         for ev in plan["events"]:
             if ev["key"] in files:continue
-            e.progress(p,s,j,f"Arculati grafika: {len(files)+1}/{plan['uniqueClips']}",len(files),total)
-            path,hit=clip(p,folder,ev,snapshot_key,env);files[ev["key"]]=path;hits+=hit
-        e.progress(p,s,j,"Eredeti 4K kép és átlátszó grafikák összefűzése",len(files),total)
+            def update(n,elapsed):
+                eta=round(elapsed*(ev["frames"]-n)/max(n,1)) if n>=30 else None
+                suffix=f" · kb. {eta//60} perc {eta%60} mp" if eta is not None else ""
+                e.progress(p,s,j,f"Arculati grafika {len(files)+1}/{plan['uniqueClips']}: {n}/{ev['frames']} képkocka"+suffix,done+n,total)
+            update(0,0)
+            path,hit=clip(p,folder,ev,snapshot_key,env,update);files[ev["key"]]=path;hits+=hit;done+=ev["frames"]
+        e.progress(p,s,j,"Forrásból készült 4K kép és átlátszó grafikák összefűzése",graphics,total)
         # Exact reviewed body, original intro, body remainder, solid closing canvas.
         source=e.child(p,body["video"]);audio=e.child(p,review["video"])
-        args=[e.BIN/"ffmpeg","-nostdin","-v","error","-n","-i",source,"-i",snapshot/"public/intro.mp4","-i",source,"-f","lavfi","-i","color=c=0x453b36:s=3840x2160:r=60:d=6"]
+        args=[e.BIN/"ffmpeg","-nostdin","-v","error","-progress","pipe:1","-nostats","-n","-i",source,"-i",snapshot/"public/intro.mp4","-i",source,"-f","lavfi","-i","color=c=0x453b36:s=3840x2160:r=60:d=6"]
         for ev in plan["events"]:args+=["-i",files[ev["key"]]]
-        args+=["-i",audio,"-filter_complex_threads","3","-filter_complex",m.filter_graph(plan),"-map","[final]","-map",f"{4+len(plan['events'])}:a:0","-c:a","copy","-frames:v",str(plan["frames"]),"-c:v","hevc_videotoolbox","-allow_sw","0","-bf","0","-b:v","45M","-tag:v","hvc1","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-color_primaries","bt709","-colorspace","bt709","-color_trc","bt709","-movflags","+faststart"]
+        args+=["-i",audio,"-filter_complex_threads","3","-filter_complex",m.filter_graph(plan),"-map","[final]","-map",f"{4+len(plan['events'])}:a:0","-c:a","copy","-c:v","hevc_videotoolbox","-allow_sw","0","-bf","0","-b:v","45M","-tag:v","hvc1","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-color_primaries","bt709","-colorspace","bt709","-color_trc","bt709","-movflags","+faststart"]
         target=folder/"4K60-ARCULATI-TECHNICAL-NOT-PUBLISHABLE.mp4"
-        with (folder/"compose.log").open("wb") as log:e.command([*args,target],stdout=log,stderr=e.subprocess.STDOUT)
+        def encoding(n,elapsed):
+            eta=round(elapsed*(plan["frames"]-n)/max(n,1)) if n>=30 else None
+            suffix=f" · kb. {eta//60} perc {eta%60} mp" if eta is not None else ""
+            e.progress(p,s,j,f"4K60 kódolás: {n}/{plan['frames']} képkocka"+suffix,graphics+n,total)
+        run_logged([*args,target],folder/"compose.log",plan["frames"],encoding,ffmpeg_count)
         e.progress(p,s,j,"4K és hang ellenőrzése",total-1,total)
         data=frame_info(target,plan["frames"]);packet_grid(target,plan["frames"])
         v=next(x for x in data["streams"] if x["codec_type"]=="video");a=next(x for x in data["streams"] if x["codec_type"]=="audio")
@@ -98,7 +133,7 @@ def run(p,s,revision,confirmation):
         metrics=dict(technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
-        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),seconds=seconds,technicalOnly=True))
+        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True))
         e.progress(p,s,j,"Arculatos 4K technikai próba ellenőrizve",total,total)
         return "Arculatos 4K próba elkészült. Fejlesztői vízjel, nem publikálható."
     e.task(p,s,"brand-master-trial",dict(request=request,attempt=uuid.uuid4().hex),work)

@@ -43,7 +43,7 @@ struct JobOutput:Decodable,Equatable {let path:String;let sha256:String}
 struct Job:Decodable,Identifiable,Equatable {let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
 struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
-struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool}
+struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool;let canonicalFPS:Int?}
 struct PictureEvidence:Decodable,Equatable {let first:String;let second:String;let suggestedPicture:String?}
 struct CameraSync:Decodable,Equatable {let first:String;let second:String;let strongCorrelation:Bool?;let offsetSeconds:Double?;let drift:Double?;let maxResidualSeconds:Double?;let points:[[Double]]?}
 struct CameraSyncReport:Decodable {let sync:[CameraSync]}
@@ -52,6 +52,7 @@ struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clipp
 struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?}
+struct PlaybackReview:Identifiable {let id=UUID();let title:String;let video:URL;let captions:[CaptionLine]}
 struct BrandMaster:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?;let brandMasters:[BrandMaster]?}
@@ -87,6 +88,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var technical=false
  @Published var trialApproval=false
  @Published var brandMasterApproval=false
+ @Published var playbackReview:PlaybackReview?
  @Published var selections:[URL]=[]
  @Published var finalReady=false
  @Published var showFinal=false
@@ -114,6 +116,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  private var child:Process?
  let player=AVPlayer()
  var project:Project? {projects.first{$0.id==selected}}
+ var packageNeedsBrandAlignment:Bool {currentBrandReview != nil && localPackage != nil && localPackage?.brandKey != currentBrandReview?.key}
  var localPackage:LocalPackage?{project?.packages?.last(where:{$0.revision==project?.activeRevision})}
  var activeRevision:Revision? {project?.revisions.first{$0.id==project?.activeRevision}}
  var currentBrandProposal:BrandProposal?{project?.brandProposals?.last(where:{$0.revision==project?.activeRevision && $0.stale != true})}
@@ -249,6 +252,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func preparePriceSuggestions(){guard let p=project,let r=activeRevision else{return};launch(["price-suggest",p.id,String(r.id)]){_ in}}
  func openPriceSuggestion(_ proposal:PriceSuggestion){chosenPriceSuggestion=proposal;seek(Double(proposal.startMs)/1000);player.pause();linkingPrice=true}
  func linkPrice(_ row:String,_ start:Int,_ end:Int){guard let p=project,let r=activeRevision else{return};let regenerate=currentPriceSuggestions != nil;launch(["price-link",p.id,String(r.id),row,String(start),String(end),"confirmed"]){[weak self] _ in if regenerate{self?.preparePriceSuggestions()}}}
+ func alignPackageBrand(){guard let p=project,let r=activeRevision else{return};launch(["package-align-brand",p.id,String(r.id)]){_ in}}
  func preparePackage(){guard let p=project,let r=activeRevision else{return};launch(["package-trial",p.id,String(r.id)]){[weak self] _ in self?.stage = .details}}
  func selectThumbFrame(_ slot:Int){guard let p=project,let r=activeRevision,playTime.isFinite else{return};player.pause();launch(["package-frame",p.id,String(r.id),String(Int((playTime*1000).rounded())),String(slot)]){_ in}}
  func prepareVisuals(){guard let p=project,let r=activeRevision else{return};launch(["package-visuals",p.id,String(r.id)]){_ in}}
@@ -266,7 +270,15 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func planBrand(){guard let p=project,let r=activeRevision else{return};launch(["brand-plan",p.id,String(r.id)]){_ in}}
  func rebuildTimeline(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["rebuild-timeline",p.id,String(r.id)]){_ in}}
  func renderBrandReview(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["brand-review",p.id,String(r.id)]){_ in}}
- func openBrandReview(){guard let p=project,let result=currentBrandReview else{return};let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath();let file=folder.appendingPathComponent(result.video).standardizedFileURL.resolvingSymlinksInPath();guard file.path.hasPrefix(folder.path+"/"),exists(file) else{error="Az arculati próba fájlja hiányzik.";return};NSWorkspace.shared.open(file)}
+ func showReview(_ video:String,_ subtitle:String,_ title:String){
+  guard let p=project else{return}
+  let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath()
+  let file=folder.appendingPathComponent(video).standardizedFileURL.resolvingSymlinksInPath(), subs=folder.appendingPathComponent(subtitle).standardizedFileURL.resolvingSymlinksInPath()
+  guard [file,subs].allSatisfy({$0.path.hasPrefix(folder.path+"/") && exists($0)}) else{error="Ehhez a változathoz hiányzik a videó vagy a magyar felirat.";return}
+  player.pause();auditionPlayer.pause();playbackReview=PlaybackReview(title:title,video:file,captions:CaptionLine.parse(read(subs)))
+ }
+ func openBrandReview(){guard let result=currentBrandReview else{return};showReview(result.video,result.subtitle,"v\(result.revision) · Arculatos előzetes")}
+
  func brandTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["brand-trial",p.id,String(r.id)]){_ in}}
  func brandSample(){guard let p=project else{return};stage = .processing;launch(["brand-sample",p.id]){_ in}}
  func analyze(){guard let p=project else{return};stage = .processing;launch(["analyze",p.id]){_ in}}
@@ -274,7 +286,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func openApprovedTrial(){guard let p=project,let trial=currentTrial else{return};let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath();let file=folder.appendingPathComponent(trial.video).standardizedFileURL.resolvingSymlinksInPath();guard file.path.hasPrefix(folder.path+"/"),exists(file) else{error="A 4K-próba fájlja hiányzik.";return};NSWorkspace.shared.open(file)}
  func exportTrial(){guard let p=project,let r=activeRevision else{return};stage = .processing;launch(["export-trial",p.id,String(r.id)]){_ in}}
  func simulateDelivery(_ action:String,_ values:[String]){guard let p=project,let r=activeRevision else{return};launch(["delivery-simulation",p.id,String(r.id),action,"confirmed"]+values){_ in}}
- func openBrandMaster(){guard let p=project,let result=currentBrandMaster else{return};let folder=base.appendingPathComponent(p.id).standardizedFileURL.resolvingSymlinksInPath();let file=folder.appendingPathComponent(result.video).standardizedFileURL.resolvingSymlinksInPath();guard file.path.hasPrefix(folder.path+"/"),exists(file) else{error="Az arculatos 4K próba fájlja hiányzik.";return};NSWorkspace.shared.open(file)}
+ func openBrandMaster(){guard let result=currentBrandMaster else{return};showReview(result.video,result.subtitle,"v\(result.revision) · Arculatos 4K próba")}
+
  func renderBrandMaster(){guard let p=project,let r=activeRevision,currentTrial != nil,currentBrandReview != nil else{return};stage = .processing;launch(["brand-master-trial",p.id,String(r.id),"confirmed"]){_ in}}
  func benchmark(){guard let p=project else{return};stage = .processing;launch(["benchmark",p.id]){_ in}}
  func openTestOutput(){
@@ -367,6 +380,33 @@ struct NativePlayer:NSViewRepresentable {
  func makeNSView(context:Context)->AVPlayerView{let v=AVPlayerView();v.player=player;v.controlsStyle = .floating;return v}
  func updateNSView(_ v:AVPlayerView,context:Context){}
 }
+@MainActor final class BrandedSession:ObservableObject {
+ let player=AVPlayer()
+ @Published var position=0.0
+ private var observer:Any?
+ func open(_ url:URL){
+  stop();player.replaceCurrentItem(with:AVPlayerItem(url:url));observer=player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.25,preferredTimescale:600),queue:.main){[weak self] t in Task{@MainActor in self?.position=t.seconds.isFinite ? t.seconds:0}}
+ }
+ func stop(){player.pause();if let observer{player.removeTimeObserver(observer);self.observer=nil};player.replaceCurrentItem(with:nil);position=0}
+}
+struct BrandedPlayback:View {
+ let review:PlaybackReview;let close:()->Void
+ @StateObject private var session=BrandedSession()
+ var player:AVPlayer{session.player}
+ var position:Double{session.position}
+ var body:some View{
+  VStack(alignment:.leading,spacing:16){
+   HStack{VStack(alignment:.leading,spacing:4){Text(review.title).font(.title2.bold());Text("A megtekintett videóhoz tartozó magyar felirat · nem publikálható próba").font(.callout).foregroundStyle(.secondary)};Spacer();Button("Vissza az ellenőrzéshez",action:close).buttonStyle(.borderedProminent).keyboardShortcut(.cancelAction)}
+   HStack(alignment:.top,spacing:16){
+    VStack(alignment:.leading,spacing:10){NativePlayer(player:player).aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12));Text(review.captions.first(where:{$0.start<=position && position<$0.end})?.text ?? " ").font(.headline).frame(minHeight:56,alignment:.topLeading)}
+    VStack(alignment:.leading,spacing:10){Text("Magyar felirat").font(.headline);if review.captions.isEmpty{Text("Nincs olvasható felirat.").foregroundStyle(.secondary)};ScrollView{LazyVStack(alignment:.leading,spacing:4){ForEach(review.captions){line in Button{player.seek(to:CMTime(seconds:line.start,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)}label:{HStack(alignment:.top){Text(time(line.start)).monospacedDigit().foregroundStyle(.secondary).font(.caption);Text(line.text).font(.callout).frame(maxWidth:.infinity,alignment:.leading)}.padding(9).background(line.start<=position && position<line.end ? accent.opacity(0.15):Color.clear,in:RoundedRectangle(cornerRadius:8))}.buttonStyle(.plain)}}}}
+    .frame(width:280)
+   }
+  }.padding(24).frame(width:1000,height:620,alignment:.topLeading)
+  .onAppear{session.open(review.video)}
+  .onDisappear{session.stop()}
+ }
+}
 struct Card<Content:View>:View {
  @ViewBuilder var content:Content
  var body:some View{content.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(.primary.opacity(0.08))}}
@@ -425,6 +465,7 @@ struct StudioView:View {
    .confirmationDialog("Elkészíted a kijelölt változat 4K-próbáját?",isPresented:$m.trialApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid 4K-próba"){m.approveExportTrial()};Button("Mégsem",role:.cancel){}}message:{Text("A megtekintett változathoz tartozó eredeti képből és hangból, a magyar felirattal. Ez teszt, nem végleges arculatos videó, nem tölthető fel.") }
    .confirmationDialog("Kivágod ezt a mondatot?",isPresented:$m.editConfirmation,titleVisibility:.visible){Button("Kivágás új változatba",role:.destructive){m.applyExclusion()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvétel és a korábbi változat megmarad. A magyar feliratot az új vágáshoz igazítjuk.")}
    .confirmationDialog("Arculatos 4K technikai próba?",isPresented:$m.brandMasterApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid arculatos 4K próba"){m.renderBrandMaster()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvételekből készült 4K képet és a megtekintett arculati előzetes pontos hangját és grafikáit használjuk. Vízjeles próba; nincs feltöltés.")}
+   .sheet(item:$m.playbackReview){review in BrandedPlayback(review:review,close:{m.playbackReview=nil})}
    .sheet(isPresented:$m.comparingCamera){
     if let p=m.project,let r=m.activeRevision,let plan=r.plan,let line=m.selectedLine{
      CameraReview(project:p,plan:plan,line:line,pairs:m.cameraPairs(),folder:base.appendingPathComponent(p.id)){id in m.comparingCamera=false;m.switchCamera(id,line)}
@@ -522,7 +563,7 @@ struct StudioView:View {
    if m.legacyURL==nil,let r=m.activeRevision,let p=m.project{HStack{Text("v\(r.id) · technikai próba").font(.headline);Spacer();if p.revisions.count>1{Menu("Korábbi változat"){ForEach(p.revisions){rev in Button("v\(rev.id)"){m.restore(rev.id)}}}.disabled(m.busy)}}}
    if m.legacyURL==nil,let r=m.activeRevision,(49...79).contains(r.duration){
     Card{VStack(alignment:.leading,spacing:10){
-     Button("Pontos 60 fps idővonal újraépítése"){m.rebuildTimeline()}.disabled(m.isWorking).help("Régi technikai előzeteshez. A vágások és a felirat megmaradnak, új változat készül.")
+     if r.canonicalFPS != 60{Button("Régi előzetes időzítésének frissítése"){m.rebuildTimeline()}.disabled(m.isWorking).help("A vágások és a felirat megmaradnak, új változat készül.")}
      HStack{Label("Arculatos előzetes",systemImage:"sparkles").font(.headline);Spacer();Button(m.currentBrandProposal == nil ? "Terv előkészítése":"Terv frissítése"){m.planBrand()}.disabled(m.isWorking)}
      if let proposal=m.currentBrandProposal{
       Text("Javaslat: "+String(format:"%.1f",proposal.hookSeconds)+" mp-es nyitány · "+String(proposal.priceCount)+" ellenőrzött árjelenet · "+String(proposal.ctaCount)+" feliratkozási animáció").font(.callout)
@@ -595,7 +636,7 @@ struct StudioView:View {
      Label("v\(r.id) · Helyi piszkozat",systemImage:"doc.text").font(.headline)
      if let d=m.localPackage{
       HStack(alignment:.top,spacing:16){if d.images.indices.contains(d.chosen),let img=NSImage(contentsOf:base.appendingPathComponent(p.id).appendingPathComponent(d.images[d.chosen].path)){Image(nsImage:img).resizable().aspectRatio(16/9,contentMode:.fit).frame(width:280).clipShape(RoundedRectangle(cornerRadius:9))}
-       VStack(alignment:.leading,spacing:8){Text(d.title).font(.title3.bold());Text(d.description.isEmpty ? "A leírás még nincs megadva.":d.description).lineLimit(5);Button("Adatlap és képek szerkesztése"){m.editingPackage=true}.disabled(m.isWorking);Button("Három arculati indexkép készítése"){m.prepareVisuals()}.disabled(m.isWorking)}}
+       VStack(alignment:.leading,spacing:8){Text(d.title).font(.title3.bold());Text(d.description.isEmpty ? "A leírás még nincs megadva.":d.description).lineLimit(5);if m.packageNeedsBrandAlignment{Button("Adatlap igazítása az arculatos videóhoz"){m.alignPackageBrand()}.buttonStyle(.borderedProminent).disabled(m.isWorking)};Button("Adatlap és képek szerkesztése"){m.editingPackage=true}.disabled(m.isWorking || m.packageNeedsBrandAlignment);Button("Három arculati indexkép készítése"){m.prepareVisuals()}.disabled(m.isWorking)}}
      }else{Text("Készíts három változatlan képkockát, majd add meg az adatlapot.").foregroundStyle(.secondary);Button("Helyi adatlap előkészítése"){m.preparePackage()}.buttonStyle(.borderedProminent).disabled(m.busy)}
      Status(title:"Technikai előzetes (nem végleges)",good:true)
      if let trial=m.currentTrial{Status(title:"Jóváhagyott rövid 4K60 próba elkészült",good:true);HStack{Text(String(format:"%.1f mp feldolgozási idő",trial.seconds)).foregroundStyle(.secondary);Spacer();Button("4K-próba lejátszása"){m.openApprovedTrial()}}}
@@ -623,6 +664,8 @@ struct StudioView:View {
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
   if m.legacyURL != nil{return "Korábbi projekt · csak olvasható"}
+  if m.currentBrandMaster != nil{return "Arculatos 4K próba elkészült"}
+  if m.currentBrandReview != nil{return "Arculatos előzetes elkészült"}
   if m.activeRevision != nil{return "Technikai próba elkészült"}
   return m.project == nil ? "Kezdj egy új videót" : "Következő lépés"
  }
@@ -639,11 +682,10 @@ struct StudioView:View {
   else if m.stage == .sources{if m.selections.isEmpty && !(m.project?.assets.isEmpty ?? true){Button("Tovább a feldolgozáshoz"){m.stage = .processing}}else{Button("Importálás és technikai próba"){m.importSelected()}.disabled(m.selections.isEmpty || m.busy)}}
   else if m.stage == .processing{if m.activeRevision != nil{Button("Technikai próba megtekintése"){m.stage = .review}.disabled(m.isWorking)}else if (m.project?.assets.filter{$0.role=="video"}.count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}else{Button("Technikai vágási próba"){m.draft()}.disabled(m.isWorking || m.project?.assets.filter{$0.role=="video"}.count != 1)}}
   else if m.stage == .review,let r=m.activeRevision{
-   if (49...79).contains(r.duration) && m.currentBrandProposal==nil{Button("Arculati terv elkészítése"){m.planBrand()}.disabled(m.isWorking)}
-   else if (49...79).contains(r.duration) && m.currentBrandReview==nil{Button("Arculatos próba elkészítése"){m.renderBrandReview()}.disabled(m.isWorking)}
+   if (49...79).contains(r.duration) && m.currentBrandReview==nil{Button("Arculatos előzetes elkészítése"){m.renderBrandReview()}.disabled(m.isWorking)}
    else{Button("YouTube-adatlap"){m.stage = .details}}
   }
-  else if m.stage == .details,m.activeRevision != nil{if m.localPackage==nil{Button("Helyi adatlap előkészítése"){m.preparePackage()}.disabled(m.busy)}else if m.localPackage?.images.contains(where:{$0.kind=="brand"}) != true{Button("Arculati indexképek készítése"){m.prepareVisuals()}.disabled(m.isWorking)}else{Button("Adatlap szerkesztése"){m.editingPackage=true}.disabled(m.isWorking)}}
+  else if m.stage == .details,m.activeRevision != nil{if m.localPackage==nil{Button("Helyi adatlap előkészítése"){m.preparePackage()}.disabled(m.busy)}else if m.packageNeedsBrandAlignment{Button("Adatlap igazítása"){m.alignPackageBrand()}.disabled(m.isWorking)}else if m.localPackage?.images.contains(where:{$0.kind=="brand"}) != true{Button("Arculati indexképek készítése"){m.prepareVisuals()}.disabled(m.isWorking)}else{Button("Adatlap szerkesztése"){m.editingPackage=true}.disabled(m.isWorking)}}
   else if m.stage == .publish{Button("Vissza az adatlaphoz"){m.stage = .details}}
   else{Button("Vissza a felvételekhez"){m.stage = .sources}}
  }
