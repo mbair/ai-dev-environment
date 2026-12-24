@@ -41,8 +41,9 @@ def prepare(p,s,revision):
             dest=folder/f"thumbnail-{i+1}.jpg"
             e.command([e.BIN/"ffmpeg","-v","error","-nostdin","-n","-ss",str(t),"-i",preview,"-frames:v","1","-vf","scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2","-q:v","2",dest],capture_output=True)
             if not dest.is_file() or dest.stat().st_size==0:raise ValueError("Nem készült kép.")
-            images.append(dict(path=str(dest.relative_to(p)),seconds=round(t,3),sha256=e.digest(dest)))
-        draft=dict(id=j["id"],revision=revision,title=s["title"][:100],description="",chapters="",images=images,chosen=0,technicalOnly=True,sourceHashes={k:v["sha256"] for k,v in a.items()})
+            images.append(dict(path=str(dest.relative_to(p)),seconds=round(t,3),sha256=e.digest(dest),kind="original"))
+        from metadata_suggest import propose
+        draft=dict(id=j["id"],revision=revision,**propose(s,r),images=images,chosen=0,technicalOnly=True,sourceHashes={k:v["sha256"] for k,v in a.items()})
         e.atomic(folder/"draft.json",draft)
         s.setdefault("packages",[]).append(draft)
         j["outputs"]=[{"path":x["path"],"sha256":x["sha256"]} for x in images]
@@ -71,3 +72,67 @@ def save(p,s,revision,title,description,chapters,chosen):
     s["packages"].append(draft)
     s["decisions"].append({"kind":"localPackage","revision":revision,"id":draft["id"],"time":e.now()})
     e.save(p,s)
+
+def visuals(p,s,revision):
+    r=active(s,revision);a=artifacts(p,r)
+    old=next((x for x in reversed(s.get("packages",[])) if x["revision"]==revision),None)
+    if not old:raise ValueError("Előbb készítsd el az adatlapot.")
+    if old["sourceHashes"]!={k:v["sha256"] for k,v in a.items()}:raise ValueError("Az adatlap változata elavult.")
+    original=[x for x in old["images"] if x.get("kind","original")=="original"]
+    if len(original)!=3:raise ValueError("Három eredeti képkocka szükséges.")
+    for img in original:
+        if e.digest(e.child(p,img["path"]))!=img["sha256"]:raise ValueError("Megváltozott eredeti képkocka.")
+    source=e.ROOT/"Mac/Studio2/ThumbnailLayout.swift"
+    from price_timeline import current
+    stores=sorted({x["store"] for x in current(s,revision) if x["verified"]})
+    key=e.fingerprint(dict(revision=revision,title=old["title"],images=[x["sha256"] for x in original],stores=stores,layout=e.digest(source)))
+    if old.get("visualsKey")==key and len(old["images"])==6 and all(e.digest(e.child(p,x["path"]))==x["sha256"] for x in old["images"]):return
+    def run(j):
+        folder=e.child(p,"work/thumbnail-"+j["id"]);folder.mkdir()
+        helper=folder/"thumbnail-layout"
+        e.progress(p,s,j,"Három arculati indexkép · eredeti arc és kép változatlan",0,3)
+        e.command(["/usr/bin/swiftc","-target","arm64-apple-macos14.0","-module-cache-path",folder/"cache",source,"-o",helper],capture_output=True)
+        subtitle=" · ".join(stores[:2])
+        e.command([helper,folder/"images",old["title"],subtitle,*[e.child(p,x["path"]) for x in original]],capture_output=True)
+        branded=[]
+        for i,img in enumerate(original,1):
+            f=folder/"images"/f"brand-{i}.jpg"
+            info=e.probe(f);v=next(x for x in info["streams"] if x["codec_type"]=="video")
+            if (v["width"],v["height"])!=(1280,720) or not 0<f.stat().st_size<=2_000_000:raise ValueError("Hibás indexképméret.")
+            branded.append(dict(path=str(f.relative_to(p)),sha256=e.digest(f),seconds=img["seconds"],kind="brand",sourceHash=img["sha256"],layout=i))
+        images=original+branded
+        previous=old["images"][old["chosen"]]
+        chosen=next((i for i,x in enumerate(images) if x["sha256"]==previous["sha256"]),0)
+        draft={**old,"id":j["id"],"images":images,"chosen":chosen,"visualsKey":key}
+        # Existing saved thumbnail/metadata paths still refer to prior selection, not the new proposal.
+        for k in ("thumbnailPath","metadataPath"):draft.pop(k,None)
+        e.atomic(folder/"draft.json",draft)
+        s["packages"].append(draft)
+        j["outputs"]=[{"path":x["path"],"sha256":x["sha256"]} for x in branded]
+        e.progress(p,s,j,"Három arculati kép elkészült; válassz egyet",3,3)
+        return "Három helyi, 1280×720-as arculati javaslat. A korábbi képek és szöveg megmaradtak."
+    e.task(p,s,"package-visuals",{"key":key},run)
+
+def select_frame(p,s,revision,position_ms,slot):
+    r=active(s,revision);a=artifacts(p,r)
+    old=next((x for x in reversed(s.get("packages",[])) if x["revision"]==revision),None)
+    if not old:raise ValueError("Előbb készítsd el az adatlapot.")
+    if not 0<=slot<3 or not 0<=position_ms<round(r["duration"]*1000)-100:raise ValueError("Válassz érvényes képkockát a videón belül.")
+    if old["sourceHashes"]!={k:v["sha256"] for k,v in a.items()}:raise ValueError("Elavult változat.")
+    originals=[x for x in old["images"] if x.get("kind","original")=="original"]
+    if len(originals)!=3:raise ValueError("Három eredeti képkocka szükséges.")
+    for img in originals:
+        if e.digest(e.child(p,img["path"]))!=img["sha256"]:raise ValueError("Megváltozott eredeti kép.")
+    def run(j):
+        folder=e.child(p,"work/frame-"+j["id"]);folder.mkdir()
+        dest=folder/"frame.jpg"
+        e.command([e.BIN/"ffmpeg","-v","error","-nostdin","-n","-ss",str(position_ms/1000),"-i",e.child(p,a["technicalPreview"]["path"]),"-frames:v","1","-vf","scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2","-q:v","2",dest],capture_output=True)
+        if not dest.is_file() or dest.stat().st_size==0:raise ValueError("Nem készült kép.")
+        originals[slot]=dict(path=str(dest.relative_to(p)),seconds=position_ms/1000,sha256=e.digest(dest),kind="original")
+        draft={**old,"id":j["id"],"images":originals,"chosen":slot}
+        for k in ("thumbnailPath","metadataPath","visualsKey"):draft.pop(k,None)
+        e.atomic(folder/"draft.json",draft);s["packages"].append(draft)
+        j["outputs"]=[{"path":originals[slot]["path"],"sha256":originals[slot]["sha256"]}]
+        e.progress(p,s,j,"Kijelölt képkocka mentve; a régi változat megmaradt",1,1)
+        return "Választott képkocka mentve. Kérhetsz új arculati változatokat."
+    e.task(p,s,"package-frame",dict(draft=old["id"],position=position_ms,slot=slot),run)

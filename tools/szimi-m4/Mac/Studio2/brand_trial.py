@@ -37,11 +37,15 @@ def shift_srt(text,break_ms=4000,added=5000):
         if hi>lo:entries.append((lo,hi,"\n".join(lines[2:])))
     return "\n\n".join(f"{i}\n{e.timestamp(a)} --> {e.timestamp(b)}\n{t}" for i,(a,b,t) in enumerate(entries,1))+"\n",cross
 
-def run(p,s,revision):
+def run(p,s,revision,review=False):
     r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
     if not r:raise ValueError("A kijelölt változat már nem aktív")
     # Explicit fixture command. Never installed as normal render or upload.
-    props=trial_plan(r["duration"])
+    proposal=None
+    if review:
+        from review_brand import prepare
+        proposal=prepare(p,s,revision);props=proposal["props"]
+    else:props=trial_plan(r["duration"])
     a={x["kind"]:x for x in r["artifacts"]}
     for kind in ("technicalPreview","draftSubtitle"):
         if not a[kind]["verified"] or e.digest(e.child(p,a[kind]["path"]))!=a[kind]["sha256"]:raise ValueError("Megváltozott próbaanyag.")
@@ -91,11 +95,13 @@ def run(p,s,revision):
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",dest,"-f","null","-"],capture_output=True)
         v=next(x for x in info["streams"] if x["codec_type"]=="video");audio=next(x for x in info["streams"] if x["codec_type"]=="audio")
         if int(v["nb_frames"])!=props["duration"] or abs(float(v["duration"])-float(audio["duration"]))>.05:raise ValueError("A teljes arculati próba nem megfelelő hosszú.")
-        text,cross=shift_srt(e.child(p,a["draftSubtitle"]["path"]).read_text())
+        text,cross=shift_srt(e.child(p,a["draftSubtitle"]["path"]).read_text(),round(props["hookFrames"]*1000/60),round(props["introFrames"]*1000/60))
         srt=folder/"brand-trial.hu.srt";srt.write_text(text)
         metrics=dict(renderSeconds=round(elapsed,3),totalSeconds=round(time.monotonic()-begin,3),frames=props["duration"],crossingCaptionNeedsReview=cross,baseReused=reused,technicalOnly=True,sourceHashes={f.name:e.digest(f) for f in [*components,source,music,intro]})
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(f.relative_to(p)),sha256=e.digest(f)) for f in (dest,srt,folder/"measure.json")]
+        if proposal:
+            s.setdefault("brandReviews",[]).append(dict(revision=revision,key=proposal["key"],video=str(dest.relative_to(p)),subtitle=str(srt.relative_to(p)),videoHash=e.digest(dest),subtitleHash=e.digest(srt),seconds=metrics["totalSeconds"],technicalOnly=True))
         e.progress(p,s,j,"Arculati integrációs próba kész",3,3)
         return f"Arculati TESZT: {metrics['frames']} képkocka, {metrics['totalSeconds']} mp. Képi/hangellenőrzés és feliratkorrektúra szükséges."
-    e.task(p,s,"brand-trial",{"revision":revision,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":e.digest(music),"subtitle":a["draftSubtitle"]["sha256"]},render)
+    e.task(p,s,"brand-review" if review else "brand-trial",{"revision":revision,"proposalKey":proposal["key"] if proposal else None,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":e.digest(music),"subtitle":a["draftSubtitle"]["sha256"]},render)

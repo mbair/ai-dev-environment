@@ -449,8 +449,12 @@ def main():
     rc=sub.add_parser("receipt-record");rc.add_argument("id");rc.add_argument("asset");rc.add_argument("index",type=int)
     for arg in ("name","store","paid","quantity","unit","kind","confirmed"):rc.add_argument(arg)
     pk=sub.add_parser("package-trial");pk.add_argument("id");pk.add_argument("revision",type=int)
+    pv=sub.add_parser("package-visuals");pv.add_argument("id");pv.add_argument("revision",type=int)
+    pf=sub.add_parser("package-frame");pf.add_argument("id");pf.add_argument("revision",type=int);pf.add_argument("position",type=int);pf.add_argument("slot",type=int)
     ps=sub.add_parser("package-save");ps.add_argument("id");ps.add_argument("revision",type=int);ps.add_argument("title");ps.add_argument("description");ps.add_argument("chapters");ps.add_argument("chosen",type=int)
     bt=sub.add_parser("brand-trial");bt.add_argument("id");bt.add_argument("revision",type=int)
+    bp=sub.add_parser("brand-plan");bp.add_argument("id");bp.add_argument("revision",type=int)
+    bv=sub.add_parser("brand-review");bv.add_argument("id");bv.add_argument("revision",type=int)
     ab=sub.add_parser("audio-ab");ab.add_argument("id");ab.add_argument("picture");ab.add_argument("audio")
     pl=sub.add_parser("price-link");pl.add_argument("id");pl.add_argument("revision",type=int);pl.add_argument("row");pl.add_argument("start",type=int);pl.add_argument("end",type=int);pl.add_argument("confirmed")
     br=sub.add_parser("brand-sample");br.add_argument("id")
@@ -478,9 +482,11 @@ def main():
             import receipts
             if args.action=="receipt-scan":receipts.scan(p,s)
             else:receipts.record(p,s,args.asset,args.index,args.name,args.store,args.paid,args.quantity,args.unit,args.kind,args.confirmed)
-        elif args.action in {"package-trial","package-save"}:
+        elif args.action in {"package-trial","package-save","package-visuals","package-frame"}:
             import package_trial
             if args.action=="package-trial":package_trial.prepare(p,s,args.revision)
+            elif args.action=="package-visuals":package_trial.visuals(p,s,args.revision)
+            elif args.action=="package-frame":package_trial.select_frame(p,s,args.revision,args.position,args.slot)
             else:package_trial.save(p,s,args.revision,args.title,args.description,args.chapters,args.chosen)
         elif args.action=="audio-ab":
             import audio_ab
@@ -488,9 +494,12 @@ def main():
         elif args.action=="price-link":
             import price_timeline
             price_timeline.record(p,s,args.revision,args.row,args.start,args.end,args.confirmed)
-        elif args.action=="brand-trial":
+        elif args.action=="brand-plan":
+            import review_brand
+            review_brand.prepare(p,s,args.revision)
+        elif args.action in {"brand-trial","brand-review"}:
             import brand_trial
-            brand_trial.run(p,s,args.revision)
+            brand_trial.run(p,s,args.revision,review=args.action=="brand-review")
         elif args.action in {"export-trial","approve-trial","approved-export-trial","approve-and-export-trial"}:
             import export_trial, trial_approval
             if args.action=="approve-trial":trial_approval.approve(p,s,args.revision,export_trial.PROFILE,args.confirmation)

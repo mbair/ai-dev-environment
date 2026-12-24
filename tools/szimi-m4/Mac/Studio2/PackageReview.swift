@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-struct DraftImage:Decodable,Identifiable,Equatable {let path:String;let seconds:Double;let sha256:String;var id:String{path}}
-struct LocalPackage:Decodable,Identifiable,Equatable {let id:String;let revision:Int;let title:String;let description:String;let chapters:String;let images:[DraftImage];let chosen:Int;let technicalOnly:Bool}
+struct DraftImage:Decodable,Identifiable,Equatable {let path:String;let seconds:Double;let sha256:String;let kind:String?;var id:String{path}}
+struct LocalPackage:Decodable,Identifiable,Equatable {let id:String;let revision:Int;let title:String;let description:String;let chapters:String;let images:[DraftImage];let chosen:Int;let technicalOnly:Bool;let titleAlternatives:[String]?;let suggestionNote:String?}
 final class PackageForm:ObservableObject {
  @Published var title=""
  @Published var description=""
@@ -21,12 +21,14 @@ struct PackageReviewView:View {
      if draft.images.indices.contains(form.chosen),let img=NSImage(contentsOf:folder.appendingPathComponent(draft.images[form.chosen].path)){Image(nsImage:img).resizable().aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:10))}
      Text(form.title).font(.headline)
      Text("Beauty by Szimi").font(.caption).foregroundStyle(.secondary)
-     HStack{ForEach(Array(draft.images.enumerated()),id:\.offset){i,img in Button{form.chosen=i}label:{VStack(spacing:4){if let ns=NSImage(contentsOf:folder.appendingPathComponent(img.path)){Image(nsImage:ns).resizable().aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:5))};Text(String(format:"%.1f mp",img.seconds)).font(.caption);if form.chosen==i{Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)}}}.buttonStyle(.plain)}}
-     Text("Három változatlan videóképkocka. A kész, márkázott indexkép még nincs jóváhagyva.").font(.caption).foregroundStyle(.secondary)
+     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:8){ForEach(Array(draft.images.enumerated()),id:\.offset){i,img in Button{form.chosen=i}label:{VStack(spacing:4){if let ns=NSImage(contentsOf:folder.appendingPathComponent(img.path)){Image(nsImage:ns).resizable().aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:5))};Text((img.kind=="brand" ? "Arculat · ":"")+String(format:"%.1f mp",img.seconds)).font(.caption);if form.chosen==i{Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)}}}.buttonStyle(.plain)}}
+     Text("Eredeti képkockák és az elérhető arculati javaslatok. A választott indexképet mentéskor rögzítjük.").font(.caption).foregroundStyle(.secondary)
     }.frame(width:330)
     VStack(alignment:.leading,spacing:8){
      Text("Cím").font(.headline);TextField("Videó címe",text:$form.title).textFieldStyle(.roundedBorder)
      Text("\(form.title.count)/100").font(.caption).foregroundStyle(form.title.count>100 ? Color.orange : Color.secondary)
+     if let choices=draft.titleAlternatives,choices.count>1{Menu("Címjavaslatok"){ForEach(choices,id:\.self){title in Button(title){form.title=title}}}}
+     if let note=draft.suggestionNote{Text(note).font(.caption).foregroundStyle(.secondary)}
      Text("Leírás").font(.headline);TextEditor(text:$form.description).frame(height:110).border(.secondary.opacity(0.25))
      Text("Fejezetek (opcionális)").font(.headline);TextEditor(text:$form.chapters).frame(height:90).border(.secondary.opacity(0.25))
      Text("Példa: 0:00 Bevezetés. A nyilvános fejezetekhez legalább három, egyenként tíz másodperces rész kell.").font(.caption).foregroundStyle(.secondary)
