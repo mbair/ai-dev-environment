@@ -2,9 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"; dev="${1:?Add meg a külön fejlesztői mappát}"
-mkdir -p "$dev/projects" "$dev/cache"
+# Project/cache and the executable bundle may live on different volumes.
+# File Provider can attach disallowed FinderInfo after signing, so release
+# candidate builds should use a verified local non-synced bundle root.
+bundle_root="${2:-$dev}"
+mkdir -p "$dev/projects" "$dev/cache" "$bundle_root"
 stamp="$(date +%Y%m%d%H%M%S)"
-app="$dev/Szimi Studio 2-$stamp.app"
+app="$bundle_root/Szimi Studio 2-$stamp.app"
+[[ ! -e "$app" ]] || { echo "A build célja már létezik: $app" >&2; exit 1; }
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$dev/cache" Mac/Studio2/Studio.swift Mac/Studio2/DeviceImport.swift Mac/Studio2/ReceiptReview.swift Mac/Studio2/PackageReview.swift Mac/Studio2/PriceLinkView.swift Mac/Studio2/CameraReview.swift Mac/Studio2/DeliverySimulation.swift Mac/Scenes.swift -o "$app/Contents/MacOS/Studio2"
 bash Mac/build-icon.sh "$app"
@@ -32,4 +37,15 @@ for attempt in 1 2 3; do
   if [[ "$attempt" == 3 ]]; then echo "A fejlesztői csomag aláírása nem sikerült." >&2; exit 1; fi
   sleep 1
 done
+if [[ "$bundle_root" != "$dev" ]]; then
+  # Persist a signed archive in the project workspace instead of a potentially
+  # File-Provider-mutated executable bundle. Never overwrite another candidate.
+  archive="$dev/Szimi Studio 2-$stamp.zip"
+  [[ ! -e "$archive" ]] || { echo "Az archívum már létezik." >&2; exit 1; }
+  /usr/bin/ditto -c -k --keepParent --norsrc "$app" "$archive"
+  restore="$(mktemp -d "${TMPDIR:-/tmp}/studio-bundle-restore-XXXXXX")"
+  /usr/bin/ditto -x -k "$archive" "$restore"
+  codesign --verify --deep --strict "$restore/$(basename "$app")"
+  echo "Ellenőrzött archívum: $archive"
+fi
 echo "$app"
