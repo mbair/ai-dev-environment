@@ -2,6 +2,14 @@
 
 Szimi kiválasztja a felvételeket. A Studio elkészíti az első vágást, csak a bizonytalan pontokat mutatja meg, majd az elfogadott változatból összeállítja a YouTube-csomagot. Szimi a videó tartalmáról és nyilvánosságáról dönt. A technikai sorrendre az alkalmazás figyel.
 
+## Szimi Studio 2.0 – a G0–G9 minden lépésére érvényes alapelv
+
+A Studio minden olyan feladatot helyben, az M4-en végezzen, amely így megbízhatóan megoldható. Ez a helyi AI-modellekre is vonatkozik. Az import, a szinkronizálás, a beszédfelismerés, a blokkfelismerés, a képkockák előválogatása és a renderelés külső AI-hívás nélkül működjön.
+
+Ha egy döntéshez felhős AI szükséges, a Studio kizárólag a közvetlen ChatGPT-kapcsolatot (Direct AI) használja. Csak az adott döntéshez szükséges részletet küldje el, az eredményt helyben ellenőrizze. Ha a kapcsolat nem érhető el, maradjon elérhető a kézi helyi út. A Studio ne váltson automatikusan Codex agentre vagy külön díjazású API-ra.
+
+A fejlesztői próbákban szimulált kapcsolattal ellenőrizd, hogy a helyi lépések nulla külső AI-hívást indítanak, és a felhős feladatok kizárólag a közvetlen kapcsolatot használják.
+
 ## Másolható Goal
 
 > Valósítsd meg a Szimi Studio natív macOS-fejlesztését a csatolt Szimi Studio terv G0–G9 lépései szerint. Ez az irányadó verzió, a helyi SOL-TERV.md részleges munkapéldány lehet. Olvasd végig a tervet és az érintett projektutasításokat. Először őrizd meg a Gitből hiányzó helyi funkciókat. Haladj sorrendben, minden kapunál mérj, tesztelj és rögzíts folytatási pontot. Működő, összeépített alkalmazást adj át a Macen. Az éles epizódok csak olvasható referenciák. Ne törölj adatot, ne indíts valódi teljes epizódexportot, fizetős szolgáltatást, külső AI-adatküldést vagy éles YouTube-műveletet a fejlesztői próbában. Csak valóban szükséges hozzáférésnél vagy tartalmi döntésnél kérj segítséget. Az ellenőrizetlen részt jelöld nyitottnak. Dokumentáld a bizonyítékokat és a visszaállítást.
