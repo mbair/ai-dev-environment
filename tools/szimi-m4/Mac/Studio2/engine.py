@@ -147,8 +147,10 @@ def import_one(p, s, source, expected_hash=None):
     duration=check_media(dst,info) if ext in VIDEO else 0
     tags=info.get("format",{}).get("tags",{})
     device=tags.get("com.apple.quicktime.model",tags.get("model","Ismeretlen"))
+    from source_catalog import capture_date,groups
     if ext in VIDEO:s["activeRevision"]=None
-    s["assets"].append(dict(id=h,sha256=h,path=local,name=src.name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,duration=duration,media=info.get("streams",[]),verified=True))
+    s["assets"].append(dict(id=h,sha256=h,path=local,name=src.name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,captureDate=capture_date(tags),duration=duration,media=info.get("streams",[]),verified=True))
+    s["sourceGroups"]=groups(s["assets"])
     save(p,s)
 
 def finish(p,s,j,status,detail):

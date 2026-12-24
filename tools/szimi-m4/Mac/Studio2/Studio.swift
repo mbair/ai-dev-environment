@@ -48,7 +48,8 @@ struct CaptionLine:Identifiable,Equatable{
   }
  }
 }
-struct Asset:Decodable,Identifiable,Equatable { let id:String; let name:String;let path:String;let role:String;let device:String;let size:Int64;let duration:Double;let verified:Bool }
+struct SourceGroup:Decodable,Equatable {let ids:[String];let names:[String];let durationSeconds:Double;let gapSeconds:[Double];let requiresReview:Bool}
+struct Asset:Decodable,Identifiable,Equatable { let captureDate:String?; let id:String; let name:String;let path:String;let role:String;let device:String;let size:Int64;let duration:Double;let verified:Bool }
 struct JobOutput:Decodable,Equatable {let path:String;let sha256:String}
 struct ASRCheckpoint:Decodable,Equatable {let reused:Bool;let seconds:Double}
 struct PreviewCheckpoint:Decodable,Equatable {let sections:Int;let cachedSections:Int}
@@ -70,7 +71,7 @@ struct PlaybackReview:Identifiable {let id=UUID();let title:String;let video:URL
 struct AudioAudit:Decodable,Equatable {let lufs:Double;let truePeakDBTP:Double;let rangeLU:Double;let passed:Bool}
 struct BrandMaster:Decodable,Equatable {let audioAudit:AudioAudit?;let videoHash:String?;let subtitleHash:String?;let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
 struct BrandReview:Decodable,Equatable {let audioAudit:AudioAudit?;let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let videoHash:String?}
-struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?;let brandMasters:[BrandMaster]?}
+struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let sourceGroups:[SourceGroup]?;let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?;let brandMasters:[BrandMaster]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
  var final:URL {project.appendingPathComponent("Final-v\(id)/Haul-v\(id)-4K60.mp4")}
@@ -538,6 +539,18 @@ struct StudioView:View {
      ForEach(m.selections,id:\.self){u in HStack{Image(systemName:"doc");Text(u.lastPathComponent);Spacer();Button{m.selections.removeAll{$0==u}}label:{Image(systemName:"minus.circle")}.buttonStyle(.plain).accessibilityLabel("Eltávolítás")}}
     }}
     Card{VStack(alignment:.leading,spacing:12){Text("Ellenőrzött helyi fájlok").font(.headline);if p.assets.isEmpty{Text("Még nincs importált anyag.").foregroundStyle(.secondary)};ForEach(p.assets){a in HStack{Image(systemName:a.role=="video" ? "video":"doc.text.viewfinder");VStack(alignment:.leading){Text(a.name).fontWeight(.medium);Text(a.role=="video" ? "\(time(a.duration)) · \(a.device)" : "Blokkfotó-jelölt").font(.caption).foregroundStyle(.secondary)};Spacer();Text(size(a.size)).foregroundStyle(.secondary);Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)}}}}
+    if let groups=p.sourceGroups,!groups.isEmpty{
+     Card{VStack(alignment:.leading,spacing:9){
+      Label("Valószínűleg összetartozó felvételek",systemImage:"film.stack").font(.headline)
+      ForEach(Array(groups.enumerated()),id:\.offset){_,g in
+       VStack(alignment:.leading,spacing:3){
+        Text(g.names.joined(separator:" · ")).font(.callout.weight(.medium))
+        Text("\(g.names.count) klip · összesen "+time(g.durationSeconds)).font(.caption).foregroundStyle(.secondary)
+       }
+      }
+      Text("A fájlsorrend és a kamera ideje alapján javaslat. Nem fűzzük össze automatikusan; a folytonosságot még ellenőrizni kell.").font(.caption).foregroundStyle(.secondary)
+     }}
+    }
    }else{Card{Text("Hozz létre egy új videót a kezdéshez.")}}
   }
  }
