@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../.."
 py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_engine.py
 "$py" Mac/Studio2/test_restore.py
+"$py" Mac/Studio2/test_verify_dock.py
 "$py" Mac/Studio2/test_source_catalog.py
 "$py" Mac/Studio2/test_asr_checkpoint.py
 "$py" Mac/Studio2/test_editorial.py

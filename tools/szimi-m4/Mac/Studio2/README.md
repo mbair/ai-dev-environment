@@ -132,3 +132,19 @@ codesign --verify --deep --strict "$stage/Szimi Studio 2.app"
 A dev változót a használt tesztprojekt- és gyorsítótár-gyökérre kell állítani. A dock kapcsoló állandó nevet és külön hu.beautybyszimi.desktop.preview azonosítót ad. A build nem telepít és nem ír felül korábbi példányt. A visszaellenőrzött ZIP a dev mappában marad. A csomag géphez kötött konfigurációt tartalmaz. Ne tedd Gitbe.
 
 Csak ellenőrzött, tétlen állapotban frissíts. Az Alkalmazások mappában a Szimi Studio 2.app az állandó cél. A frissítéshez mindig ugyanezt a nevet és azonosítót használd, a korábbi változatot az ellenőrzött archívumban őrizd meg. Frissítés után ellenőrizd a telepített példány aláírását, a Dock célját, az indulást, a tényleges projektet és az újranyitást. A korábbi Szimi Studio.app külön alkalmazás marad. Ha vissza kell térni hozzá, rögzítsd újra az eredeti alkalmazást, és őrizd meg az új projektmappát. Az ideiglenes buildet soha ne rögzítsd.
+
+### Telepítés utáni Dock-ellenőrzés
+
+Minden Dock-frissítés után futtasd a Studio gyökeréből, a buildhez használt dev mappával.
+
+```sh
+.hang/bin/python Mac/Studio2/verify_dock.py "$dev"
+```
+
+A próba csak olvas. A legújabb dátumozott Dock-archívummal összehasonlítja a telepített verziót, a futtatható állományt, az ikont, a konfigurációt és az aláírás erőforrásait. Ellenőrzi a kódaláírást és a projektmappát. A Dock rögzített elemeiben a pontos helyet és a csomagazonosítót együtt vizsgálja. A legutóbbi alkalmazások listáját figyelmen kívül hagyja.
+
+- 0 esetén egyetlen megfelelő Studio-indító van.
+- 1 esetén a telepítés eltér vagy nem ellenőrizhető. Az eredeti alkalmazás megmarad.
+- 2 esetén a csomag ellenőrzött, de külön vizsgáld meg a rögzített ikonokat. Az eredeti Studio mellett végzett párhuzamos próba is ezt az eredményt adja. A teljes kiadás előtt ezt rendezni kell.
+
+Ezután külön indítsd el a Dockról a megőrizni kívánt változatot. A beállítások bal alsó sarkában ellenőrizd a készítési időt. Az offline teszt az ikonhibákat elkülönített tesztadatokkal vizsgálja, a Mac tényleges beállításait nem módosítja.

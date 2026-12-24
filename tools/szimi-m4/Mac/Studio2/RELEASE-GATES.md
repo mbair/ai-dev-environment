@@ -1,6 +1,6 @@
 # Studio 2 — kiadási ellenőrzőlista
 
-A STUDIO-GOAL.md az irányadó. Ez a rövid ellenőrzőlista nem jelenti a teljes terv lezárását. Az új program külön fejlesztői alkalmazás; a korábbi Studio, Dock-hivatkozás, meglévő epizódok és éles YouTube-kapcsolat változatlan. Minden média és tesztbizonyíték helyben marad.
+A STUDIO-GOAL.md az irányadó. Ez a rövid ellenőrzőlista nem jelenti a teljes terv lezárását. Az új program külön fejlesztői alkalmazás. A korábbi Studio, a meglévő epizódok és az éles YouTube-kapcsolat megmaradnak. A Dock ellenőrzését az adott telepítésnél külön dokumentáljuk. Minden média és tesztbizonyíték helyben marad.
 
 | Kapu | Igazolt rész | Nyitott kiadási feltétel |
 |---|---|---|
@@ -246,3 +246,12 @@ A korábbi kiadási állapothoz képest külön, állandó azonosítójú Studio
 - A verify-studio.sh futásakor 159 Python-teszt, az SRT-ellenőrzés és a Swift-próbák sikerültek. Külön tesztek fedik a beállítások mentését, az ütközést, a sablonokat, a forrásszűrést, a hardverfelderítést és a régi előzetesek sorrendjét. A valódi projekt olvasási próbája öt változatot talált v5-től v1-ig.
 - A helyi tesztprojekt szerkesztője csak a mentési feladat sikere után zárul be. A cím, leírás és teljes hossz Unicode-határértékeinek próbája sikerült. A korábbi Haul szerkesztője továbbra is külön piszkozatba ment.
 - A beállítások ismételt megnyitása, a gyors lapváltás és a lejátszás aszinkron folytatása kiadási ellenőrzési pont. A tesztprojektekben az USB-másolás fizikai iPhone-próbája külön szükséges. A csatornaellenőrzés és a helyi beállítások nem indíthatnak feltöltést.
+
+### Natív telepítés, beállítások és a régi Haul ellenőrzése · 2026-12-24
+
+- Az Alkalmazások mappába került Szimi Studio 2 fejlesztői változat (15:06) aláírása érvényes. Öt ellenőrzött fájl tartalma egyezik az archivált példánnyal. A régi program megmaradt. Az eredeti tétlen alkalmazás szabályos bezárása után csak a Studio 2 futott.
+- A Finderből indítva és újranyitva is a Haul v5 töltődött be. Az előzetes, a magyar feliratkereső és a végleges 4K60 elérhetősége megjelent. A hét beállítási lap kiválasztható. A tíz helyi eszköz- és mappaellenőrzés elérhetőséget jelzett. Ez nem új sebességmérés.
+- A mentett 10 másodperces léptetés újranyitás után működött. A próba után az eredeti 5 másodpercet mentettük és ellenőriztük. A fogaskerék és a billentyűparancs is megnyitotta a beállításokat.
+- A G9 H referencia négy fájljának mérete és SHA-256 lenyomata egyezik a korábbi helyi naplóval. A végleges HEVC videó 64 950 képkocka, 3840 × 2160, 60 fps, a hang és a kép hossza egyaránt 1082,5 másodperc. A magyar SRT 378 egymást nem átfedő, a videóba beleférő bejegyzést tartalmaz. A próba nem végzett új teljes dekódolást vagy feltöltést.
+- A verify-studio.sh 168 Python-tesztje, az SRT-ellenőrzés és a Swift-próbák sikerültek. A kilenc új teszt az archívum, az aláírás és a Dock eltéréseit ellenőrzi.
+- Nyitott maradt a két indítóikon és a Dockról végzett hidegindítás próbája. Az új rögzített indító célja helyes, az eredeti ikon is rögzítve maradt. A helyi ellenőrző ezt 2-es kóddal jelzi. A fizikai USB-próba és a Szimivel végzett használati próba továbbra is nyitott. Ez a fejlesztői telepítés nem zárja le a G9-et.

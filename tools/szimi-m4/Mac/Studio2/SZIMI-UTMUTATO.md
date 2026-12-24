@@ -44,7 +44,7 @@ Ha két kamerával dolgozol, a főhangot mindig a felvétel alapján válaszd ki
 
 Az USB-listában névre is kereshetsz. A szűrőváltáskor elrejtett tételek kikerülnek a kijelölésből. Ellenőrizd a darabszámot és a méretet a másolás előtt. Ha a helyi fájloknál más szűrőt választasz, az csak a következő hozzáadásra vonatkozik. A már kiválasztott fájlok külön látszanak, a mínusz gombbal veheted ki őket a listából.
 
-A Dockhoz készült fejlesztői alkalmazás neve **Szimi Studio 2**. A beállítások bal alsó sarkában látható a verzió készítési ideje. Az első Szimi Studiót a **Haladó** lapon találod.
+Ha két bordó S ikont látsz a Dockon, vidd föléjük a mutatót. A **Szimi Studio 2** nevűt nyisd meg. Az új változatban a felső sorban öt lépés van. A fogaskerékkel vagy a ⌘ és a vessző együttes lenyomásával nyithatod meg a Beállításokat. A beállítások bal alsó sarkában látható a verzió készítési ideje. Az első Szimi Studiót a **Haladó** lapon találod.
 
 ### A használati próba célja
 Egy új felvétellel, magyarázat nélkül járd végig a felvételektől az előzetesig. Külön mérjük az aktív kezelési időt, a segítségkéréseket és a félreértéseket. Mondd el saját szavaiddal, melyik fájl van a Macen, mit jelent a privát és mit a nyilvános állapot. Adj 1–5 értékelést és egy konkrét javítási ötletet. Nem kell az éles feltöltést kipróbálnod.
