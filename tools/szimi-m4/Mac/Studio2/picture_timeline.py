@@ -36,6 +36,14 @@ def make_switch(p,s,plan,camera,start,end):
         retained.extend(dict(range=r,asset=camera,sha256=alt["sha256"],ratio=ratio,offset=offset,coverage=list(bounds)) for r in ranges)
     return {**plan,"pictureSwitches":sorted(retained,key=lambda x:x["range"])}
 
+def retained_switches(plan,spans):
+    """Prune picture decisions outside all retained source occurrences."""
+    kept=e.merged_ranges(spans)
+    return [{**item,"range":[max(lo,a),min(hi,b)]}
+            for item in plan.get("pictureSwitches",[])
+            for lo,hi in [item["range"]]
+            for a,b in kept if max(lo,a)<min(hi,b)]
+
 def validate(p,s,plan):
     entries=plan.get("pictureSwitches",[]);assets={}
     previous=-1

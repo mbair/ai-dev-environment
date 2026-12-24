@@ -359,6 +359,9 @@ def edit(p,s,revision,start,end):
     if not parent or s["activeRevision"]!=revision: raise ValueError("A kijelölt változat már nem aktív")
     plan=parent["plan"]; spans,removed=exclusion(plan["spans"],start,end)
     newplan={**plan,"spans":spans,"excluded":merged_ranges(plan["excluded"]+removed)}
+    if "pictureSwitches" in plan:
+        from picture_timeline import retained_switches
+        newplan["pictureSwitches"]=retained_switches(plan,spans)
     revise_picture(p,s,parent,newplan,"edit",removed)
 
 def switch_picture(p,s,revision,camera,start,end,confirmation):

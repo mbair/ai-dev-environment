@@ -24,6 +24,13 @@ class TimelineTest(unittest.TestCase):
    plan=t.make_switch(None,None,self.plan,"b",1000,4000)
   plan["spans"]=[[0,1500],[3500,5000],[7000,10000]]
   self.assertEqual([(a,b) for a,b,c,_,_ in t.segments(plan) if c=="b"],[(1000,1500),(3500,4000)])
+ def test_prune_removed_camera_decisions(self):
+  with patch.object(t,"select_pair",return_value=({"sha256":"hash"},1.,0.,(0,10000))):
+   plan=t.make_switch(None,None,self.plan,"b",1000,4000)
+  self.assertEqual(t.retained_switches(plan,[[0,1000],[4000,5000]]),[])
+  kept=t.retained_switches(plan,[[0,1500],[3500,5000],[0,1500]])
+  self.assertEqual([x["range"] for x in kept],[[1000,1500],[3500,4000]])
+  self.assertEqual(plan["pictureSwitches"][0]["range"],[1000,4000])
  def test_verified_alternative_bytes_and_bounds(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d);file=p/"alt.mp4";file.write_bytes(b"fixture")
