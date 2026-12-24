@@ -457,7 +457,12 @@ struct StudioView:View {
  var body:some View{
   VStack(spacing:0){
    HStack(spacing:20){
-    VStack(alignment:.leading,spacing:3){Text("Beauty by Szimi").font(.system(size:25,weight:.bold,design:.serif)).foregroundStyle(brand);Text("Videóstúdió").font(.subheadline).foregroundStyle(.secondary)}
+    HStack(spacing:12){
+     if let url=Bundle.main.url(forResource:"SzimiStudio",withExtension:"icns"),let logo=NSImage(contentsOf:url){
+      Image(nsImage:logo).resizable().aspectRatio(contentMode:.fit).frame(width:52,height:52).accessibilityHidden(true)
+     }
+     VStack(alignment:.leading,spacing:3){Text("Beauty by Szimi").font(.system(size:25,weight:.bold,design:.serif)).foregroundStyle(brand);Text("Videóstúdió").font(.subheadline).foregroundStyle(.secondary)}
+    }.fixedSize(horizontal:true,vertical:false)
     Spacer()
     Menu{ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
     Button{m.creating=true}label:{Label("Új videó",systemImage:"plus")}.disabled(m.busy)
