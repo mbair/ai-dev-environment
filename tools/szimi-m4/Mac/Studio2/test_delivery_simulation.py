@@ -26,6 +26,12 @@ class Simulation(unittest.TestCase):
  def test_master_hash_binding(self):
   (self.p/"v.mp4").write_bytes(b"mock-file");(self.p/"v.srt").write_bytes(b"mock-srt")
   self.s["brandProposals"]=[dict(revision=1,key="k")];self.s["brandMasters"]=[dict(revision=1,key="k",video="v.mp4",subtitle="v.srt",videoHash=e.digest(self.p/"v.mp4"),subtitleHash=e.digest(self.p/"v.srt"))]
+  with self.assertRaisesRegex(ValueError,"közösen ellenőrizve"):self.do("private",["no","no","no","yes"])
+  self.assertIsNone(m.record_for(self.s,1))
+  self.s["brandReviews"]=[dict(revision=1,key="k",alphaAuditPassed=True,videoHash="review",graphicHashes={"a":"hash"},alphaProfile="profile")]
+  self.s["brandMasters"][0].update(alphaAuditPassed=True,reviewVideoHash="review",graphicHashes={"a":"other"},alphaProfile="profile")
+  with self.assertRaisesRegex(ValueError,"nem azonosak"):self.do("private",["no","no","no","yes"])
+  self.s["brandMasters"][0]["graphicHashes"]={"a":"hash"}
   self.do("private",["no","no","no","yes"]);(self.p/"v.srt").write_bytes(b"changed")
   with self.assertRaises(ValueError):self.do("public",["yes"]*4)
   self.do("reset",[])

@@ -15,7 +15,7 @@ def exact_review(p,s,revision):
     proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==revision and not x.get("stale")),None)
     if not proposal or proposal["evidenceHash"]!=e.fingerprint(current(s,revision)):raise ValueError("Az arculati terv vagy árak megváltoztak.")
     review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==revision and x["key"]==proposal["key"]),None)
-    if not review:raise ValueError("Az aktuális arculati előzetes még hiányzik.")
+    if not review or review.get("alphaAuditPassed") is not True:raise ValueError("Előbb az ellenőrzött grafikai rétegekkel készült arculati előzetes szükséges.")
     approval=require(p,s,revision,PROFILE)
     body=next((x for x in reversed(s.get("trialExports",[])) if x["revision"]==revision and x["approval"]==approval),None)
     if not body:raise ValueError("Előbb az eredeti forrásokból készült rövid 4K-próba szükséges.")
@@ -104,6 +104,26 @@ def clip(p,folder,ev,snapshot_key,env,poll):
     check_clip(target,ev["frames"],ev["kind"]);e.atomic(manifest,dict(key=key,file=target.name,sha256=e.digest(target)))
     return target,False
 
+def compose_args(plan,source,intro,files,audio,width,height):
+    """Identical timed layers at either output resolution; audio copied unchanged."""
+    args=[e.BIN/"ffmpeg","-nostdin","-v","error","-progress","pipe:1","-nostats","-n","-i",source,"-i",intro,"-i",source,"-f","lavfi","-i",f"color=c=0x453b36:s={width}x{height}:r=60:d=6"]
+    for ev in plan["events"]:args+=["-i",files[ev["key"]]]
+    args+=["-i",audio,"-filter_complex_threads","3","-filter_complex",m.filter_graph(plan,width,height),"-map","[final]","-map",f"{4+len(plan['events'])}:a:0","-c:a","copy"]
+    if width==3840:args+=["-c:v","hevc_videotoolbox","-allow_sw","0","-bf","0","-b:v","45M","-tag:v","hvc1"]
+    elif width==1280:args+=["-c:v","h264_videotoolbox","-allow_sw","0","-bf","0","-b:v","6M"]
+    else:raise ValueError("Ismeretlen próbafelbontás.")
+    return [*args,"-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-color_primaries","bt709","-colorspace","bt709","-color_trc","bt709","-movflags","+faststart"]
+
+def graphic_hashes(files):
+    return {k:e.digest(v) for k,v in files.items()}
+
+def verify_shared_graphics(review,files):
+    if review.get("alphaAuditPassed") is not True or review.get("alphaProfile")!=ALPHA_PROFILE or review.get("graphicHashes")!=graphic_hashes(files):
+        raise ValueError("A 4K grafikai rétegei nem azonosak az ellenőrzött előzetessel. Készíts új előzetest.")
+
+def audio_hash(path):
+    return e.command([e.BIN/"ffmpeg","-v","error","-i",path,"-map","0:a:0","-c","copy","-f","hash","-hash","sha256","-"],capture_output=True).stdout
+
 def run(p,s,revision,confirmation):
     if confirmation!="confirmed":raise ValueError("Külön arculatos 4K-próba jóváhagyása szükséges.")
     plan,body,review,snapshot,snapshot_key=exact_review(p,s,revision)
@@ -129,9 +149,8 @@ def run(p,s,revision,confirmation):
         e.progress(p,s,j,"Forrásból készült 4K kép és átlátszó grafikák összefűzése",graphics,total)
         # Exact reviewed body, original intro, body remainder, solid closing canvas.
         source=e.child(p,body["video"]);audio=e.child(p,review["video"])
-        args=[e.BIN/"ffmpeg","-nostdin","-v","error","-progress","pipe:1","-nostats","-n","-i",source,"-i",snapshot/"public/intro.mp4","-i",source,"-f","lavfi","-i","color=c=0x453b36:s=3840x2160:r=60:d=6"]
-        for ev in plan["events"]:args+=["-i",files[ev["key"]]]
-        args+=["-i",audio,"-filter_complex_threads","3","-filter_complex",m.filter_graph(plan),"-map","[final]","-map",f"{4+len(plan['events'])}:a:0","-c:a","copy","-c:v","hevc_videotoolbox","-allow_sw","0","-bf","0","-b:v","45M","-tag:v","hvc1","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-color_primaries","bt709","-colorspace","bt709","-color_trc","bt709","-movflags","+faststart"]
+        verify_shared_graphics(review,files)
+        args=compose_args(plan,source,snapshot/"public/intro.mp4",files,audio,3840,2160)
         target=folder/"4K60-ARCULATI-TECHNICAL-NOT-PUBLISHABLE.mp4"
         def encoding(n,elapsed):
             eta=round(elapsed*(plan["frames"]-n)/max(n,1)) if n>=30 else None
@@ -143,7 +162,6 @@ def run(p,s,revision,confirmation):
         v=next(x for x in data["streams"] if x["codec_type"]=="video");a=next(x for x in data["streams"] if x["codec_type"]=="audio")
         diff=abs(float(v["duration"])-float(a["duration"]))
         if diff>.05:raise ValueError("A 4K kép és az előzetes hangja eltér.")
-        def audio_hash(path):return e.command([e.BIN/"ffmpeg","-v","error","-i",path,"-map","0:a:0","-c","copy","-f","hash","-hash","sha256","-"],capture_output=True).stdout
         if audio_hash(target)!=audio_hash(audio):raise ValueError("Megváltozott a jóváhagyott előzetes hangja.")
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",target,"-f","null","-"],capture_output=True)
         subtitle=folder/"4K60-ARCULATI-TECHNICAL.hu.srt";shutil.copyfile(e.child(p,review["subtitle"]),subtitle)
@@ -151,7 +169,7 @@ def run(p,s,revision,confirmation):
         metrics=dict(technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
-        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,alphaAuditPassed=True))
+        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))
         e.progress(p,s,j,"Arculatos 4K technikai próba ellenőrizve",total,total)
         return "Arculatos 4K próba elkészült. Fejlesztői vízjel, nem publikálható."
     e.task(p,s,"brand-master-trial",dict(request=request,attempt=uuid.uuid4().hex),work)

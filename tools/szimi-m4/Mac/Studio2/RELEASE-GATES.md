@@ -1,0 +1,31 @@
+# Studio 2 — kiadási ellenőrzőlista
+
+A STUDIO-GOAL.md az irányadó. Ez a rövid ellenőrzőlista nem jelenti a teljes terv lezárását. Az új program külön fejlesztői alkalmazás; a korábbi Studio, Dock-hivatkozás, meglévő epizódok és éles YouTube-kapcsolat változatlan. Minden média és tesztbizonyíték helyben marad.
+
+| Kapu | Igazolt rész | Nyitott kiadási feltétel |
+|---|---|---|
+| G0 | Mentési és elkülönített build; ellenőrzött visszamásolt bundle | Teljes kiadás előtti új mentés és helyreállítási próba |
+| G1 | Projektazonosító, atomi állapot, leválasztott zárt munkasor | Újraindítás utáni automatikus helyreállás és teljes hibamátrix |
+| G2 | Natív ötállomásos felület, régi v5 olvasása, verziók | Teljes felbontás/hozzáférhetőség és felhasználói teszt |
+| G3 | Helyi fájlimport, Vision OCR, képi/hang szinkronjavaslat | Valódi USB iPhone/SD átvitel és két tényleges kamera végponttól végpontig |
+| G4 | Natív MLX magyar átírás, VideoToolbox előzetes, szerkesztett idővonal | Új teljes epizód automatikus tartalmi vágása és minőségi kontrollja |
+| G5 | Ár-, CTA- és arculati validátorok, eredeti sablonok; alpha audit szükséges | Valódi felső nézet és árkártyák, stabil képi/hang egyezés; új epizód |
+| G6 | Revíziózott kivágás és feliratjavítás; forrásidő és AAC ellenőrzés | Összetett montázskizárás, minden helyi módosítás, ellenőrzött AI-javaslat |
+| G7 | Natív rövid HEVC 4K60, cache/packet-grid ellenőrzés, explicit jóváhagyás | Azonos ellenőrzött grafika az előzetesben és masterben; megszakítási próba |
+| G8 | Helyi adatlap és három indexkép, tartós mock privát/public állapot | Teljes ellenőrzött csomag, adapter-integráció; éles feltöltés külön döntés |
+| G9 | Offline tesztek, izolált natív részpróbák, régi v5 regresszió | Minden A–I eset, eltérő új anyag, Szimi kezelési próba, visszaállítható kiadás |
+
+## Grafikai egyezés
+Az arculati előzetes csak alpha-audittal kerül az aktuális elfogadható jelöltek közé. A sparse grafikai ProRes-alpha cache profilját és a klipfájlok SHA256 lenyomatait rögzítjük. A 720p és 4K ugyanazt a képkocka-idővonalat és grafikai fájlokat használja; a 4K az eredeti forrásból készült testet, az előzetes AAC csomagjait és feliratát kapja. Régi auditálatlan master, eltérő vagy sérült grafika, illetve másik előzeteshez készült master nem lehet készre jelölt csomag. A mock sem tekinti ezeket teljes arculati próbának. Az alpha-minimum ellenőrzése nem helyettesíti a vizuális auditot vagy a feliratkorrektúrát.
+
+## Kiadás előtt
+1. Az offline ellenőrzőszkript és a külön aláírt build sikeres.
+2. Új, eltérő tartalmú 60–90 s felvétel, valódi magyar beszéd és ellenőrzött blokk; az összes A–I eset bizonyítéka.
+3. Felhasználói próba, mérve; fizikai eszközbehozatal és felső nézet ellenőrzése.
+4. Üres munkasor; ellenőrzött helyi mentés; egyező ikon, bundle ID és Dock-hivatkozás; sikeres hidegindítás.
+5. Csak külön éles döntéssel privát feltöltés, utána külön közzététel. A fejlesztői próbában egyik sem történik meg.
+
+A meghibásodott teszt és a hiányzó fizikai eszköz nem sikeres kapu.
+
+### Első új alpha-próba
+A natív Chromium SWANGLE, egyetlen renderfolyamat és 1080p60 ProRes 4444 profillal az OpeningCard (300 képkocka) és SubscribeOverlay (360 képkocka) külön klipje átment a minimum-láthatósági és hash-ellenőrzésen. A korábbi CTA 14 hiányzó képkockájával szemben az új stabil láthatósági tartományban nem volt hiányzó képkocka. A végső kompozit és vizuális audit külön ellenőrzés.

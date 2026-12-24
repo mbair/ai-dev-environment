@@ -31,19 +31,21 @@ def compile_plan(props,body_frames):
     if any(a["fromFrame"]+a["frames"]>b["fromFrame"] for a,b in zip(events,events[1:])):raise ValueError("Átfedő grafikai események.")
     return dict(schema=1,technicalOnly=True,frames=total,fps=60,width=3840,height=2160,base=base,events=events,uniqueClips=len(set(x["key"] for x in events)))
 
-def filter_graph(plan):
+def filter_graph(plan,width=3840,height=2160):
     """Four base inputs, then sparse alpha clips, then the reviewed audio input."""
+    if (width,height) not in ((3840,2160),(1280,720)):raise ValueError("Ismeretlen próbafelbontás.")
     filters=[];labels=[]
     for i,part in enumerate(plan["base"]):
         a,b=part["start"],part["end"];label=f"[b{i}]";labels.append(label)
-        filters.append(f"[{i}:v]fps=60,scale=3840:2160:force_original_aspect_ratio=decrease,pad=3840:2160:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration=0.1,trim=start_frame={a}:end_frame={b},setpts=N/(60*TB),format=yuv420p{label}")
+        filters.append(f"[{i}:v]fps=60,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration=0.1,trim=start_frame={a}:end_frame={b},setpts=N/(60*TB),format=yuv420p{label}")
     filters.append("".join(labels)+"concat=n=4:v=1:a=0,settb=1/60,setpts=N[plain]")
     current="plain"
     for i,ev in enumerate(plan["events"]):
         at=ev["fromFrame"];end=at+ev["frames"]-1;label=f"ov{i}";out=f"c{i}"
-        filters.append(f"[{4+i}:v]fps=60,scale=3840:2160:flags=lanczos,format=yuva420p,settb=1/60,setpts=N+{at}[{label}]")
+        filters.append(f"[{4+i}:v]fps=60,scale={width}:{height}:flags=lanczos,format=yuva420p,settb=1/60,setpts=N+{at}[{label}]")
         filters.append(f"[{current}][{label}]overlay=eof_action=pass:repeatlast=0:enable='gte(t,({at}-0.5)/60)*lt(t,({end+0.5})/60)'[{out}]")
         current=out
     # The trial retains an unmistakable watermark, even though no footage is upscaled from 720p.
-    filters.append(f"[{current}]drawtext=text='FEJLESZTOI 4K PROBA - NEM PUBLIKALHATO':fontfile=/System/Library/Fonts/Supplemental/Arial.ttf:fontsize=44:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=28:y=28,format=yuv420p[final]")
+    label='4K PROBA' if width==3840 else '720P ELOZETES'
+    filters.append(f"[{current}]drawtext=text='FEJLESZTOI {label} - NEM PUBLIKALHATO':fontfile=/System/Library/Fonts/Supplemental/Arial.ttf:fontsize={44 if width==3840 else 20}:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=28:y=28,format=yuv420p[final]")
     return ";".join(filters)

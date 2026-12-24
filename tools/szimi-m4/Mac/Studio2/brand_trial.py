@@ -137,11 +137,30 @@ def run(p,s,revision,review=False):
         e.atomic(folder/"base-manifest.json",{"key":key,"sha256":e.digest(base)})
         elapsed=time.monotonic()-begin
         e.progress(p,s,j,"Zene halkítása és hangkeverés",props["duration"]+1,props["duration"]+3)
-        dest=folder/"brand-trial-NOT-PUBLISHABLE.mp4"
+        dest=folder/("audio-reference-NOT-PUBLISHABLE.mp4" if proposal else "brand-trial-NOT-PUBLISHABLE.mp4")
         # Music bed is ducked from the actual speech/effects mix; one final loudness pass.
         graph="[0:a]asplit=2[voice][side];[1:a]volume=0.075[music];[music][side]sidechaincompress=threshold=0.025:ratio=4:attack=15:release=450[duck];[voice][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=duration="+str(props["duration"]/60)+",asetpts=PTS-STARTPTS[a]"
         if e.digest(music)!=music_hash:raise ValueError("A háttérzene a render közben megváltozott.")
         e.command([e.BIN/"ffmpeg","-v","error","-nostdin","-n","-i",base,"-stream_loop","-1","-i",music,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",dest],capture_output=True)
+        checked={}
+        if proposal:
+            import master_plan as master
+            import branded_master_trial as shared
+            plan=master.compile_plan(props,props["bodyFrames"])
+            files={}
+            for ev in plan["events"]:
+                if ev["key"] in files:continue
+                def update(n,elapsed):
+                    e.progress(p,s,j,f"Ellenőrzött grafika {len(files)+1}/{plan['uniqueClips']}: {n}/{ev['frames']}",props["duration"]+1,props["duration"]+3)
+                path,_=shared.clip(p,folder,ev,key,env,update);files[ev["key"]]=path
+            audio_reference=dest;dest=folder/"brand-review-AUDITED-NOT-PUBLISHABLE.mp4"
+            def update(n,elapsed):
+                e.progress(p,s,j,f"Ellenőrzött 720p kép: {n}/{plan['frames']} képkocka",props["duration"]+1,props["duration"]+3)
+            args=shared.compose_args(plan,public/"body.mp4",public/"intro.mp4",files,audio_reference,1280,720)
+            shared.run_logged([*args,dest],folder/"compose-preview.log",plan["frames"],update,shared.ffmpeg_count)
+            shared.packet_grid(dest,plan["frames"])
+            if shared.audio_hash(dest)!=shared.audio_hash(audio_reference):raise ValueError("A grafikai előzetes hangja megváltozott.")
+            checked=dict(alphaAuditPassed=True,alphaProfile=shared.ALPHA_PROFILE,graphicHashes=shared.graphic_hashes(files))
         e.progress(p,s,j,"Teljes dekódolás és felirat-időzítés",props["duration"]+2,props["duration"]+3)
         info=e.probe(dest);e.check_media(dest,info)
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",dest,"-f","null","-"],capture_output=True)
@@ -156,7 +175,8 @@ def run(p,s,revision,review=False):
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(f.relative_to(p)),sha256=e.digest(f)) for f in (dest,srt,folder/"measure.json")]
         if proposal:
-            s.setdefault("brandReviews",[]).append(dict(revision=revision,key=proposal["key"],video=str(dest.relative_to(p)),subtitle=str(srt.relative_to(p)),videoHash=e.digest(dest),subtitleHash=e.digest(srt),seconds=metrics["totalSeconds"],technicalOnly=True))
+            s.setdefault("brandReviews",[]).append(dict(revision=revision,key=proposal["key"],video=str(dest.relative_to(p)),subtitle=str(srt.relative_to(p)),videoHash=e.digest(dest),subtitleHash=e.digest(srt),seconds=metrics["totalSeconds"],technicalOnly=True,**checked))
         e.progress(p,s,j,"Arculati integrációs próba kész",props["duration"]+3,props["duration"]+3)
         return f"Arculati TESZT: {metrics['frames']} képkocka, {metrics['totalSeconds']} mp. Képi/hangellenőrzés és feliratkorrektúra szükséges."
-    e.task(p,s,"brand-review" if review else "brand-trial",{"revision":revision,"proposalKey":proposal["key"] if proposal else None,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":music_hash,"subtitle":a["draftSubtitle"]["sha256"]},render)
+    from branded_master_trial import ALPHA_PROFILE
+    e.task(p,s,"brand-review" if review else "brand-trial",{"alphaProfile":ALPHA_PROFILE if review else None,"revision":revision,"proposalKey":proposal["key"] if proposal else None,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":music_hash,"subtitle":a["draftSubtitle"]["sha256"]},render)

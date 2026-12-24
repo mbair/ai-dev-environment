@@ -53,8 +53,8 @@ struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let path
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?}
 struct PlaybackReview:Identifiable {let id=UUID();let title:String;let video:URL;let captions:[CaptionLine]}
-struct BrandMaster:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?}
-struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
+struct BrandMaster:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
+struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let videoHash:String?}
 struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?;let brandMasters:[BrandMaster]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
@@ -120,10 +120,10 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var localPackage:LocalPackage?{project?.packages?.last(where:{$0.revision==project?.activeRevision})}
  var activeRevision:Revision? {project?.revisions.first{$0.id==project?.activeRevision}}
  var currentBrandProposal:BrandProposal?{project?.brandProposals?.last(where:{$0.revision==project?.activeRevision && $0.stale != true})}
- var currentBrandReview:BrandReview?{project?.brandReviews?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key})}
+ var currentBrandReview:BrandReview?{project?.brandReviews?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.alphaAuditPassed==true})}
  var currentPriceSuggestions:PriceSuggestions? {project?.priceSuggestions?.last(where:{$0.revision==project?.activeRevision && !$0.stale})}
  var currentSimulation:MockDelivery?{project?.deliverySimulations?.last(where:{$0.revision==project?.activeRevision && $0.simulationOnly && $0.archived != true})}
- var currentBrandMaster:BrandMaster?{project?.brandMasters?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.technicalOnly && $0.alphaAuditPassed==true})}
+ var currentBrandMaster:BrandMaster?{project?.brandMasters?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.technicalOnly && $0.alphaAuditPassed==true && currentBrandReview != nil && $0.reviewVideoHash==currentBrandReview?.videoHash})}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}

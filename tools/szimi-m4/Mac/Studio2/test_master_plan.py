@@ -8,6 +8,20 @@ class MasterPlan(unittest.TestCase):
   self.assertEqual(plan["frames"],4560);self.assertEqual(len(plan["events"]),6);self.assertEqual(plan["uniqueClips"],4)
   cta=next(x for x in plan["events"] if x["kind"]=="cta");self.assertIsNone(cta["props"]["opening"]);self.assertIsNone(cta["props"]["closing"])
   self.assertIn("concat=n=4",filter_graph(plan));self.assertIn("NEM PUBLIKALHATO",filter_graph(plan))
+ def test_shared_graphics(self):
+  from branded_master_trial import verify_shared_graphics,ALPHA_PROFILE,compose_args
+  import engine as e
+  p=trial_plan(65);p["ctas"]=[840,1800,3600];plan=compile_plan(p,3900)
+  graph=filter_graph(plan,1280,720)
+  self.assertIn("scale=1280:720",graph);self.assertIn("720P ELOZETES",graph);self.assertNotIn("3840:2160",graph)
+  with tempfile.TemporaryDirectory() as d:
+   f=Path(d)/"graphic";f.write_bytes(b"validated");files={ev["key"]:f for ev in plan["events"]}
+   review=dict(alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes={k:e.digest(v) for k,v in files.items()})
+   verify_shared_graphics(review,files)
+   args=compose_args(plan,f,f,files,f,1280,720)
+   self.assertIn("h264_videotoolbox",args);self.assertIn("-allow_sw",args);self.assertIn("copy",args)
+   f.write_bytes(b"changed")
+   with self.assertRaises(ValueError):verify_shared_graphics(review,files)
  def test_alpha_visibility(self):
   from branded_master_trial import verify_alpha_frames,ALPHA_SAMPLE
   data=bytearray(360*ALPHA_SAMPLE);pixel=bytes([255])*ALPHA_SAMPLE

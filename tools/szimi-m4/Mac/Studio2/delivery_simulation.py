@@ -50,6 +50,12 @@ def exact_package(s,r,p=None):
     # the mock still never receives their bytes. Older rehearsal-only projects are supported.
     proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),None)
     master=next((x for x in reversed(s.get("brandMasters",[])) if x["revision"]==r["id"] and proposal and x["key"]==proposal["key"]),None)
+    if proposal:
+        review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==r["id"] and x["key"]==proposal["key"]),None)
+        if not review or review.get("alphaAuditPassed") is not True or not master or master.get("alphaAuditPassed") is not True or not review.get("videoHash") or master.get("reviewVideoHash")!=review["videoHash"]:
+            raise ValueError("Az aktuális arculati előzetes és 4K próba még nincs közösen ellenőrizve.")
+        if not review.get("graphicHashes") or review["graphicHashes"]!=master.get("graphicHashes") or review.get("alphaProfile")!=master.get("alphaProfile"):
+            raise ValueError("Az arculati rétegek nem azonosak.")
     if master and p:
         for k in ("video","subtitle"):
             if not master.get(k+"Hash") or e.digest(e.child(p,master[k]))!=master[k+"Hash"]:raise ValueError("A 4K próbacsomag megváltozott.")
