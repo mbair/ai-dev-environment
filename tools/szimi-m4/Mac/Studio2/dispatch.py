@@ -5,7 +5,7 @@ import argparse,fcntl,json,os,re,subprocess,sys,time,uuid
 from pathlib import Path
 import engine as e
 
-ACTIONS={"create","import","prepare","draft","recover","edit","picture-switch","correct","export-trial","receipt-scan","receipt-record","package-trial","package-save","package-visuals","package-frame","brand-trial","brand-review","brand-plan","audio-ab","price-link","brand-sample","analyze","benchmark","restore","approve-trial","approved-export-trial","approve-and-export-trial"}
+ACTIONS={"create","import","prepare","draft","recover","edit","picture-switch","correct","export-trial","receipt-scan","receipt-record","package-trial","package-save","package-visuals","package-frame","brand-trial","brand-review","brand-plan","audio-ab","price-link","price-suggest","brand-sample","analyze","benchmark","restore","approve-trial","approved-export-trial","approve-and-export-trial"}
 def check(args):
     if not args or args[0] not in ACTIONS or len(args)<2 or any(not isinstance(x,str) or "\0" in x or len(x)>100000 for x in args):
         raise ValueError("Ismeretlen Studio-feladat.")

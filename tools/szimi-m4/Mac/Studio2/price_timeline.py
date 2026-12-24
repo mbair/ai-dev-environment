@@ -34,6 +34,8 @@ def record(p,s,revision,row_id,start,end,confirmation):
     if any(start<x["endMs"] and x["startMs"]<end for x in current):raise ValueError("Egy másik árkártya már szerepel ezen a jeleneten.")
     event=dict(id=e.fingerprint({"revision":revision,"row":row_id,"start":start,"end":end}),revision=revision,rowID=row_id,rowHash=e.fingerprint(row),name=row["name"],store=row["store"],startMs=start,endMs=end,unitPrice=str(paid/qty),unit=row["unit"],verified=True)
     s["priceEvents"]=[x for x in all_events if not (x["revision"]==revision and x["rowID"]==row_id)]+[event]
+    for proposal in s.get("priceSuggestions",[]):
+        if proposal["revision"]==revision:proposal["stale"]=True
     for proposal in s.get("brandProposals",[]):
         if proposal["revision"]==revision:proposal["stale"]=True
     s["decisions"].append(dict(kind="priceLink",event=event,time=e.now()))

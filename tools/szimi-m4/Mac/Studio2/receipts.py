@@ -103,6 +103,7 @@ def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
     s.setdefault("receiptRows",[]).append(row)
     if old!=row:
         for proposal in s.get("brandProposals",[]):proposal["stale"]=True
+        for proposal in s.get("priceSuggestions",[]):proposal["stale"]=True
     s["decisions"].append({"kind":"receiptVerification","before":old,"after":row,"time":e.now()})
     e.save(p,s)
     return row

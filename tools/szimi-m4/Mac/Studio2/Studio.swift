@@ -53,7 +53,7 @@ struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let path
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?}
 struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
-struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?}
+struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
  var final:URL {project.appendingPathComponent("Final-v\(id)/Haul-v\(id)-4K60.mp4")}
@@ -81,6 +81,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var reviewingReceipts=false
  @Published var editingPackage=false
  @Published var linkingPrice=false
+ @Published var chosenPriceSuggestion:PriceSuggestion?
  @Published var comparingCamera=false
  @Published var technical=false
  @Published var trialApproval=false
@@ -115,6 +116,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var activeRevision:Revision? {project?.revisions.first{$0.id==project?.activeRevision}}
  var currentBrandProposal:BrandProposal?{project?.brandProposals?.last(where:{$0.revision==project?.activeRevision && $0.stale != true})}
  var currentBrandReview:BrandReview?{project?.brandReviews?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key})}
+ var currentPriceSuggestions:PriceSuggestions? {project?.priceSuggestions?.last(where:{$0.revision==project?.activeRevision && !$0.stale})}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
@@ -238,7 +240,9 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   stage = .processing
   launch(["prepare",p.id]+selections.map(\.path)){[weak self] _ in self?.selections=[]}
  }
- func linkPrice(_ row:String,_ start:Int,_ end:Int){guard let p=project,let r=activeRevision else{return};launch(["price-link",p.id,String(r.id),row,String(start),String(end),"confirmed"]){_ in}}
+ func preparePriceSuggestions(){guard let p=project,let r=activeRevision else{return};launch(["price-suggest",p.id,String(r.id)]){_ in}}
+ func openPriceSuggestion(_ proposal:PriceSuggestion){chosenPriceSuggestion=proposal;seek(Double(proposal.startMs)/1000);player.pause();linkingPrice=true}
+ func linkPrice(_ row:String,_ start:Int,_ end:Int){guard let p=project,let r=activeRevision else{return};let regenerate=currentPriceSuggestions != nil;launch(["price-link",p.id,String(r.id),row,String(start),String(end),"confirmed"]){[weak self] _ in if regenerate{self?.preparePriceSuggestions()}}}
  func preparePackage(){guard let p=project,let r=activeRevision else{return};launch(["package-trial",p.id,String(r.id)]){[weak self] _ in self?.stage = .details}}
  func selectThumbFrame(_ slot:Int){guard let p=project,let r=activeRevision,playTime.isFinite else{return};player.pause();launch(["package-frame",p.id,String(r.id),String(Int((playTime*1000).rounded())),String(slot)]){_ in}}
  func prepareVisuals(){guard let p=project,let r=activeRevision else{return};launch(["package-visuals",p.id,String(r.id)]){_ in}}
@@ -417,7 +421,7 @@ struct StudioView:View {
    }
    .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500)}
    .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460)}
-   .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.selectedLine?.text ?? "",save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false},close:{m.linkingPrice=false})}}
+   .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.chosenPriceSuggestion?.caption ?? m.selectedLine?.text ?? "",suggestion:m.chosenPriceSuggestion,save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false;m.chosenPriceSuggestion=nil},close:{m.linkingPrice=false;m.chosenPriceSuggestion=nil})}}
    .sheet(isPresented:$m.editingPackage){if let p=m.project,let draft=m.localPackage{PackageReviewView(folder:base.appendingPathComponent(p.id),draft:draft,onSave:{title,description,chapters,chosen in m.savePackage(title,description,chapters,chosen);m.editingPackage=false},onClose:{m.editingPackage=false})}}
    .sheet(isPresented:$m.reviewingReceipts){if let p=m.project{ReceiptReviewView(projectDir:base.appendingPathComponent(p.id),assets:p.assets,report:m.receiptReport(),verified:p.receiptRows ?? [],onSave:{asset,index,name,store,paid,quantity,unit,kind,separate in m.saveReceipt(asset,index,name,store,paid,quantity,unit,kind,separate);m.reviewingReceipts=false},onClose:{m.reviewingReceipts=false})}}
    .sheet(isPresented:$m.importingDevice){if let p=m.project{DeviceImportView(folder:base.appendingPathComponent(p.id).appendingPathComponent("work/usb-"+UUID().uuidString),onImport:{urls in m.selections.append(contentsOf:urls.filter{!m.selections.contains($0)});m.importingDevice=false},onClose:{m.importingDevice=false})}}
@@ -524,8 +528,24 @@ struct StudioView:View {
      }
     }.frame(height:420)
     if m.legacyURL==nil,let p=m.project,let r=m.activeRevision,(p.receiptRows ?? []).contains(where:{$0.verified && $0.kind=="product"}){
-     Card{VStack(alignment:.leading,spacing:8){HStack{Text("Jelenetekhez kapcsolt árak").font(.headline);Spacer();Button("Ár hozzáadása ennél a jelenetnél"){m.linkingPrice=true}.disabled(m.busy || m.duration<5)}
+     Card{VStack(alignment:.leading,spacing:8){HStack{Text("Jelenetekhez kapcsolt árak").font(.headline);Spacer();Button("Ár hozzáadása ennél a jelenetnél"){m.chosenPriceSuggestion=nil;m.linkingPrice=true}.disabled(m.busy || m.duration<5)}
       ForEach((p.priceEvents ?? []).filter{$0.revision==r.id}){ev in Button{m.seek(Double(ev.startMs)/1000)}label:{HStack{Text(time(Double(ev.startMs)/1000)).monospacedDigit();Text(ev.name);Spacer();Text(ev.unitPrice+" Ft / "+ev.unit);Text("Mentett terv").font(.caption).foregroundStyle(.secondary)}}.buttonStyle(.plain)}
+      Divider()
+      HStack{Text("Javasolt termékjelenetek").font(.headline);Spacer();Button(m.currentPriceSuggestions==nil ? "Termékek keresése a beszédben":"Újrakeresés"){m.preparePriceSuggestions()}.disabled(m.isWorking)}
+      if let proposal=m.currentPriceSuggestions{
+       if proposal.items.isEmpty{Text("Nincs további egyértelmű szöveges találat. Az ár kézzel is hozzákapcsolható.").foregroundStyle(.secondary)}
+       ForEach(proposal.items){item in
+        HStack(alignment:.top,spacing:12){
+         Image(systemName:item.preferred==nil ? "questionmark.circle":"tag").foregroundStyle(.secondary)
+         VStack(alignment:.leading,spacing:4){
+          Text(time(Double(item.startMs)/1000)+" · "+item.caption).font(.callout)
+          Text(item.matches.map{$0.name+" ("+$0.store+")"}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+          if item.preferred==nil{Text("Több lehetőség vagy bizonytalan egyezés.").font(.caption).foregroundStyle(.orange)}
+         }
+         Spacer();Button("Ellenőrzöm"){m.openPriceSuggestion(item)}.disabled(m.isWorking)
+        }
+       }
+      }else{Text("A helyi magyar szövegből keresek egyezéseket a már ellenőrzött blokktermékekhez. Nem kerül ki ár jóváhagyás nélkül.").font(.caption).foregroundStyle(.secondary)}
       Text("A blokk módosítása után az árkapcsolatot újra kell ellenőrizni.").font(.caption).foregroundStyle(.secondary)
      }}
     }

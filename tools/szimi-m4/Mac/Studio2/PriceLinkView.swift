@@ -1,6 +1,9 @@
 import SwiftUI
 import Foundation
 
+struct PriceCandidate:Decodable,Identifiable,Equatable {let rowID:String;let rowHash:String;let name:String;let store:String;let paid:String;let quantity:String;let unit:String;let score:Double;var id:String{rowID}}
+struct PriceSuggestion:Decodable,Identifiable,Equatable {let id:String;let revision:Int;let startMs:Int;let endMs:Int;let caption:String;let storeHint:String?;let matches:[PriceCandidate];let preferred:String?}
+struct PriceSuggestions:Decodable,Equatable {let revision:Int;let key:String;let items:[PriceSuggestion];let stale:Bool}
 struct PriceEvent:Decodable,Identifiable,Equatable {let id:String;let revision:Int;let rowID:String;let name:String;let store:String;let startMs:Int;let endMs:Int;let unitPrice:String;let unit:String;let verified:Bool}
 final class PriceLinkForm:ObservableObject {
  @Published var row=""
@@ -10,11 +13,14 @@ final class PriceLinkForm:ObservableObject {
 }
 struct PriceLinkView:View {
  let rows:[ReceiptRow];let duration:Double;let position:Double;let caption:String
+ var suggestion:PriceSuggestion?=nil
  let save:(String,Int,Int)->Void;let close:()->Void
  @StateObject private var form=PriceLinkForm()
  private var sorted:[ReceiptRow]{
   let tokens=Set(caption.lowercased().components(separatedBy:.alphanumerics.inverted).filter{$0.count>=3})
+  let suggested=Set(suggestion?.matches.map(\.rowID) ?? [])
   return rows.sorted{a,b in
+   if suggested.contains(a.id) != suggested.contains(b.id){return suggested.contains(a.id)}
    func score(_ r:ReceiptRow)->Int{Set(r.name.lowercased().components(separatedBy:.alphanumerics.inverted).filter{$0.count>=3}).intersection(tokens).count}
    return score(a)>score(b)
   }
@@ -34,8 +40,13 @@ struct PriceLinkView:View {
    HStack{Button("Mégsem",action:close);Spacer();Button("Árkapcsolat mentése"){if let a=start,let b=end{save(form.row,a,b)}}.buttonStyle(.borderedProminent).disabled(!valid)}
    Text("A tervben mentjük; a végleges arculati render jóváhagyása külön történik.").font(.caption).foregroundStyle(.secondary)
   }.padding(24).frame(width:610).onAppear{
-   let a=min(max(0,position),max(0,duration-5))
-   form.from=String(format:"%.2f",a);form.until=String(format:"%.2f",min(duration,a+6))
+   if let suggestion{
+    form.row=suggestion.preferred ?? ""
+    form.from=String(format:"%.3f",Double(suggestion.startMs)/1000);form.until=String(format:"%.3f",Double(suggestion.endMs)/1000)
+   }else{
+    let a=min(max(0,position),max(0,duration-5))
+    form.from=String(format:"%.2f",a);form.until=String(format:"%.2f",min(duration,a+6))
+   }
   }
  }
 }

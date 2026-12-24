@@ -489,6 +489,7 @@ def main():
     bp=sub.add_parser("brand-plan");bp.add_argument("id");bp.add_argument("revision",type=int)
     bv=sub.add_parser("brand-review");bv.add_argument("id");bv.add_argument("revision",type=int)
     ab=sub.add_parser("audio-ab");ab.add_argument("id");ab.add_argument("picture");ab.add_argument("audio")
+    pg=sub.add_parser("price-suggest");pg.add_argument("id");pg.add_argument("revision",type=int)
     pl=sub.add_parser("price-link");pl.add_argument("id");pl.add_argument("revision",type=int);pl.add_argument("row");pl.add_argument("start",type=int);pl.add_argument("end",type=int);pl.add_argument("confirmed")
     br=sub.add_parser("brand-sample");br.add_argument("id")
     ana=sub.add_parser("analyze");ana.add_argument("id")
@@ -532,6 +533,9 @@ def main():
         elif args.action=="audio-ab":
             import audio_ab
             audio_ab.prepare(p,s,args.picture,args.audio)
+        elif args.action=="price-suggest":
+            import price_suggest
+            price_suggest.prepare(p,s,args.revision)
         elif args.action=="price-link":
             import price_timeline
             price_timeline.record(p,s,args.revision,args.row,args.start,args.end,args.confirmed)
