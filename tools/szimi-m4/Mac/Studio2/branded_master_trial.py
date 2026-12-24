@@ -124,11 +124,38 @@ def verify_shared_graphics(review,files):
 def audio_hash(path):
     return e.command([e.BIN/"ffmpeg","-v","error","-i",path,"-map","0:a:0","-c","copy","-f","hash","-hash","sha256","-"],capture_output=True).stdout
 
-def run(p,s,revision,confirmation):
-    if confirmation!="confirmed":raise ValueError("Külön arculatos 4K-próba jóváhagyása szükséges.")
+def verified_checkpoint(p,job,frames):
+    record=job.get("encodedCheckpoint")
+    if not isinstance(record,dict):return None
+    try:
+        if not e.re.fullmatch("[a-f0-9]{32}",job["id"]):return None
+        file=e.child(p,"work/master-brand-"+job["id"]+"/4K60-ARCULATI-TECHNICAL-NOT-PUBLISHABLE.mp4")
+        if not file.is_file() or e.digest(file)!=record["sha256"]:return None
+        frame_info(file,frames)
+        packet_grid(file,frames)
+        return file
+    except (OSError,ValueError,TypeError,KeyError,StopIteration,e.subprocess.SubprocessError):
+        return None
+
+def validate_subtitle(path,expected,frames):
+    from review_brand import cues
+    if e.digest(path)!=expected:raise ValueError("A felirat megváltozott.")
+    rows=cues(path.read_text(encoding="utf-8-sig"))
+    if not rows or rows[-1][1]>round(frames*1000/60)+1 or any(not text.strip() for _,_,text in rows):
+        raise ValueError("A felirat üres vagy túlnyúlik a videón.")
+    return len(rows)
+
+def run(p,s,revision,confirmation,resume_job=None):
+    if confirmation!=("resume" if resume_job is not None else "confirmed"):raise ValueError("Külön arculatos 4K-próba jóváhagyása szükséges.")
     plan,body,review,snapshot,snapshot_key=exact_review(p,s,revision)
     if shutil.disk_usage(p).free<15_000_000_000:raise ValueError("Legalább 15 GB szabad tárhely szükséges.")
-    request=dict(plan=plan,body=body["videoHash"],review=review["videoHash"],subtitle=review["subtitleHash"],graphics=snapshot_key,alphaProfile=ALPHA_PROFILE)
+    request=dict(revision=revision,approval=body["approval"],reviewKey=review["key"],layers=review["graphicHashes"],profile=PROFILE,graph=m.filter_graph(plan),plan=plan,body=body["videoHash"],review=review["videoHash"],subtitle=review["subtitleHash"],graphics=snapshot_key,alphaProfile=ALPHA_PROFILE)
+    previous=None
+    if resume_job is not None:
+        from export_trial import check_resume
+        check_resume(s,resume_job,"brand-master-trial",request)
+        previous=s["jobs"][-1]
+    validate_subtitle(e.child(p,review["subtitle"]),review["subtitleHash"],plan["frames"])
     def work(j):
         folder=e.child(p,"work/master-brand-"+j["id"]);folder.mkdir()
         shutil.copytree(snapshot/"src",folder/"src");(folder/"public").mkdir()
@@ -156,7 +183,12 @@ def run(p,s,revision,confirmation):
             eta=round(elapsed*(plan["frames"]-n)/max(n,1)) if n>=30 else None
             suffix=f" · kb. {eta//60} perc {eta%60} mp" if eta is not None else ""
             e.progress(p,s,j,f"4K60 kódolás: {n}/{plan['frames']} képkocka"+suffix,graphics+n,total)
-        run_logged([*args,target],folder/"compose.log",plan["frames"],encoding,ffmpeg_count)
+        prior=verified_checkpoint(p,previous,plan["frames"]) if previous else None
+        if prior:
+            shutil.copyfile(prior,target)
+            if e.digest(target)!=previous["encodedCheckpoint"]["sha256"]:raise ValueError("A másolt videó eltér.")
+        else:
+            run_logged([*args,target],folder/"compose.log",plan["frames"],encoding,ffmpeg_count)
         e.progress(p,s,j,"4K és hang ellenőrzése",total-1,total)
         data=frame_info(target,plan["frames"]);packet_grid(target,plan["frames"])
         v=next(x for x in data["streams"] if x["codec_type"]=="video");a=next(x for x in data["streams"] if x["codec_type"]=="audio")
@@ -164,13 +196,16 @@ def run(p,s,revision,confirmation):
         if diff>.05:raise ValueError("A 4K kép és az előzetes hangja eltér.")
         if audio_hash(target)!=audio_hash(audio):raise ValueError("Megváltozott a jóváhagyott előzetes hangja.")
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",target,"-f","null","-"],capture_output=True)
+        j["encodedCheckpoint"]=dict(sha256=e.digest(target))
+        e.progress(p,s,j,"Hangminőség és magyar felirat ellenőrzése",total-1,total)
         import audio_qc
         audio_audit=audio_qc.measure(target)
         e.atomic(folder/"audio-audit.json",audio_audit)
         audio_qc.gate(audio_audit)
         subtitle=folder/"4K60-ARCULATI-TECHNICAL.hu.srt";shutil.copyfile(e.child(p,review["subtitle"]),subtitle)
-        seconds=round(time.monotonic()-start,3)
-        metrics=dict(audioAudit=audio_audit,technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
+        count=validate_subtitle(subtitle,review["subtitleHash"],plan["frames"])
+        seconds=max(.001,round(time.monotonic()-start,3))
+        metrics=dict(reusedEncoding=prior is not None,bytes=target.stat().st_size,subtitleCount=count,processingFps=round(plan["frames"]/seconds,2),audioAudit=audio_audit,technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
         s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,audioAudit=audio_audit,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))

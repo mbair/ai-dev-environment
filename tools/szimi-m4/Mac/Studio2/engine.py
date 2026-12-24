@@ -177,7 +177,7 @@ def task(p,s,kind,inputs,fn):
             outputs=j.get("outputs")
             if outputs is not None and all(child(p,x["path"]).is_file() and digest(child(p,x["path"]))==x["sha256"] for x in outputs): return
     j=dict(id=uuid.uuid4().hex,projectID=s["id"],kind=kind,inputHash=key,status="running",detail="Előkészítés",done=0,total=1,updated=now())
-    if kind in {"export-trial","approved-export-trial"} and "request" in inputs:
+    if kind in {"export-trial","approved-export-trial","brand-master-trial"} and "request" in inputs:
         j["exportRevision"]=inputs["request"]["revision"]
         j["exportFingerprint"]=fingerprint(inputs["request"])
     s["jobs"].append(j); save(p,s)
@@ -584,7 +584,7 @@ def main():
     ps=sub.add_parser("package-save");ps.add_argument("id");ps.add_argument("revision",type=int);ps.add_argument("title");ps.add_argument("description");ps.add_argument("chapters");ps.add_argument("chosen",type=int)
     bt=sub.add_parser("brand-trial");bt.add_argument("id");bt.add_argument("revision",type=int)
     bp=sub.add_parser("brand-plan");bp.add_argument("id");bp.add_argument("revision",type=int)
-    bm4=sub.add_parser("brand-master-trial");bm4.add_argument("id");bm4.add_argument("revision",type=int);bm4.add_argument("confirmation")
+    bm4=sub.add_parser("brand-master-trial");bm4.add_argument("id");bm4.add_argument("revision",type=int);bm4.add_argument("confirmation");bm4.add_argument("--resume-job")
     bv=sub.add_parser("brand-review");bv.add_argument("id");bv.add_argument("revision",type=int)
     ab=sub.add_parser("audio-ab");ab.add_argument("id");ab.add_argument("picture");ab.add_argument("audio")
     pg=sub.add_parser("price-suggest");pg.add_argument("id");pg.add_argument("revision",type=int)
@@ -644,7 +644,7 @@ def main():
             review_brand.prepare(p,s,args.revision)
         elif args.action=="brand-master-trial":
             import branded_master_trial
-            branded_master_trial.run(p,s,args.revision,args.confirmation)
+            branded_master_trial.run(p,s,args.revision,args.confirmation,args.resume_job)
         elif args.action in {"brand-trial","brand-review"}:
             import brand_trial
             brand_trial.run(p,s,args.revision,review=args.action=="brand-review")

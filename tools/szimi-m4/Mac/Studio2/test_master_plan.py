@@ -3,6 +3,31 @@ from pathlib import Path
 from master_plan import compile_plan,filter_graph
 from brand_trial import trial_plan
 class MasterPlan(unittest.TestCase):
+ def test_subtitle_gate(self):
+  import engine as e
+  import branded_master_trial as m
+  with tempfile.TemporaryDirectory() as d:
+   f=Path(d)/"test.srt"
+   f.write_text("1\n00:00:00,000 --> 00:00:01,000\nŐszinte próba\n")
+   digest=e.digest(f)
+   self.assertEqual(m.validate_subtitle(f,digest,60),1)
+   with self.assertRaises(ValueError):m.validate_subtitle(f,digest,59)
+   f.write_text("1\n00:00:00,000 --> 00:00:01,000\nMásik\n")
+   with self.assertRaises(ValueError):m.validate_subtitle(f,digest,60)
+ def test_checkpoint_identity(self):
+  from unittest.mock import patch
+  import branded_master_trial as m
+  import engine as e
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);ident="a"*32
+   f=p/"work"/("master-brand-"+ident)/"4K60-ARCULATI-TECHNICAL-NOT-PUBLISHABLE.mp4"
+   f.parent.mkdir(parents=True);f.write_bytes(b"test")
+   job=dict(id=ident,encodedCheckpoint=dict(sha256=e.digest(f)))
+   with patch.object(m,"frame_info"),patch.object(m,"packet_grid"):
+    self.assertEqual(m.verified_checkpoint(p,job,60),f)
+    self.assertIsNone(m.verified_checkpoint(p,dict(job,id="../"),60))
+    f.write_bytes(b"bad!")
+    self.assertIsNone(m.verified_checkpoint(p,job,60))
  def test_sparse_reuse(self):
   p=trial_plan(65);p["ctas"]=[840,1800,3600];plan=compile_plan(p,3900)
   self.assertEqual(plan["frames"],4560);self.assertEqual(len(plan["events"]),6);self.assertEqual(plan["uniqueClips"],4)

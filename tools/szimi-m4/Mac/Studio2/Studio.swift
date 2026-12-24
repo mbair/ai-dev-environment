@@ -610,11 +610,12 @@ struct StudioView:View {
    heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
    if let j=m.currentJob,let p=m.project,let revision=j.exportRevision,
       revision==m.activeRevision?.id,j.exportFingerprint != nil,
-      ["failed","interrupted"].contains(j.status),["approved-export-trial","export-trial"].contains(j.kind){
+      ["failed","interrupted"].contains(j.status),["approved-export-trial","export-trial","brand-master-trial"].contains(j.kind){
     Card{VStack(alignment:.leading,spacing:8){
      Text("A 4K-próba félbemaradt").font(.headline)
-     Text("Ellenőrizzük a vágást és a forrásokat. Csak a hiányzó vagy sérült képszakaszokat számoljuk újra.").foregroundStyle(.secondary)
-     Button("4K-próba folytatása"){m.launch([j.kind,p.id,String(revision),"--resume-job",j.id]){_ in}}.disabled(m.isWorking)
+     let branded = j.kind=="brand-master-trial"
+     Text(branded ? "Ellenőrizzük az arculatot, a képet és a hangot. A befejezett kódolást újra felhasználjuk, a félbeszakadt kódolást újraindítjuk." : "Ellenőrizzük a vágást és a forrásokat. Csak a hiányzó vagy sérült képszakaszokat számoljuk újra.").foregroundStyle(.secondary)
+     Button(branded ? "Arculatos 4K-próba folytatása" : "4K-próba folytatása"){m.launch([j.kind,p.id,String(revision)]+(branded ? ["resume"] : [])+["--resume-job",j.id]){_ in}}.disabled(m.isWorking)
     }}
    }
    if m.awaitingJobStart{Card{VStack(alignment:.leading,spacing:12){Text("A feladat indítása").font(.headline);ProgressView();Text("A munkás visszajelzésére várok.").foregroundStyle(.secondary)}}}
