@@ -72,7 +72,15 @@ def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
     e.atomic(folder/"manifest.json",{"key":key,"frames":n,"file":file.name,"sha256":e.digest(file)})
     return file,False
 
-def render(p,s,revision,approved=False):
+def check_resume(s,job_id,kind,request):
+    job=s["jobs"][-1] if s["jobs"] else {}
+    if not (job.get("id")==job_id and job.get("projectID")==s["id"]
+            and job.get("kind")==kind and job.get("status") in ("failed","interrupted")
+            and job.get("exportRevision")==request["revision"]
+            and job.get("exportFingerprint")==e.fingerprint(request)):
+        raise ValueError("A korábbi export már nem folytatható. Ellenőrizd a kiválasztott változatot és indíts új próbát.")
+
+def render(p,s,revision,approved=False,resume_job=None):
     from trial_approval import require
     approval=require(p,s,revision,PROFILE) if approved else None
     r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
@@ -98,6 +106,8 @@ def render(p,s,revision,approved=False):
         if any(v.get(k) not in (None,"unknown","bt709") for k in ("color_space","color_transfer","color_primaries")):raise ValueError("Az alternatív kamera színterét előbb ellenőrizni kell.")
     cameras[asset["id"]]=asset
     request={"approval":approval,"revision":revision,"plan":plan,"source":asset["sha256"],"subtitle":sub["sha256"],"profile":PROFILE}
+    kind="approved-export-trial" if approved else "export-trial"
+    if resume_job is not None:check_resume(s,resume_job,kind,request)
     def run(j):
         folder=e.child(p,"work/export-trial-"+j["id"]);folder.mkdir()
         all_chunks=list(frame_chunks(plan,60));parts=[];hits=0;begin=time.monotonic()
@@ -131,4 +141,4 @@ def render(p,s,revision,approved=False):
         e.progress(p,s,j,"4K technikai próba ellenőrizve",len(parts)+2,len(parts)+2)
         return f"4K technikai próba: {sec} mp, {n} képkocka, {hits}/{len(parts)} gyorsítótárazott szakasz. Nem publikálható."
     # Explicit repeat is useful for cache recovery tests. Each output gets a unique directory.
-    e.task(p,s,"approved-export-trial" if approved else "export-trial",dict(request=request,invocation=uuid.uuid4().hex),run)
+    e.task(p,s,kind,dict(request=request,invocation=uuid.uuid4().hex),run)

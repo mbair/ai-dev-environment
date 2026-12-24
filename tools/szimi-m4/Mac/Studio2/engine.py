@@ -177,6 +177,9 @@ def task(p,s,kind,inputs,fn):
             outputs=j.get("outputs")
             if outputs is not None and all(child(p,x["path"]).is_file() and digest(child(p,x["path"]))==x["sha256"] for x in outputs): return
     j=dict(id=uuid.uuid4().hex,projectID=s["id"],kind=kind,inputHash=key,status="running",detail="Előkészítés",done=0,total=1,updated=now())
+    if kind in {"export-trial","approved-export-trial"} and "request" in inputs:
+        j["exportRevision"]=inputs["request"]["revision"]
+        j["exportFingerprint"]=fingerprint(inputs["request"])
     s["jobs"].append(j); save(p,s)
     try:
         msg=fn(j)
@@ -568,7 +571,8 @@ def main():
     co=sub.add_parser("correct");co.add_argument("id");co.add_argument("revision",type=int);co.add_argument("start",type=int);co.add_argument("end",type=int);co.add_argument("text")
     et=sub.add_parser("export-trial");et.add_argument("id");et.add_argument("revision",type=int)
     ar=sub.add_parser("approve-trial");ar.add_argument("id");ar.add_argument("revision",type=int);ar.add_argument("confirmation")
-    ax=sub.add_parser("approved-export-trial");ax.add_argument("id");ax.add_argument("revision",type=int)
+    et.add_argument("--resume-job")
+    ax=sub.add_parser("approved-export-trial");ax.add_argument("id");ax.add_argument("revision",type=int);ax.add_argument("--resume-job")
     ae=sub.add_parser("approve-and-export-trial");ae.add_argument("id");ae.add_argument("revision",type=int);ae.add_argument("confirmation")
     sc=sub.add_parser("receipt-scan");sc.add_argument("id")
     rc=sub.add_parser("receipt-record");rc.add_argument("id");rc.add_argument("asset");rc.add_argument("index",type=int)
@@ -649,7 +653,7 @@ def main():
             if args.action=="approve-trial":trial_approval.approve(p,s,args.revision,export_trial.PROFILE,args.confirmation)
             else:
                 if args.action=="approve-and-export-trial":trial_approval.approve(p,s,args.revision,export_trial.PROFILE,args.confirmation)
-                export_trial.render(p,s,args.revision,approved=args.action!="export-trial")
+                export_trial.render(p,s,args.revision,approved=args.action!="export-trial",resume_job=getattr(args,"resume_job",None))
         elif args.action=="delivery-simulation":
             import delivery_simulation
             delivery_simulation.simulate(p,s,args.revision,args.operation,args.values,args.confirmation)

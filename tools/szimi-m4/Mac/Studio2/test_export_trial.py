@@ -5,6 +5,15 @@ from unittest.mock import patch
 import export_trial as m
 import engine as e
 class ExportTrial(unittest.TestCase):
+ def test_resume_identity(self):
+  request=dict(revision=3,approval="approved",plan={"spans":[[0,3000]]},profile=m.PROFILE)
+  job=dict(id="j",projectID="p",kind="approved-export-trial",status="interrupted",exportRevision=3,exportFingerprint=e.fingerprint(request))
+  state=dict(id="p",jobs=[job])
+  m.check_resume(state,"j",job["kind"],request)
+  for change in ({"approval":None},{"revision":4},{"profile":{}},{"plan":{}}):
+   with self.assertRaises(ValueError):m.check_resume(state,"j",job["kind"],{**request,**change})
+  for change in ({"id":"other"},{"projectID":"other"},{"kind":"export-trial"},{"status":"succeeded"},{"exportFingerprint":None}):
+   with self.assertRaises(ValueError):m.check_resume(dict(id="p",jobs=[{**job,**change}]),"j",job["kind"],request)
  def test_frames(self):
   spans=[[0,5033],[8000,9211],[10000,10017]]
   self.assertEqual(sum(n for a,b,n in m.chunks(spans)),round(sum(b-a for a,b in spans)*.06))

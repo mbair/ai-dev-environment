@@ -58,7 +58,7 @@ struct JobOutput:Decodable,Equatable {let path:String;let sha256:String}
 struct ASRCheckpoint:Decodable,Equatable {let reused:Bool;let seconds:Double}
 struct PreviewCheckpoint:Decodable,Equatable {let sections:Int;let cachedSections:Int}
 struct StorageBudget:Decodable,Equatable {let copyBytes:Int64;let workingBytes:Int64;let requiredBytes:Int64;let availableBytes:Int64;let uniqueNew:Int}
-struct Job:Decodable,Identifiable,Equatable {let storageBudget:StorageBudget?;let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
+struct Job:Decodable,Identifiable,Equatable {let exportRevision:Int?;let exportFingerprint:String?;let storageBudget:StorageBudget?;let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
 struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
 struct Revision:Decodable,Identifiable,Equatable {let inputHash:String?;let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool;let canonicalFPS:Int?}
@@ -608,6 +608,15 @@ struct StudioView:View {
  var processing:some View{
   VStack(alignment:.leading,spacing:18){
    heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
+   if let j=m.currentJob,let p=m.project,let revision=j.exportRevision,
+      revision==m.activeRevision?.id,j.exportFingerprint != nil,
+      ["failed","interrupted"].contains(j.status),["approved-export-trial","export-trial"].contains(j.kind){
+    Card{VStack(alignment:.leading,spacing:8){
+     Text("A 4K-próba félbemaradt").font(.headline)
+     Text("Ellenőrizzük a vágást és a forrásokat. Csak a hiányzó vagy sérült képszakaszokat számoljuk újra.").foregroundStyle(.secondary)
+     Button("4K-próba folytatása"){m.launch([j.kind,p.id,String(revision),"--resume-job",j.id]){_ in}}.disabled(m.isWorking)
+    }}
+   }
    if m.awaitingJobStart{Card{VStack(alignment:.leading,spacing:12){Text("A feladat indítása").font(.headline);ProgressView();Text("A munkás visszajelzésére várok.").foregroundStyle(.secondary)}}}
    else if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy && !m.workerBusy,let p=m.project,!projectLockHeld(base.appendingPathComponent(p.id)){Button("Megszakadt feladat ellenőrzése"){m.recover()}};if let a=j.asrCheckpoint{Label(a.reused ? "Ellenőrzött átirat újrahasználva":"Új magyar átirat elkészült",systemImage:"checkmark.circle").foregroundStyle(.secondary)};if let c=j.previewCheckpoint{Text("\(c.cachedSections) / \(c.sections) képszakasz újrahasználva").font(.callout).foregroundStyle(.secondary)};if let b=j.storageBudget{Text(b.uniqueNew==0 ? "A kijelölt fájlok már megvannak és ellenőrzöttek." : "Becsült tárhelyigény: "+size(b.requiredBytes)+" · szabad: "+size(b.availableBytes)).font(.callout).foregroundStyle(.secondary)};if m.canResumeDraft{Text("Folytatáskor az ellenőrzött részek megmaradnak, csak a szükséges feldolgozás fut újra.").foregroundStyle(.secondary)};if j.status=="succeeded",["brand-sample","brand-trial","brand-review","brand-master-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
    else{Card{Text("Még nincs feldolgozási feladat.")}}
