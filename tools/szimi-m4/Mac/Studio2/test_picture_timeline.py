@@ -40,6 +40,15 @@ class TimelineTest(unittest.TestCase):
   self.assertIn("atrim=end_sample=384000,asetpts=N/SR/TB",graph)
   self.assertIn("atrim=end_sample=1272800",t.audio_graph([[38490,65000]],1591))
   self.assertNotIn("apad",graph)
+ def test_continuous_short_tail_stays_in_previous_chunk(self):
+  plan={"asset":"a","spans":[[0,75054]]}
+  chunks=list(t.frame_chunks(plan,60))
+  self.assertEqual(len(chunks),15)
+  self.assertEqual(chunks[-1][:3],(70000,75054,303))
+  self.assertEqual(sum(r[2] for r in chunks),4503)
+  # Never merge across a separately chosen camera or source interval.
+  cut={"asset":"a","spans":[[0,5000],[75000,75054]]}
+  self.assertEqual([(a,b) for a,b,*_ in t.frame_chunks(cut,60)],[(0,5000),(75000,75054)])
  def test_drift_frame_counts(self):
   with patch.object(t,"select_pair",return_value=({"sha256":"hash"},1.002,-.45,(0,10000))):
    plan=t.make_switch(None,None,self.plan,"b",2001,4999)

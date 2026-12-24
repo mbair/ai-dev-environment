@@ -568,7 +568,17 @@ struct StudioView:View {
      }
     }}
    }
-   Card{VStack(alignment:.leading,spacing:10){Text("Mit végez el a jelenlegi motor?").font(.headline);Status(title:"Ellenőrzött másolás és forrásleltár",good:!(m.project?.assets.isEmpty ?? true));Status(title:"Magyar helyi átirat, nyers OCR és technikai vágás",good:m.activeRevision != nil);Status(title:"Teljes arculati és termékáras előzetes",good:false);Text("A próba nem helyettesíti a jóváhagyott grafikákat, árakat és szinkronizálást. Több kamera esetén előbb a hangok összevetése készül.").foregroundStyle(.secondary)}}
+   Card{VStack(alignment:.leading,spacing:10){
+    Text("A kiválasztott változat állapota").font(.headline)
+    Status(title:"Ellenőrzött helyi források",good:!(m.project?.assets.isEmpty ?? true) && m.project?.assets.allSatisfy(\.verified)==true)
+    Status(title:"Magyar átirat és technikai előzetes",good:m.activeRevision != nil)
+    if m.project?.assets.contains(where:{$0.role=="receiptCandidate"}) == true{
+     Status(title:"Blokkfotók beolvasása",good:m.project?.receiptScan != nil)
+    }
+    Status(title:"Ellenőrzött arculati próba",good:m.currentBrandReview != nil)
+    Status(title:"4K arculati próba",good:m.currentBrandMaster != nil)
+    Text("A technikai és arculati próbák nem publikálhatók. A termékárak és a tartalom jóváhagyása külön szükséges.").foregroundStyle(.secondary)
+   }}
   }
  }
  var review:some View{
@@ -703,7 +713,14 @@ struct StudioView:View {
    if m.stage == .publish{Button("Vissza az előzeteshez"){m.stage = .review}}
    else{Button(m.stage == .review ? "YouTube-adatlap" : m.stage == .details ? "Közzététel ellenőrzése":"Előzetes megtekintése"){m.stage=m.stage == .review ? .details : m.stage == .details ? .publish : .review}}
   }else if m.project==nil{Button("Új videó"){m.creating=true}}
-  else if m.stage == .sources{if m.selections.isEmpty && !(m.project?.assets.isEmpty ?? true){Button("Tovább a feldolgozáshoz"){m.stage = .processing}}else{Button("Importálás és technikai próba"){m.importSelected()}.disabled(m.selections.isEmpty || m.busy)}}
+  else if m.stage == .sources{
+   if m.selections.isEmpty && !(m.project?.assets.isEmpty ?? true){
+    if m.activeRevision != nil{Button("Előzetes megtekintése"){m.stage = .review}.disabled(m.isWorking)}
+    else if m.project?.assets.filter({$0.role=="video"}).count == 1{Button("Magyar átirat és előzetes indítása"){m.draft()}.disabled(m.isWorking)}
+    else if (m.project?.assets.filter({$0.role=="video"}).count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}
+    else{Button("Tovább a blokkfotókhoz"){m.stage = .processing}.disabled(m.isWorking)}
+   }else{Button("Importálás és technikai próba"){m.importSelected()}.disabled(m.selections.isEmpty || m.isWorking)}
+  }
   else if m.stage == .processing{if m.activeRevision != nil{Button("Technikai próba megtekintése"){m.stage = .review}.disabled(m.isWorking)}else if (m.project?.assets.filter{$0.role=="video"}.count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}else{Button("Technikai vágási próba"){m.draft()}.disabled(m.isWorking || m.project?.assets.filter{$0.role=="video"}.count != 1)}}
   else if m.stage == .review,let r=m.activeRevision{
    if (49...79).contains(r.duration) && m.currentBrandReview==nil{Button("Arculatos előzetes elkészítése"){m.renderBrandReview()}.disabled(m.isWorking)}

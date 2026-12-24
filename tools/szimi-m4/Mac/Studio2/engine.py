@@ -143,7 +143,7 @@ def task(p,s,kind,inputs,fn):
         j.setdefault("outputs",[])
         finish(p,s,j,"succeeded",msg)
     except Exception as e:
-        finish(p,s,j,"failed",str(e)[:800]); raise
+        finish(p,s,j,"failed",(str(e) or f"Váratlan feldolgozási hiba: {type(e).__name__}. A korábbi változat megmaradt.")[:800]); raise
 
 def import_files(p,s,paths):
     # Repeated selection is always reverified; no reliance on source paths alone.

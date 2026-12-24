@@ -92,6 +92,10 @@ class StudioTest(unittest.TestCase):
   self.assertIn("Helyes név",e.captions(seg,[[0,2500]]))
   self.assertNotIn("Helyes név",e.captions(seg,[[2500,5000]]))
   with self.assertRaises(ValueError):e.correct(self.p,self.s,1,1000,2000,"Régi")
+ def test_empty_exception_is_visible(self):
+  def fail(_):raise StopIteration()
+  with self.assertRaises(StopIteration):e.task(self.p,self.s,"demo",{},fail)
+  self.assertIn("StopIteration",e.load(self.p)["jobs"][-1]["detail"])
  def test_task(self):
   fn=lambda j:"ok"
   e.task(self.p,self.s,"test",{"a":1},fn)

@@ -74,6 +74,10 @@ def frame_chunks(plan,fps,limit=5000):
     for a,b,asset,ratio,offset in segments(plan):
         while a<b:
             end=min(b,a+limit)
+            # Avoid a sub-half-second isolated seek at the end of a continuous
+            # source interval. A short tail can contain no decodable frame at
+            # the requested demux timestamp even though the source is valid.
+            if 0<b-end<min(500,limit):end=b
             frames=round((elapsed+end-a)*fps/1000)-round(elapsed*fps/1000)
             if frames>0:yield a,end,frames,asset,ratio,offset
             elapsed+=end-a;a=end
@@ -112,7 +116,8 @@ def preview(p,s,plan,out,audio_source=None,prior_audio=None):
             error=(exc.stderr or b"").decode(errors="replace")
             if "cannot create compression session" in error:raise RuntimeError("A VideoToolbox hardveres kódoló most nem elérhető. A korábbi változat sértetlen; próbáld újra a natív alkalmazásból.") from exc
             raise RuntimeError("A kameraváltási képszakasz nem renderelhető; a korábbi változat megmaradt.") from exc
-        v=next(x for x in e.probe(path)["streams"] if x["codec_type"]=="video")
+        v=next((x for x in e.probe(path)["streams"] if x["codec_type"]=="video"),None)
+        if v is None:raise ValueError(f"A képszakasz nem tartalmaz dekódolható videót ({a}–{b} ms). Az eredeti megmaradt.")
         if int(v.get("nb_frames",0))!=n:raise ValueError("Hibás kameraváltási képkockaszám.")
         from export_trial import packet_grid
         packet_grid(path,n,strict=False)
