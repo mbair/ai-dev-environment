@@ -281,6 +281,21 @@ def edit(p,s,revision,start,end):
     parent=next((r for r in s["revisions"] if r["id"]==revision),None)
     if not parent or s["activeRevision"]!=revision: raise ValueError("A kijelölt változat már nem aktív")
     plan=parent["plan"]; spans,removed=exclusion(plan["spans"],start,end)
+    newplan={**plan,"spans":spans,"excluded":plan["excluded"]+removed}
+    revise_picture(p,s,parent,newplan,"edit",removed)
+
+def switch_picture(p,s,revision,camera,start,end,confirmation):
+    from picture_timeline import make_switch
+    if confirmation!="confirmed":raise ValueError("A képi szinkront előbb ellenőrizd.")
+    parent=next((r for r in s["revisions"] if r["id"]==revision and s["activeRevision"]==revision),None)
+    if not parent:raise ValueError("A kijelölt változat már nem aktív")
+    if sum(b-a for a,b in parent["plan"]["spans"])>90000:raise ValueError("Csak rövid technikai próba.")
+    plan=make_switch(p,s,parent["plan"],camera,start,end)
+    if plan==parent["plan"]:raise ValueError("Nincs változás a képi idővonalon.")
+    revise_picture(p,s,parent,plan,"picture-switch",{"camera":camera,"start":start,"end":end})
+
+def revise_picture(p,s,parent,newplan,kind,detail):
+    revision=parent["id"];plan=parent["plan"];spans=newplan["spans"]
     asset=next(a for a in s["assets"] if a["id"]==plan["asset"])
     source=child(p,asset["path"])
     if digest(source)!=asset["sha256"]: raise ValueError("A forrás megváltozott")
@@ -289,24 +304,37 @@ def edit(p,s,revision,start,end):
     alternate=validate_aligned(p,s,plan)
     prior=child(p,transcript_path)
     transcript=json.loads(prior.read_text())
-    newplan={**plan,"spans":spans,"excluded":plan["excluded"]+removed}
     def run(j):
         rev=max(r["id"] for r in s["revisions"])+1
         folder=child(p,f"revisions/v{rev}-{j['id'][:8]}");folder.mkdir()
         atomic(folder/"plan.json",newplan)
-        progress(p,s,j,"Kivágás alkalmazása az eredeti képhez és hanghoz",0,3)
+        progress(p,s,j,"Kamerakép váltása · a hang változatlan" if kind=="picture-switch" else "Kivágás alkalmazása az eredeti képhez és hanghoz",0,3)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
-        begin=time.monotonic(); info=encode(p,source,spans,mp4,"review",audio_source=alternate)
+        begin=time.monotonic()
+        if newplan.get("pictureSwitches") or kind=="picture-switch":
+            from picture_timeline import preview
+            prior_audio=None
+            if kind=="picture-switch":
+                original=next(x for x in parent["artifacts"] if x["kind"]=="technicalPreview" and x.get("verified"))
+                prior_audio=child(p,original["path"])
+                if digest(prior_audio)!=original["sha256"]:raise ValueError("A jóváhagyott hangot tartalmazó előzetes megváltozott.")
+            info=preview(p,s,newplan,mp4,audio_source=alternate,prior_audio=prior_audio)
+        else:info=encode(p,source,spans,mp4,"review",audio_source=alternate)
         progress(p,s,j,"Felirattartományok frissítése",1,3)
-        srt.write_text(captions(transcript["segments"],spans,newplan["excluded"]),encoding="utf-8")
+        if kind=="picture-switch":
+            previous_sub=next(x for x in parent["artifacts"] if x["kind"]=="draftSubtitle" and x.get("verified"))
+            f=child(p,previous_sub["path"])
+            if digest(f)!=previous_sub["sha256"]:raise ValueError("Megváltozott a felirat.")
+            shutil.copyfile(f,srt)
+        else:srt.write_text(captions(transcript["segments"],spans,newplan["excluded"]),encoding="utf-8")
         artifacts=[dict(kind=k,path=str(f.relative_to(p)),size=f.stat().st_size,sha256=digest(f),verified=True) for k,f in [("technicalPreview",mp4),("draftSubtitle",srt)]]
         s["revisions"].append(dict(id=rev,parent=revision,plan=newplan,inputHash=fingerprint(newplan),artifacts=artifacts,renderSeconds=round(time.monotonic()-begin,2),duration=float(info["format"]["duration"]),contentApproved=False,transcript=transcript_path))
         s["activeRevision"]=rev
         j["outputs"]=artifacts
-        s["decisions"].append(dict(kind="exclude",revision=revision,result=rev,source=removed,time=now()))
+        s["decisions"].append(dict(kind="exclude" if kind=="edit" else kind,revision=revision,result=rev,source=detail,time=now()))
         progress(p,s,j,"Új változat ellenőrizve · a korábbi megmaradt",3,3)
-        return "Kivágás elkészült; ellenőrizd a vágáshatárokat és a feliratot."
-    task(p,s,"edit",{"parent":revision,"plan":newplan},run)
+        return "Új változat elkészült; ellenőrizd a kép és hang folytonosságát és a feliratot."
+    task(p,s,kind,{"parent":revision,"plan":newplan},run)
 
 def correct(p,s,revision,start,end,text):
     parent=next((r for r in s["revisions"] if r["id"]==revision),None)
@@ -444,6 +472,7 @@ def main():
     dr=sub.add_parser("draft"); dr.add_argument("id"); dr.add_argument("--source"); dr.add_argument("--audio");dr.add_argument("--sync-confirmation")
     rec=sub.add_parser("recover"); rec.add_argument("id")
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
+    sw=sub.add_parser("picture-switch");sw.add_argument("id");sw.add_argument("revision",type=int);sw.add_argument("camera");sw.add_argument("start",type=int);sw.add_argument("end",type=int);sw.add_argument("confirmation")
     co=sub.add_parser("correct");co.add_argument("id");co.add_argument("revision",type=int);co.add_argument("start",type=int);co.add_argument("end",type=int);co.add_argument("text")
     et=sub.add_parser("export-trial");et.add_argument("id");et.add_argument("revision",type=int)
     ar=sub.add_parser("approve-trial");ar.add_argument("id");ar.add_argument("revision",type=int);ar.add_argument("confirmation")
@@ -521,6 +550,7 @@ def main():
         elif args.action=="brand-sample": brand_sample(p,s)
         elif args.action=="benchmark": benchmark(p,s)
         elif args.action=="analyze": analyze(p,s)
+        elif args.action=="picture-switch": switch_picture(p,s,args.revision,args.camera,args.start,args.end,args.confirmation)
         elif args.action=="edit": edit(p,s,args.revision,args.start,args.end)
         elif args.action=="correct": correct(p,s,args.revision,args.start,args.end,args.text)
         elif args.action=="restore": restore(p,s,args.revision)

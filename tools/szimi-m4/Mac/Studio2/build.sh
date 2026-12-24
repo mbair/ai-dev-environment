@@ -6,7 +6,7 @@ mkdir -p "$dev/projects" "$dev/cache"
 stamp="$(date +%Y%m%d%H%M%S)"
 app="$dev/Szimi Studio 2-$stamp.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$dev/cache" Mac/Studio2/Studio.swift Mac/Studio2/DeviceImport.swift Mac/Studio2/ReceiptReview.swift Mac/Studio2/PackageReview.swift Mac/Studio2/PriceLinkView.swift Mac/Scenes.swift -o "$app/Contents/MacOS/Studio2"
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$dev/cache" Mac/Studio2/Studio.swift Mac/Studio2/DeviceImport.swift Mac/Studio2/ReceiptReview.swift Mac/Studio2/PackageReview.swift Mac/Studio2/PriceLinkView.swift Mac/Studio2/CameraReview.swift Mac/Scenes.swift -o "$app/Contents/MacOS/Studio2"
 bash Mac/build-icon.sh "$app"
 cat > "$app/Contents/Info.plist" <<'PL'
 <?xml version="1.0" encoding="UTF-8"?>

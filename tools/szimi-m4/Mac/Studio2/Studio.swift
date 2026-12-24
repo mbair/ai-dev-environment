@@ -45,6 +45,8 @@ struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verifie
 struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
 struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool}
 struct PictureEvidence:Decodable,Equatable {let first:String;let second:String;let suggestedPicture:String?}
+struct CameraSync:Decodable,Equatable {let first:String;let second:String;let strongCorrelation:Bool?;let offsetSeconds:Double?;let drift:Double?;let maxResidualSeconds:Double?;let points:[[Double]]?}
+struct CameraSyncReport:Decodable {let sync:[CameraSync]}
 struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;let pairs:Int;let pictureEvidence:[PictureEvidence]?;let pictureWarnings:Int?}
 struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clippedFraction:Double;let sha256:String}
 struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
@@ -79,6 +81,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var reviewingReceipts=false
  @Published var editingPackage=false
  @Published var linkingPrice=false
+ @Published var comparingCamera=false
  @Published var technical=false
  @Published var trialApproval=false
  @Published var selections:[URL]=[]
@@ -219,6 +222,15 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func setSubtitle(_ value:String){subtitle=value;lines=CaptionLine.parse(value);selectedLine=nil}
  func applyExclusion(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};stage = .processing;launch(["edit",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded()))]){_ in}}
+ func cameraPairs()->[CameraSync]{
+  guard let p=project,let report=p.analysis,let data=try? Data(contentsOf:base.appendingPathComponent(p.id).appendingPathComponent(report.path)),let decoded=try? JSONDecoder().decode(CameraSyncReport.self,from:data) else{return []}
+  return decoded.sync.filter{$0.strongCorrelation==true && ($0.maxResidualSeconds ?? 1)<1/60 && $0.points?.count==3 && ($0.points?.allSatisfy{$0.count==3 && $0[2]>=0.35} ?? false)}
+ }
+ func switchCamera(_ camera:String,_ line:CaptionLine){
+  guard let p=project,let r=activeRevision else{return}
+  player.pause();stage = .processing
+  launch(["picture-switch",p.id,String(r.id),camera,String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded())),"confirmed"]){_ in}
+ }
  func correctCaption(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};launch(["correct",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded())),correctedText]){_ in}}
  func restore(_ rev:Int){guard let p=project else{return};launch(["restore",p.id,String(rev)]){_ in}}
  func importSelected(){
@@ -398,6 +410,11 @@ struct StudioView:View {
 
    .confirmationDialog("Elkészíted a kijelölt változat 4K-próbáját?",isPresented:$m.trialApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid 4K-próba"){m.approveExportTrial()};Button("Mégsem",role:.cancel){}}message:{Text("A megtekintett változathoz tartozó eredeti képből és hangból, a magyar felirattal. Ez teszt, nem végleges arculatos videó, nem tölthető fel.") }
    .confirmationDialog("Kivágod ezt a mondatot?",isPresented:$m.editConfirmation,titleVisibility:.visible){Button("Kivágás új változatba",role:.destructive){m.applyExclusion()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvétel és a korábbi változat megmarad. A magyar feliratot az új vágáshoz igazítjuk.")}
+   .sheet(isPresented:$m.comparingCamera){
+    if let p=m.project,let r=m.activeRevision,let plan=r.plan,let line=m.selectedLine{
+     CameraReview(project:p,plan:plan,line:line,pairs:m.cameraPairs(),folder:base.appendingPathComponent(p.id)){id in m.comparingCamera=false;m.switchCamera(id,line)}
+    }
+   }
    .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500)}
    .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460)}
    .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.selectedLine?.text ?? "",save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false},close:{m.linkingPrice=false})}}
@@ -515,7 +532,7 @@ struct StudioView:View {
     if m.legacyURL==nil,m.localPackage != nil{
      Card{HStack{VStack(alignment:.leading,spacing:4){Text("Ez legyen az indexkép?").font(.headline);Text("Állítsd meg a videót egy előnyös pillanatban. A képkocka eredeti marad, az arculati képek újragenerálhatók.").font(.caption).foregroundStyle(.secondary)};Spacer();Menu("Képkocka mentése"){ForEach(0..<3,id:\.self){i in Button("Képkocka "+String(i+1)+" cseréje"){m.selectThumbFrame(i)}}}.disabled(m.isWorking)}}
     }
-    if m.legacyURL==nil,let line=m.selectedLine{Card{VStack(alignment:.leading,spacing:8){Text("Kijelölt mondat").font(.headline);Text(line.text);HStack{Button("Felirat javítása"){m.correctedText=line.text;m.correctingCaption=true}.disabled(m.busy);Button("Ezt a mondatot kiveszem"){m.editConfirmation=true}.disabled(m.busy)}}}}
+    if m.legacyURL==nil,let line=m.selectedLine{Card{VStack(alignment:.leading,spacing:8){Text("Kijelölt mondat").font(.headline);Text(line.text);HStack{Button("Felirat javítása"){m.correctedText=line.text;m.correctingCaption=true}.disabled(m.busy);Button("Ezt a mondatot kiveszem"){m.editConfirmation=true}.disabled(m.busy);if m.cameraPairs().contains(where:{$0.first==m.activeRevision?.plan?.asset || $0.second==m.activeRevision?.plan?.asset}){Button("Másik kamerakép…"){m.player.pause();m.comparingCamera=true}.disabled(m.isWorking || line.end-line.start<0.5)}}}}}
    }else{Card{Text("Még nincs megtekinthető változat. A Felvételek oldalon indíthatsz új projektet.")}}
   }
  }

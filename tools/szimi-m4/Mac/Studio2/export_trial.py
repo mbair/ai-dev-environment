@@ -38,14 +38,16 @@ def cached(folder,key,frames):
         return file
     except (OSError,ValueError,KeyError,StopIteration,TypeError):return None
 
-def render_chunk(p,source,source_hash,a,b,n):
+def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
+    from picture_timeline import mapped_seconds,video_filter
     key=e.fingerprint({"source":source_hash,"range":[a,b],"frames":n,"profile":PROFILE})
+    if ratio!=1. or offset!=0.:key=e.fingerprint({"originalKey":key,"ratio":ratio,"offset":offset})
     folder=e.child(p,"work/cache4k/"+key);folder.mkdir(parents=True,exist_ok=True)
     found=cached(folder,key,n)
     if found:return found,True
     file=folder/("part-"+uuid.uuid4().hex+".mp4")
-    e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",str(a/1000),"-i",source,"-map","0:v:0","-an","-vf",
-       "scale=3840:2160:force_original_aspect_ratio=decrease,pad=3840:2160:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60,tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p",
+    e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",
+       video_filter(3840,2160,60,ratio) if ratio!=1. or offset!=0. else "scale=3840:2160:force_original_aspect_ratio=decrease,pad=3840:2160:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60,tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p",
        "-frames:v",str(n),"-c:v","hevc_videotoolbox","-allow_sw","0","-b:v","45M","-tag:v","hvc1","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart",file],capture_output=True)
     frame_info(file,n)
     e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",file,"-f","null","-"],capture_output=True)
@@ -71,13 +73,20 @@ def render(p,s,revision,approved=False):
     if e.digest(e.child(p,sub["path"]))!=sub["sha256"]:raise ValueError("Megváltozott felirat")
     from audio_sync import validate_aligned
     alternate=validate_aligned(p,s,plan)
+    from picture_timeline import validate,frame_chunks
+    cameras=validate(p,s,plan)
+    for camera in cameras.values():
+        v=next(x for x in camera["media"] if x["codec_type"]=="video")
+        if any(v.get(k) not in (None,"unknown","bt709") for k in ("color_space","color_transfer","color_primaries")):raise ValueError("Az alternatív kamera színterét előbb ellenőrizni kell.")
+    cameras[asset["id"]]=asset
     request={"approval":approval,"revision":revision,"plan":plan,"source":asset["sha256"],"subtitle":sub["sha256"],"profile":PROFILE}
     def run(j):
         folder=e.child(p,"work/export-trial-"+j["id"]);folder.mkdir()
-        all_chunks=chunks(plan["spans"]);parts=[];hits=0;begin=time.monotonic()
-        for i,(a,b,n) in enumerate(all_chunks):
+        all_chunks=list(frame_chunks(plan,60));parts=[];hits=0;begin=time.monotonic()
+        for i,(a,b,n,ident,ratio,offset) in enumerate(all_chunks):
             e.progress(p,s,j,f"4K próba: szakasz {i+1}/{len(all_chunks)}",i,len(all_chunks)+2)
-            path,hit=render_chunk(p,source,asset["sha256"],a,b,n);hits+=hit;parts.append(path)
+            cam=cameras[ident]
+            path,hit=render_chunk(p,e.child(p,cam["path"]),cam["sha256"],a,b,n,ratio,offset);hits+=hit;parts.append(path)
         # Hard links to validated parts: no absolute concat paths or user input in filter strings.
         import os
         for i,f in enumerate(parts):os.link(f,folder/f"part-{i:04d}.mp4")

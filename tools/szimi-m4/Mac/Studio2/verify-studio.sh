@@ -6,6 +6,7 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_editorial.py
 "$py" Mac/Studio2/test_multicam.py
 "$py" Mac/Studio2/test_picture_quality.py
+"$py" Mac/Studio2/test_picture_timeline.py
 "$py" Mac/Studio2/test_export_trial.py
 "$py" Mac/Studio2/test_receipts.py
 "$py" Mac/Studio2/test_package_trial.py

@@ -14,6 +14,8 @@ def payload(p,s,revision,profile):
     source=next((x for x in s["assets"] if x["id"]==plan["asset"] and x.get("verified")),None)
     if not source or e.digest(e.child(p,source["path"]))!=source["sha256"]:raise ValueError("Megváltozott forrás.")
     validate_aligned(p,s,plan)
+    from picture_timeline import validate
+    validate(p,s,plan)
     hashes={}
     for kind in ("technicalPreview","draftSubtitle"):
         a=next((x for x in r["artifacts"] if x["kind"]==kind and x.get("verified")),None)

@@ -1,0 +1,129 @@
+"""Non-destructive picture switches on immutable reference milliseconds.
+The audio timeline is never split or changed by a picture switch.
+"""
+import math
+import subprocess
+import engine as e
+from audio_sync import select_pair
+
+def interval(spans,start,end):
+    total=sum(b-a for a,b in spans)
+    if type(start) is not int or type(end) is not int or not 0<=start<end<=total or end-start<500:
+        raise ValueError("A kameraváltás legyen legalább fél másodperc a vágott idővonalon.")
+    elapsed=0;result=[]
+    for a,b in spans:
+        lo=max(0,start-elapsed);hi=min(b-a,end-elapsed)
+        if lo<hi:result.append([a+lo,a+hi])
+        elapsed+=b-a
+    return result
+
+def make_switch(p,s,plan,camera,start,end):
+    ranges=interval(plan["spans"],start,end)
+    old=plan.get("pictureSwitches",[])
+    # Replace only the explicitly selected time. Preserve non-overlapping decisions.
+    retained=[]
+    for item in old:
+        remaining=[item["range"]]
+        for lo,hi in ranges:
+            remaining=[r for a,b in remaining for r in ([[a,b]] if b<=lo or a>=hi else ([[a,lo]] if a<lo else [])+([[hi,b]] if hi<b else []))]
+        retained.extend({**item,"range":r} for r in remaining)
+    if camera!=plan["asset"]:
+        alt,ratio,offset,bounds=select_pair(p,s,plan["asset"],camera)
+        if any(a<bounds[0] or b>bounds[1] for a,b in ranges):raise ValueError("A kiválasztás kívül esik az igazolt közös felvételen.")
+        retained.extend(dict(range=r,asset=camera,sha256=alt["sha256"],ratio=ratio,offset=offset,coverage=list(bounds)) for r in ranges)
+    return {**plan,"pictureSwitches":sorted(retained,key=lambda x:x["range"])}
+
+def validate(p,s,plan):
+    entries=plan.get("pictureSwitches",[]);assets={}
+    previous=-1
+    for item in entries:
+        a,b=item["range"];lo,hi=item["coverage"];ratio=item["ratio"];offset=item["offset"]
+        if not (type(a) is int and type(b) is int and 0<=lo<=a<b<=hi and a>=previous and math.isfinite(offset) and .995<=ratio<=1.005):
+            raise ValueError("Hibás kameraváltási idővonal.")
+        previous=b
+        ident=item["asset"]
+        if ident==plan["asset"]:raise ValueError("Hibás alternatív kamera.")
+        if ident not in assets:
+            asset=e.selected_source(s,ident,require_audio=False)
+            path=e.child(p,asset["path"])
+            if e.digest(path)!=asset["sha256"]:raise ValueError("Megváltozott alternatív kamerafájl.")
+            assets[ident]=asset
+        asset=assets[ident]
+        if asset["sha256"]!=item["sha256"] or (lo/1000-offset)/ratio < -1e-6 or (hi/1000-offset)/ratio > asset["duration"]+1e-6:
+            raise ValueError("Hibás alternatív kamera időzítése.")
+    return assets
+
+def segments(plan):
+    """Compile to (reference start, reference end, asset, ratio, offset)."""
+    entries=plan.get("pictureSwitches",[])
+    for a,b in plan["spans"]:
+        pos=a
+        for item in entries:
+            lo,hi=item["range"];lo=max(a,lo);hi=min(b,hi)
+            if lo>=hi:continue
+            if pos<lo:yield pos,lo,plan["asset"],1.,0.
+            yield lo,hi,item["asset"],item["ratio"],item["offset"]
+            pos=hi
+        if pos<b:yield pos,b,plan["asset"],1.,0.
+
+def mapped_seconds(ref_ms,ratio,offset):
+    return max(0.,(ref_ms/1000-offset)/ratio)
+
+def frame_chunks(plan,fps,limit=5000):
+    elapsed=0
+    for a,b,asset,ratio,offset in segments(plan):
+        while a<b:
+            end=min(b,a+limit)
+            frames=round((elapsed+end-a)*fps/1000)-round(elapsed*fps/1000)
+            if frames>0:yield a,end,frames,asset,ratio,offset
+            elapsed+=end-a;a=end
+
+def video_filter(width,height,fps,ratio):
+    return (f"setpts={ratio:.12f}*(PTS-STARTPTS),scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p")
+
+def audio_graph(spans):
+    split="".join(f"[as{i}]" for i in range(len(spans)))
+    if len(spans)>1:
+        graph=f"[1:a:0]asplit={len(spans)}{split};"
+        graph+=";".join(f"[as{i}]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS[a{i}]" for i,(a,b) in enumerate(spans))+";"
+        graph+="".join(f"[a{i}]" for i in range(len(spans)))+f"concat=n={len(spans)}:v=0:a=1,"
+    else:
+        a,b=spans[0];graph=f"[1:a:0]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS,"
+    return graph+"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+
+def preview(p,s,plan,out,audio_source=None,prior_audio=None):
+    """Hardware-only 720p preview, one separate continuous audio render."""
+    assets=validate(p,s,plan)
+    reference=e.selected_source(s,plan["asset"],require_audio=audio_source is None)
+    if e.digest(e.child(p,reference["path"]))!=reference["sha256"]:raise ValueError("A fő kamera megváltozott.")
+    assets[reference["id"]]=reference
+    chunks=list(frame_chunks(plan,30));parts=[]
+    for i,(a,b,n,ident,ratio,offset) in enumerate(chunks):
+        path=out.parent/f"camera-{i:04d}.mp4"
+        source=e.child(p,assets[ident]["path"])
+        try:
+            e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",video_filter(1280,720,30,ratio),"-frames:v",str(n),"-c:v","h264_videotoolbox","-allow_sw","0","-b:v","5M","-movflags","+faststart",path],capture_output=True)
+        except subprocess.CalledProcessError as exc:
+            error=(exc.stderr or b"").decode(errors="replace")
+            if "cannot create compression session" in error:raise RuntimeError("A VideoToolbox hardveres kódoló most nem elérhető. A korábbi változat sértetlen; próbáld újra a natív alkalmazásból.") from exc
+            raise RuntimeError("A kameraváltási képszakasz nem renderelhető; a korábbi változat megmaradt.") from exc
+        v=next(x for x in e.probe(path)["streams"] if x["codec_type"]=="video")
+        if int(v.get("nb_frames",0))!=n:raise ValueError("Hibás kameraváltási képkockaszám.")
+        parts.append(path)
+    playlist=out.parent/"camera-concat.txt";playlist.write_text("".join(f"file '{x.name}'\n" for x in parts))
+    # Pure picture switches retain the actual reviewed AAC stream byte-for-byte.
+    if prior_audio is not None:
+        audio_input=prior_audio;audio_args=["-map","1:a:0","-c:a","copy"]
+    else:
+        audio_input=audio_source or e.child(p,reference["path"])
+        audio_args=["-filter_complex",audio_graph(plan["spans"]),"-map","[a]","-c:a","aac","-b:a","192k","-ar","48000","-ac","2"]
+    e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",audio_input,"-map","0:v:0","-c:v","copy",*audio_args,"-movflags","+faststart",out],capture_output=True)
+    info=e.probe(out);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
+    if int(v.get("nb_frames",0))!=sum(x[2] for x in chunks) or abs(float(v["duration"])-float(a["duration"]))>.05:raise ValueError("A kameraváltás után a kép/hang időzítés eltér.")
+    e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
+    if prior_audio is not None:
+        def audio_hash(file):
+            return e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-i",file,"-map","0:a:0","-c","copy","-f","hash","-hash","sha256","-"],capture_output=True).stdout
+        if audio_hash(prior_audio)!=audio_hash(out):raise ValueError("A képi váltás megváltoztatta a hangsávot.")
+    return info
