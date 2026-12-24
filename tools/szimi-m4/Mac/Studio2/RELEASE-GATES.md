@@ -148,3 +148,11 @@ A használati próba Szimivel, fizikai eszközök és a végső rollback/telepí
 ### 2026-12-24 · Meleg, kényelmesebb világos paletta
 - A felhasználó kérésére a nagy fehér felületeket meleg bézs háttérre, eredeti krém kártyákra, púderrózsaszín navigációra és alsó sávra cseréltük. A logó, bordó főkiemelés, videó és képek változatlanok. A bordó kontrasztja a három háttéren 5,43–6,14:1, fehér aktív felirattal 6,67:1 (sRGB/WCAG).
 - A 11:06:39 natív, aláírt arm64 build és a visszaellenőrzött ZIP elkészült. Valós Haul v5 Előzetes és YouTube-adatlap nézet megnyitva és képernyőn ellenőrizve. Offline ellenőrzés sikeres (133 számlált teszt, SRT és verzió-illesztés). Nincs éles feltöltés, az eredeti alkalmazás érintetlen.
+
+### 2026-12-24 · G1/G2/G3/G6/G9 állapot és visszaállítás
+
+A b65e109 változat 11:14:23-as arm64 buildje hidegen megnyitotta a Haul v5-öt. A kétkamerás v4 próba 0:03 mondatánál két egymást követő kameraablak tartalommal jelent meg. Ellenőrzés nélkül az alkalmazás gomb tiltott maradt. Escape és Mégsem után a v4 és a mondat megmaradt. Egy fejlesztői példány futott. Visszaváltás után a v5 legfrissebbként, kész 4K60 jelzéssel jelent meg. A korábbi üres ablak eredeti kiváltó oka nincs bizonyítva.
+
+Az eredeti és a fejlesztői alkalmazás archívumát külön célba bontottuk. Mindkét visszaállított aláírás megfelelt a codesign --verify --deep --strict ellenőrzésnek. A kétkamerás projekt állapota és 10 külön forrás- és revíziófájl (1 359 270 097 bájt) két másolási lépés után egyezett. A verify_restore.py két azonos nevű, külön projektkönyvtárat vár. Ellenőrzi a state.json tartalmát, az assets és revisions.artifacts méretét és SHA-256 értékét. A gyorsítótár, a kiegészítő adatlapok és a gép beállításai külön ellenőrzést igényelnek. A próbát elkülönített célon kell futtatni, az eredeti felülírása nélkül.
+
+Mac/verify-studio.sh sikeres, 137 számlált teszt, SRT, Swift jelenet- és ablakteszt. A négy új próba önálló másolatot, azonos méretű sérülést, hard linket és eltérő projektállapotot vizsgál. A valódi USB-átvitel, felső kamera, eltérő új epizód és Szimi önálló kezelésének mérése továbbra is nyitott. Nem történt YouTube-feltöltés.
