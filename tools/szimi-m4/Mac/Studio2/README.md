@@ -95,3 +95,5 @@ A Studio 2 szimulált jóváhagyásai a projekt, revízió, adatlap és aktuáli
 Az import előtt a teljes kiválasztott állomány becsült helyigényét ellenőrzi a program, nem csak a következő fájlt. Kevés hely esetén a forrásmásolás meg sem indul; a már pontosan ellenőrzött duplikátum nem másolódik le újra. Az USB újrapróbálkozás külön mappát használ, és megszakítás után a teljesen letöltött fájlok külön importálhatók. A telefonról semmi nem törlődik. Fizikai eszközzel a leválás és jogosultsági folyamat tesztje még szükséges.
 
 A mondatkivágás az eredeti forrásidő alapján működik: ugyanaz a mondat a fő videóban és ismétlődő montázsban is kikerül az új változatból. A régi változat visszanézhető. A jelenetváltási modell az azonos forrásidő ismétlődő előfordulásait külön kezeli, amikor a két technikai idővonal összevethető.
+
+Az új arculatos próbáknál a program a kész AAC visszafejtése után is megméri a hangot. Cél: -16 ±1,5 LUFS, true peak legfeljebb -1 dBTP. Hibás vagy hiányzó eredmény nem kap sikeres műszaki státuszt. A már meglévő próbákhoz nem készül automatikusan utólagos jóváhagyás; külön tényleges mérés szükséges. A hallható minőség jóváhagyása megmarad.

@@ -67,8 +67,9 @@ struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let su
 struct PrerollSuggestion:Decodable,Equatable {let endMs:Int;let greeting:String;let evidence:[String]}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?;let preroll:PrerollSuggestion?}
 struct PlaybackReview:Identifiable {let id=UUID();let title:String;let video:URL;let captions:[CaptionLine]}
-struct BrandMaster:Decodable,Equatable {let videoHash:String?;let subtitleHash:String?;let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
-struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let videoHash:String?}
+struct AudioAudit:Decodable,Equatable {let lufs:Double;let truePeakDBTP:Double;let rangeLU:Double;let passed:Bool}
+struct BrandMaster:Decodable,Equatable {let audioAudit:AudioAudit?;let videoHash:String?;let subtitleHash:String?;let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
+struct BrandReview:Decodable,Equatable {let audioAudit:AudioAudit?;let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let videoHash:String?}
 struct Project:Decodable,Identifiable,Equatable {let schema:Int;let id:String;let title:String;let assets:[Asset];let jobs:[Job];let revisions:[Revision];let activeRevision:Int?;let receiptScan:ReceiptScanLink?;let receiptRows:[ReceiptRow]?;let packages:[LocalPackage]?;let priceEvents:[PriceEvent]?;let priceSuggestions:[PriceSuggestions]?;let deliverySimulations:[MockDelivery]?;let analysis:AnalysisSummary?;let audioAB:AudioAB?;let trialExports:[TrialExport]?;let brandProposals:[BrandProposal]?;let brandReviews:[BrandReview]?;let brandMasters:[BrandMaster]?}
 struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var subtitle:URL {url.deletingPathExtension().appendingPathExtension("hu.srt")}
@@ -603,6 +604,11 @@ struct StudioView:View {
     }
     Status(title:"Ellenőrzött arculati próba",good:m.currentBrandReview != nil)
     Status(title:"4K arculati próba",good:m.currentBrandMaster != nil)
+    if let audit=m.currentBrandMaster?.audioAudit ?? m.currentBrandReview?.audioAudit{
+     Status(title:String(format:"Kész hangsáv: %.1f LUFS · %.1f dBTP",audit.lufs,audit.truePeakDBTP),good:audit.passed)
+    }else if m.currentBrandMaster != nil || m.currentBrandReview != nil{
+     Text("Ez a korábbi próba még nem tartalmaz mentett hangosságmérést.").font(.caption).foregroundStyle(.secondary)
+    }
     Text("A technikai és arculati próbák nem publikálhatók. A termékárak és a tartalom jóváhagyása külön szükséges.").foregroundStyle(.secondary)
    }}
   }

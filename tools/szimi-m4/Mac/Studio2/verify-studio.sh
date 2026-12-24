@@ -16,6 +16,7 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_brand_trial.py
 "$py" Mac/Studio2/test_audio_sync.py
 "$py" Mac/Studio2/test_audio_ab.py
+"$py" Mac/Studio2/test_audio_qc.py
 "$py" Mac/Studio2/test_price_timeline.py
 "$py" Mac/Studio2/test_price_suggest.py
 "$py" Mac/Studio2/test_trial_approval.py

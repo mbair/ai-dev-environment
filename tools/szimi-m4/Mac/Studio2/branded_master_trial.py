@@ -164,12 +164,16 @@ def run(p,s,revision,confirmation):
         if diff>.05:raise ValueError("A 4K kép és az előzetes hangja eltér.")
         if audio_hash(target)!=audio_hash(audio):raise ValueError("Megváltozott a jóváhagyott előzetes hangja.")
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",target,"-f","null","-"],capture_output=True)
+        import audio_qc
+        audio_audit=audio_qc.measure(target)
+        e.atomic(folder/"audio-audit.json",audio_audit)
+        audio_qc.gate(audio_audit)
         subtitle=folder/"4K60-ARCULATI-TECHNICAL.hu.srt";shutil.copyfile(e.child(p,review["subtitle"]),subtitle)
         seconds=round(time.monotonic()-start,3)
-        metrics=dict(technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
+        metrics=dict(audioAudit=audio_audit,technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
-        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))
+        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,audioAudit=audio_audit,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))
         e.progress(p,s,j,"Arculatos 4K technikai próba ellenőrizve",total,total)
         return "Arculatos 4K próba elkészült. Fejlesztői vízjel, nem publikálható."
     e.task(p,s,"brand-master-trial",dict(request=request,attempt=uuid.uuid4().hex),work)

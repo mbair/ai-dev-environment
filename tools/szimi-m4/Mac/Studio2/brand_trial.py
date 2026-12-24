@@ -173,16 +173,21 @@ def run(p,s,revision,review=False):
         if proposal and (v["width"],v["height"],v["avg_frame_rate"],v["codec_name"])!=(1280,720,"60/1","h264"):raise ValueError("Az előzetes nem 720p60 H.264.")
         if int(v["nb_frames"])!=props["duration"] or abs(float(v["duration"])-float(audio["duration"]))>.05:raise ValueError("A teljes arculati próba nem megfelelő hosszú.")
         if e.digest(music)!=music_hash or e.digest(e.child(p,a["draftSubtitle"]["path"]))!=a["draftSubtitle"]["sha256"]:raise ValueError("A hang vagy felirat megváltozott.")
+        import audio_qc
+        audio_audit=audio_qc.measure(dest)
+        e.atomic(folder/"audio-audit.json",audio_audit)
+        audio_qc.gate(audio_audit)
         raw=e.child(p,a["draftSubtitle"]["path"]).read_text()
         if props.get("teaser"):text,cross=teaser_srt(raw,round(props["hookStartFrame"]*1000/60),round(props["hookFrames"]*1000/60),round(props["introFrames"]*1000/60))
         else:text,cross=shift_srt(raw,round(props["hookFrames"]*1000/60),round(props["introFrames"]*1000/60))
         srt=folder/"brand-trial.hu.srt";srt.write_text(text)
-        metrics=dict(renderSeconds=round(elapsed,3),totalSeconds=round(time.monotonic()-begin,3),frames=props["duration"],crossingCaptionNeedsReview=cross,baseReused=reused,technicalOnly=True,sourceHashes={**component_hashes,music.name:music_hash,intro.name:intro_hash})
+        metrics=dict(audioAudit=audio_audit,renderSeconds=round(elapsed,3),totalSeconds=round(time.monotonic()-begin,3),frames=props["duration"],crossingCaptionNeedsReview=cross,baseReused=reused,technicalOnly=True,sourceHashes={**component_hashes,music.name:music_hash,intro.name:intro_hash})
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(f.relative_to(p)),sha256=e.digest(f)) for f in (dest,srt,folder/"measure.json")]
         if proposal:
-            s.setdefault("brandReviews",[]).append(dict(revision=revision,key=proposal["key"],video=str(dest.relative_to(p)),subtitle=str(srt.relative_to(p)),videoHash=e.digest(dest),subtitleHash=e.digest(srt),seconds=metrics["totalSeconds"],technicalOnly=True,**checked))
+            s.setdefault("brandReviews",[]).append(dict(revision=revision,key=proposal["key"],video=str(dest.relative_to(p)),subtitle=str(srt.relative_to(p)),videoHash=e.digest(dest),subtitleHash=e.digest(srt),seconds=metrics["totalSeconds"],technicalOnly=True,audioAudit=audio_audit,**checked))
         e.progress(p,s,j,"Arculati integrációs próba kész",total,total)
         return f"Arculati TESZT: {metrics['frames']} képkocka, {metrics['totalSeconds']} mp. Képi/hangellenőrzés és feliratkorrektúra szükséges."
     from branded_master_trial import ALPHA_PROFILE
-    e.task(p,s,"brand-review" if review else "brand-trial",{"alphaProfile":ALPHA_PROFILE if review else None,"revision":revision,"proposalKey":proposal["key"] if proposal else None,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":music_hash,"subtitle":a["draftSubtitle"]["sha256"]},render)
+    from audio_qc import PROFILE
+    e.task(p,s,"brand-review" if review else "brand-trial",{"audioQCProfile":PROFILE,"alphaProfile":ALPHA_PROFILE if review else None,"revision":revision,"proposalKey":proposal["key"] if proposal else None,"plan":props,"source":a["technicalPreview"]["sha256"],"renderKey":key,"music":music_hash,"subtitle":a["draftSubtitle"]["sha256"]},render)
