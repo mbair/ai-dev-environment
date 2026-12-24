@@ -714,6 +714,8 @@ struct StudioView:View {
   if m.legacyURL==nil,let r=m.activeRevision{
    if m.currentBrandProposal != nil && (m.currentBrandMaster == nil || m.localPackage?.metadataPath == nil || m.localPackage?.thumbnailPath == nil || m.packageNeedsBrandAlignment){
     Card{VStack(alignment:.leading,spacing:8){Label("Az arculati próbacsomag még hiányos",systemImage:"exclamationmark.circle").font(.headline);Text("Előbb készítsd el az ellenőrzött 4K próbát, majd mentsd az aktuális adatlapot és indexképet.").foregroundStyle(.secondary);Button("Vissza a YouTube-adatlaphoz"){m.stage = .details}}}
+   }else if m.currentBrandMaster != nil,let d=m.localPackage,d.chapters.split(whereSeparator:{$0.isNewline}).filter({!$0.trimmingCharacters(in:.whitespaces).isEmpty}).count<3{
+    Card{VStack(alignment:.leading,spacing:8){Label("A fejezetek még hiányoznak",systemImage:"list.bullet.rectangle").font(.headline);Text("A YouTube-feltöltő legalább három, 0:00-kor induló, minimum tíz másodperces fejezetet igényel. A piszkozatod megmarad.").foregroundStyle(.secondary);Button("Fejezetek szerkesztése"){m.stage = .details;m.editingPackage=true}.disabled(m.isWorking)}}
    }else{DeliverySimulation(record:m.currentSimulation,busy:m.isWorking,run:m.simulateDelivery).id(r.id)}
   }
  }}

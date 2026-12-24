@@ -30,9 +30,9 @@ struct PackageReviewView:View {
      if let choices=draft.titleAlternatives,choices.count>1{Menu("Címjavaslatok"){ForEach(choices,id:\.self){title in Button(title){form.title=title}}}}
      if let note=draft.suggestionNote{Text(note).font(.caption).foregroundStyle(.secondary)}
      Text("Leírás").font(.headline);TextEditor(text:$form.description).frame(height:110).border(.secondary.opacity(0.25))
-     Text("Fejezetek (opcionális)").font(.headline);TextEditor(text:$form.chapters).frame(height:90).border(.secondary.opacity(0.25))
+     Text("Fejezetek").font(.headline);TextEditor(text:$form.chapters).frame(height:90).border(.secondary.opacity(0.25))
      if let old=draft.previousChapters,!old.isEmpty{DisclosureGroup("Korábbi fejezetek (eltérő idővonal)"){Text(old).font(.caption).textSelection(.enabled).frame(maxHeight:90)}}
-     Text("Példa: 0:00 Bevezetés. A nyilvános fejezetekhez legalább három, egyenként tíz másodperces rész kell.").font(.caption).foregroundStyle(.secondary)
+     Text("Példa: 0:00 Bevezetés. A piszkozat menthető nélkülük, de a jelenlegi YouTube-feltöltő legalább három, egyenként tíz másodperces fejezetet igényel.").font(.caption).foregroundStyle(.secondary)
     }
    }
    HStack{Button("Mégsem",action:onClose);Spacer();Button("Piszkozat mentése"){onSave(form.title,form.description,form.chapters,form.chosen)}.buttonStyle(.borderedProminent).disabled(form.title.trimmingCharacters(in:.whitespaces).isEmpty || form.title.count>100)}

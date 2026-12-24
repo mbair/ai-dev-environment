@@ -35,6 +35,11 @@ class Simulation(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"adatlapot"):self.do("private",["no","no","no","yes"])
   (self.p/"thumb.jpg").write_bytes(b"mock-image");(self.p/"metadata.txt").write_text("Cím\nLeírás\n\n\n")
   self.s["packages"]=[dict(revision=1,brandKey="k",title="Cím",description="Leírás",chapters="",chosen=0,images=[dict(path="thumb.jpg",sha256=e.digest(self.p/"thumb.jpg"))],metadataPath="metadata.txt",thumbnailPath="thumb.jpg")]
+  with self.assertRaisesRegex(ValueError,"fejezet szükséges"):self.do("private",["no","no","no","yes"])
+  self.assertIsNone(m.record_for(self.s,1))
+  chapters="00:00 Eleje\n00:20 Második\n00:40 Utolsó"
+  self.s["packages"][0]["chapters"]=chapters
+  (self.p/"metadata.txt").write_text("Cím\nLeírás\n\n"+chapters+"\n")
   self.do("private",["no","no","no","yes"]);(self.p/"v.srt").write_bytes(b"changed")
   with self.assertRaises(ValueError):self.do("public",["yes"]*4)
   self.do("reset",[])

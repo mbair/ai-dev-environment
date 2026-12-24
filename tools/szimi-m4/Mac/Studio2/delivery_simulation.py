@@ -64,6 +64,16 @@ def exact_package(s,r,p=None):
         if not package.get("metadataPath") or not package.get("thumbnailPath"):raise ValueError("Mentsd a címet, fejezeteket és a kiválasztott indexképet.")
         from package_trial import check_fields
         check_fields(package["title"],package["description"],package["chapters"],proposal["props"]["duration"]/60)
+        # The existing YouTube helper requires three chapters, even if an
+        # unfinished local draft may temporarily omit them. No green mock
+        # readiness for a real-file package that the legacy adapter rejects.
+        import re
+        description=package["description"]+"\n\n"+package["chapters"]
+        chapters=[int(m)*60+int(sec) for m,sec in re.findall(r"(?m)^(\d+):([0-5]\d)[ \t]+\S",description.strip())]
+        if not (0<len(package["title"].strip())<=100 and 0<len(description.strip().encode())<=5000 and not re.search("[<>]",package["title"]+description)):
+            raise ValueError("A YouTube-adatlap címe vagy leírása nem felel meg a feltöltő ellenőrzésének.")
+        if len(chapters)<3 or chapters[0]!=0 or any(b-a<10 for a,b in zip(chapters,chapters[1:])) or chapters[-1]+10>proposal["props"]["duration"]/60:
+            raise ValueError("A YouTube-próbához legalább három, 0:00-kor induló, minimum tíz másodperces fejezet szükséges.")
         chosen=package.get("chosen",-1);images=package.get("images",[])
         if type(chosen) is not int or not 0<=chosen<len(images):raise ValueError("Nincs kiválasztott indexkép.")
         selected=images[chosen]
