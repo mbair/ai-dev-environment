@@ -111,6 +111,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var creating=false
  @Published var deviceSession:DeviceSession?
  @Published var reviewingReceipts=false
+ @Published var showHelp=false
  @Published var editingPackage=false
  @Published var linkingPrice=false
  @Published var chosenPriceSuggestion:PriceSuggestion?
@@ -514,7 +515,7 @@ struct BrandedPlayback:View {
 }
 struct Card<Content:View>:View {
  @ViewBuilder var content:Content
- var body:some View{content.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(StudioPalette.outline)}}
+ var body:some View{content.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(StudioPalette.outline)}}
 }
 struct Status:View{
  let title:String;let good:Bool
@@ -548,15 +549,16 @@ struct StudioView:View {
    HStack(spacing:20){
     HStack(spacing:12){
      if let logo=Self.logo{
-      Image(nsImage:logo).resizable().aspectRatio(contentMode:.fit).frame(width:52,height:52).accessibilityHidden(true)
+      Image(nsImage:logo).resizable().aspectRatio(contentMode:.fit).frame(width:36,height:36).accessibilityHidden(true)
      }
-     VStack(alignment:.leading,spacing:3){Text("Beauty by Szimi").font(.system(size:25,weight:.bold,design:.serif)).foregroundStyle(brand);Text("Videóstúdió").font(.subheadline).foregroundStyle(.secondary)}
+     Text("Beauty by Szimi").font(.system(size:20,weight:.bold,design:.serif)).foregroundStyle(brand)
     }.fixedSize(horizontal:true,vertical:false)
     Spacer()
     Menu{ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
     Button{m.creating=true}label:{Label("Új videó",systemImage:"plus")}.disabled(m.busy)
+    Button{m.showHelp=true}label:{Image(systemName:"questionmark.circle").accessibilityLabel("Segítség ehhez a lépéshez")}.help("Segítség ehhez a lépéshez").popover(isPresented:$m.showHelp){VStack(alignment:.leading,spacing:8){Text(m.stage.title).font(.headline);Text(stageHelp).fixedSize(horizontal:false,vertical:true)}.padding(16).frame(width:310)}
     Button{m.technical=true}label:{Image(systemName:"gearshape").accessibilityLabel("Részletek")}
-   }.padding(.horizontal,26).padding(.vertical,17).background(StudioPalette.paper)
+   }.padding(.horizontal,18).padding(.vertical,7).background(StudioPalette.paper)
    Divider()
    HStack(spacing:8){ForEach(Stage.allCases,id:\.rawValue){s in
     Button{m.stage=s;if s != .review{m.player.pause()};if s != .processing{m.auditionPlayer.pause()}}label:{
@@ -566,33 +568,32 @@ struct StudioView:View {
        .padding(.vertical,10).frame(maxWidth:.infinity)
        .foregroundStyle(m.stage==s ? Color.white : Color.primary)
        .background(m.stage==s ? brand : Color.clear,in:RoundedRectangle(cornerRadius:10))
-      Capsule().fill(m.stage==s ? brand : StudioPalette.quietRose).frame(height:3)
-     }.padding(.vertical,8).frame(maxWidth:.infinity).contentShape(Rectangle())
+     }.padding(.vertical,5).frame(maxWidth:.infinity).contentShape(Rectangle())
     }.buttonStyle(StageButtonStyle())
      .accessibilityLabel(s.title)
      .accessibilityValue(completed(s) ? "Elkészült" : "")
      .accessibilityRemoveTraits(m.stage==s ? [] : .isSelected)
      .accessibilityAddTraits(m.stage==s ? .isSelected : [])
      .accessibilityIdentifier("stage-\(s.rawValue)")
-   }}.padding(.horizontal,26).background(StudioPalette.secondarySurface)
-   ScrollView{
-    VStack(alignment:.leading,spacing:18){
+   }}.padding(.horizontal,18).background(StudioPalette.secondarySurface)
+   GeometryReader{viewport in ScrollView{
+    VStack(alignment:.leading,spacing:10){
      if !m.error.isEmpty {Label(m.error,systemImage:"exclamationmark.triangle").padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:10))}
      switch m.stage{
      case .sources:sources
      case .processing:processing
-     case .review:review
+     case .review:review(viewport.size.height)
      case .details:details
      case .publish:publish
      }
-    }.padding(26).frame(maxWidth:1450)
-   }.id(m.stage).frame(maxWidth:.infinity,maxHeight:.infinity)
+    }.padding(.horizontal,18).padding(.vertical,10).frame(maxWidth:1450)
+   }.id(m.stage).frame(maxWidth:.infinity,maxHeight:.infinity)}
    Divider()
    HStack{
     VStack(alignment:.leading,spacing:3){Text(footerTitle).font(.headline);Text(footerDetail).font(.callout).foregroundStyle(.secondary)}
     Spacer()
     primary.controlSize(.large).buttonStyle(.borderedProminent).tint(accent).font(.body.weight(.semibold))
-   }.padding(20).background(StudioPalette.secondarySurface)
+   }.padding(.horizontal,18).padding(.vertical,9).background(StudioPalette.secondarySurface)
   }.frame(minWidth:1000,minHeight:660)
    .background(StudioPalette.canvas)
    .tint(accent)
@@ -628,10 +629,17 @@ struct StudioView:View {
   if m.legacyURL != nil {return stage == .review && m.cut != nil}
   switch stage{case .sources:return !(m.project?.assets.isEmpty ?? true);case .processing:return m.activeRevision != nil;default:return false}
  }
- func heading(_ title:String,_ detail:String)->some View{VStack(alignment:.leading,spacing:8){Text(title).font(.system(size:32,weight:.bold,design:.serif));Text(detail).font(.body).foregroundStyle(.secondary)}}
+ private var stageHelp:String {
+  switch m.stage {
+  case .sources:return "Válaszd ki a felvételeket és a blokkfotókat. Az eredeti fájlok megmaradnak."
+  case .processing:return "Itt követheted a helyi feldolgozást, és ellenőrizheted a hangforrást és az árakat."
+  case .review:return m.legacyURL != nil ? "A Változat menüben ugyanannál a jelenetnél hasonlíthatod össze a vágásokat. Egy feliratsorra kattintva oda ugorhatsz." : "A feliratsorral a megfelelő jelenetre ugorhatsz. A technikai próba még nem végleges videó."
+  case .details:return "Az adatlap és a videófájl állapota a kiválasztott változathoz tartozik."
+  case .publish:return "Itt ellenőrizheted a csomagot. A fejlesztői változat nem tölt fel videót."
+  }
+ }
  var sources:some View{
   VStack(alignment:.leading,spacing:18){
-   heading("Miből készüljön a videó?","Válaszd ki a felvételeket és blokkfotókat. Az eredetik megmaradnak.")
    if m.legacyURL != nil {Card{VStack(alignment:.leading,spacing:8){Label("Korábbi projekt",systemImage:"archivebox").font(.headline);Text("Az eredeti anyag csak olvasható; új felvételhez hozz létre új projektet.")}}}
    else if let p=m.project{
     Card{VStack(alignment:.leading,spacing:14){
@@ -656,7 +664,6 @@ struct StudioView:View {
  }
  var processing:some View{
   VStack(alignment:.leading,spacing:18){
-   heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
    if let j=m.resumableExport,!m.isWorking{
     Card{VStack(alignment:.leading,spacing:8){
      Text("A 4K-próba félbemaradt").font(.headline)
@@ -745,9 +752,19 @@ struct StudioView:View {
    }}
   }
  }
- var review:some View{
-  VStack(alignment:.leading,spacing:14){
-   heading("Nézd meg, hogyan sikerült",m.legacyURL != nil ? "Korábbi változatok összehasonlítása ugyanabból a projektből." : "Technikai vágási próba – még nem jóváhagyható végleges videó.")
+ func review(_ available:CGFloat)->some View{
+  VStack(alignment:.leading,spacing:10){
+   if let cut=m.cut{
+    HStack{Picker("Változat",selection:Binding(get:{cut.id},set:{id in if let c=m.cuts.first(where:{$0.id==id}){m.select(c)}})){ForEach(m.cuts){c in Text("v\(c.id)"+(c==m.cuts.first ? " · legfrissebb":"")).tag(c.id)}}.frame(maxWidth:250);Spacer();Status(title:m.finalReady ? "4K60 is elkészült":"Csak előzetes",good:m.finalReady);if m.finalReady{Button(m.showFinal ? "Előzetes lejátszása":"4K változat"){m.toggleFinal()}}}
+   }
+   if m.legacyURL==nil,let r=m.activeRevision,let p=m.project{HStack{Text("v\(r.id) · technikai próba").font(.headline);Spacer();if p.revisions.count>1{Menu("Korábbi változat"){ForEach(p.revisions){rev in Button("v\(rev.id)"){m.restore(rev.id)}}}.disabled(m.busy)}}}
+   if m.cut != nil || m.activeRevision != nil{
+    GeometryReader{geo in
+     HStack(alignment:.top,spacing:12){
+      VStack(spacing:10){NativePlayer(player:m.player).aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12));HStack{Button{m.player.rate==0 ? m.player.play():m.player.pause()}label:{Image(systemName:m.player.rate==0 ? "play.fill":"pause.fill")}.accessibilityLabel("Lejátszás / szünet");Button("−5 mp"){m.seek(m.playTime-5)};Slider(value:Binding(get:{min(max(0,m.playTime.isFinite ? m.playTime:0),max(1,m.duration))},set:{m.seek($0)}),in:0...max(1,m.duration));Text(time(m.playTime)+" / "+time(m.duration)).monospacedDigit().font(.caption)}}
+      if geo.size.width>850{captionPanel.frame(width:min(380,max(280,geo.size.width*0.27)))}
+     }
+    }.frame(height:max(300,min(available-60,620)))
    if m.legacyURL==nil,let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
     let reports=m.receiptReport()
     HStack{
@@ -760,10 +777,6 @@ struct StudioView:View {
      }
     }
    }
-   if let cut=m.cut{
-    HStack{Picker("Változat",selection:Binding(get:{cut.id},set:{id in if let c=m.cuts.first(where:{$0.id==id}){m.select(c)}})){ForEach(m.cuts){c in Text("v\(c.id)"+(c==m.cuts.first ? " · legfrissebb":"")).tag(c.id)}}.frame(maxWidth:250);Spacer();Status(title:m.finalReady ? "4K60 is elkészült":"Csak előzetes",good:m.finalReady);if m.finalReady{Button(m.showFinal ? "Előzetes lejátszása":"4K változat"){m.toggleFinal()}}}
-   }
-   if m.legacyURL==nil,let r=m.activeRevision,let p=m.project{HStack{Text("v\(r.id) · technikai próba").font(.headline);Spacer();if p.revisions.count>1{Menu("Korábbi változat"){ForEach(p.revisions){rev in Button("v\(rev.id)"){m.restore(rev.id)}}}.disabled(m.busy)}}}
    if m.legacyURL==nil,let r=m.activeRevision,let p=m.project,let pauses=r.plan?.pauses,!pauses.isEmpty{
     Card{DisclosureGroup("Hosszabb szünetek (\(pauses.count))"){
      VStack(alignment:.leading,spacing:10){
@@ -799,13 +812,6 @@ struct StudioView:View {
      }else{Text("A meglévő magyar feliratból és ellenőrzött árakból javaslatot készítek, fiktív ár nélkül.").foregroundStyle(.secondary)}
     }}
    }
-   if m.cut != nil || m.activeRevision != nil{
-    GeometryReader{geo in
-     HStack(alignment:.top,spacing:16){
-      VStack(spacing:10){NativePlayer(player:m.player).aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12));HStack{Button{m.player.rate==0 ? m.player.play():m.player.pause()}label:{Image(systemName:m.player.rate==0 ? "play.fill":"pause.fill")}.accessibilityLabel("Lejátszás / szünet");Button("−5 mp"){m.seek(m.playTime-5)};Slider(value:Binding(get:{min(max(0,m.playTime.isFinite ? m.playTime:0),max(1,m.duration))},set:{m.seek($0)}),in:0...max(1,m.duration));Text(time(m.playTime)+" / "+time(m.duration)).monospacedDigit().font(.caption)}}
-      if geo.size.width>850{captionPanel.frame(width:285)}
-     }
-    }.frame(height:420)
     if m.legacyURL==nil,let p=m.project,let r=m.activeRevision,(p.receiptRows ?? []).contains(where:{$0.verified && $0.kind=="product"}){
      Card{VStack(alignment:.leading,spacing:8){HStack{Text("Jelenetekhez kapcsolt árak").font(.headline);Spacer();Button("Ár hozzáadása ennél a jelenetnél"){m.chosenPriceSuggestion=nil;m.linkingPrice=true}.disabled(m.busy || m.duration<5)}
       ForEach((p.priceEvents ?? []).filter{$0.revision==r.id}){ev in Button{m.seek(Double(ev.startMs)/1000)}label:{HStack{Text(time(Double(ev.startMs)/1000)).monospacedDigit();Text(ev.name);Spacer();Text(ev.unitPrice+" Ft / "+ev.unit);Text("Mentett terv").font(.caption).foregroundStyle(.secondary)}}.buttonStyle(.plain)}
@@ -840,18 +846,17 @@ struct StudioView:View {
    HStack{Text("Magyar felirat").font(.headline);Spacer();Image(systemName:"captions.bubble")}
    if m.lines.isEmpty{Text("Ehhez a változathoz nincs felirat.").foregroundStyle(.secondary)}
    ScrollViewReader{proxy in
-    ScrollView{LazyVStack(alignment:.leading,spacing:6){ForEach(m.lines){line in
+    ScrollView{LazyVStack(alignment:.leading,spacing:3){ForEach(m.lines){line in
      Button{m.selectedLine=line;m.player.pause();m.seek(line.start)}label:{
       HStack(alignment:.top,spacing:8){Text(time(line.start)).monospacedDigit().font(.caption).foregroundStyle(.secondary);Text(line.text).font(.callout).frame(maxWidth:.infinity,alignment:.leading)}
-       .padding(8).background((m.selectedLine==line || (m.playTime>=line.start && m.playTime<line.end)) ? brand.opacity(0.17) : Color.clear,in:RoundedRectangle(cornerRadius:8))
+       .padding(.horizontal,6).padding(.vertical,5).contentShape(Rectangle()).background((m.selectedLine==line || (m.playTime>=line.start && m.playTime<line.end)) ? brand.opacity(0.17) : Color.clear,in:RoundedRectangle(cornerRadius:8))
      }.buttonStyle(.plain).id(line.id)
     }}}
-   }.frame(maxHeight:350)
+   }.frame(maxHeight:.infinity)
   }}
  }
  var details:some View{
   VStack(alignment:.leading,spacing:18){
-   heading("Így jelenik majd meg a YouTube-on","Az adatlap és a videófájl állapota a kiválasztott változathoz tartozik.")
    if let c=m.cut{
     HStack(alignment:.top,spacing:18){
      Card{VStack(alignment:.leading,spacing:12){if let img=NSImage(contentsOf:c.thumbnail){Image(nsImage:img).resizable().aspectRatio(contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:10))}else{Image(systemName:"photo").font(.largeTitle);Text("Ehhez a változathoz nincs kiválasztott indexkép.")};Text(read(c.metadata).components(separatedBy:"\n").first ?? "").font(.headline);Status(title:m.finalReady ? "Végleges 4K videó":"Végleges 4K videó hiányzik",good:m.finalReady);Status(title:"Végleges magyar felirat",good:exists(c.finalSrt));Status(title:"Indexkép",good:exists(c.thumbnail))}}.frame(width:340)
@@ -883,7 +888,6 @@ struct StudioView:View {
   }
  }
  var publish:some View{VStack(alignment:.leading,spacing:18){
-  heading("Közzététel","Mindig te döntöd el, mikor váljon nyilvánossá a videó.")
   Card{VStack(alignment:.leading,spacing:12){Label("Fejlesztői mód – nincs hálózati feltöltés",systemImage:"lock.shield").font(.headline);Text("A helyi fájl elkészülése nem jelenti azt, hogy a videó felkerült a YouTube-ra. A monetizációt, szerzői jogokat és reklámalkalmasságot külön kell ellenőrizni.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))}}}
   if m.legacyURL==nil,let r=m.activeRevision{
    if m.currentBrandProposal != nil && (m.currentBrandMaster == nil || m.localPackage?.metadataPath == nil || m.localPackage?.thumbnailPath == nil || m.packageNeedsBrandAlignment){

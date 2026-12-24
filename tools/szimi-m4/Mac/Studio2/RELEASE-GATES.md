@@ -198,3 +198,7 @@ Az új technikai előzetes a közös időtartamon belüli szüneteket megtartja.
 ### G2 – navigáció, 2026-12-24
 
 A teljes menügomb kattintható, az új oldal a tetején nyílik. A befejezett lépés és az aktív oldal külön állapot. A mappalista frissítése és a kijelölés mentése háttérben fut. Natív teszt a csak olvasható Haul projekttel, 123337-es fejlesztői példányban. Tíz egymást követő kattintás a feliratoktól távoli gombszéleken, mind az öt nézet kétszer megnyílt. Mindig egyetlen aktív gomb és azzal egyező oldal jelent meg. Egyetlen fejlesztői példány maradt nyitva. Visszaállítás külön 19e0f84 munkapéldánnyal.
+
+### G2 – helytakarékos munkafelület
+
+Az öt lépés saját címe a navigációban marad. A kérdőjel a kiválasztott lépéshez ad segítséget. Az állapot, a hibák és a fő művelet maradjon közvetlenül látható. A videó és a felirat az ellenőrző eszközök előtt jelenjen meg. A 123939-es natív buildben a korábbi v5 projekt alapablakán a külső görgetőterület nem igényelt görgetést, a feliratlista külön görgethető volt. A verzió, a 4K-váltó és a lejátszás elérhető, a súgó nyílik és Esc-re bezárul. További méreteket és más projektek hosszú listáit külön kell ellenőrizni.
