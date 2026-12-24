@@ -137,7 +137,7 @@ struct CameraReview:View {
    if !intervalCovered{Label("A teljes mondat nincs mindkét felvételen. Válassz másik jelenetet.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
    Toggle("Ellenőriztem, hogy ugyanazt a jelenetet látom.",isOn:$form.verified).disabled(alternateTime==nil || !intervalCovered || !form.leftReady || !form.rightReady)
    HStack{
-    Button("Mégsem"){dismiss()}
+    Button("Mégsem"){dismiss()}.keyboardShortcut(.cancelAction)
     Spacer()
     Button("Eredeti kamerakép visszaállítása"){apply(plan.asset)}
     Button("Másik kép alkalmazása"){apply(form.choice)}.buttonStyle(.borderedProminent).disabled(!form.verified || !intervalCovered || alternateTime==nil || !form.leftReady || !form.rightReady)
