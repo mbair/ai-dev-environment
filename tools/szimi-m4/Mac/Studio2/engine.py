@@ -243,11 +243,7 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         plan=dict(schema=1,asset=asset["id"],timebase=1000,spans=spans,kind="technical",excluded=[])
         if aligned:plan["alignedAudio"]=aligned
         atomic(folder/"plan.json",plan)
-        progress(p,s,j,"Blokkfotók helyi beolvasása (nyers OCR)",1,4)
-        for a in s["assets"]:
-            if a["role"]=="receiptCandidate":
-                text=command([BIN/"vision-ocr",child(p,a["path"])],capture_output=True).stdout.decode()
-                (folder/(a["id"]+".ocr.tsv")).write_text(text)
+        progress(p,s,j,"Magyar átirat elkészült",1,4)
         progress(p,s,j,"Beszéd és kép vágási próbája",2,4)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
         start=time.monotonic()
@@ -469,11 +465,19 @@ def main():
         s=load(p)
         if args.action in {"import","prepare"}:
             import_files(p,s,args.paths)
-            if args.action=="prepare" and not s["activeRevision"]:
-                with (base/".model.lock").open("a") as model_lock:
-                    fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                    if len([a for a in s["assets"] if a["role"]=="video"])==1: draft(p,s)
-                    else: analyze(p,s)
+            if args.action=="prepare":
+                if any(a["role"]=="receiptCandidate" for a in s["assets"]):
+                    import receipts
+                    try:receipts.scan(p,s,explicit=False)
+                    except (ValueError,OSError,subprocess.CalledProcessError) as exc:
+                        # OCR may fail independently. The source copy stays valid; the job log preserves failure.
+                        print("A blokk OCR külön ellenőrzést igényel: "+str(exc)[:300],file=sys.stderr)
+                video_count=sum(a["role"]=="video" for a in s["assets"])
+                if not s["activeRevision"] and video_count:
+                    with (base/".model.lock").open("a") as model_lock:
+                        fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                        if video_count==1: draft(p,s)
+                        else: analyze(p,s)
         elif args.action=="draft":
             with (base/".model.lock").open("a") as model_lock:
                 fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

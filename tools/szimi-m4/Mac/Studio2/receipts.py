@@ -50,9 +50,11 @@ def money(value):
     if not d.is_finite() or d<0 or d>100000000:raise ValueError("Érvénytelen érték")
     return d
 
-def scan(p,s):
+def scan(p,s,explicit=True):
     assets=[a for a in s["assets"] if a["role"]=="receiptCandidate"]
     if not assets:raise ValueError("Nincs blokkfotó")
+    known=s.get("receiptScan")
+    if not explicit and known and known.get("assets")==[a["id"] for a in assets] and e.digest(e.child(p,known["path"]))==known["sha256"]:return
     def run(j):
         folder=e.child(p,"work/receipts-"+j["id"]);folder.mkdir()
         reports=[]
@@ -64,7 +66,7 @@ def scan(p,s):
             (folder/(a["id"]+".tsv")).write_text(raw)
             reports.append({"asset":a["id"],"lines":suggestions(rows(raw))})
         report=folder/"receipts.json";e.atomic(report,reports)
-        s["receiptScan"]={"path":str(report.relative_to(p)),"sha256":e.digest(report)}
+        s["receiptScan"]={"path":str(report.relative_to(p)),"sha256":e.digest(report),"assets":[a["id"] for a in assets]}
         j["outputs"]=[{"path":str(report.relative_to(p)),"sha256":e.digest(report)}]
         e.progress(p,s,j,"Blokkok beolvasva; az árakat még ellenőrizni kell",len(assets),len(assets))
         return f"{len(assets)} blokkfotó beolvasva. OCR-sor nem minősül igazolt árnak."
@@ -73,7 +75,7 @@ def scan(p,s):
     e.task(p,s,"receipt-scan",{"assets":[a["id"] for a in assets],"request":uuid.uuid4().hex},run)
 
 def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
-    if confirmed!="confirmed":raise ValueError("Ellenőrizd a fotót és a ténylegesen fizetett árat.")
+    if confirmed not in {"confirmed","confirmed-separate"}:raise ValueError("Ellenőrizd a fotót és a ténylegesen fizetett árat.")
     if kind not in {"product","coupon","deposit","return","other"}:raise ValueError("Érvénytelen bizonylattípus")
     name=name.strip();store=store.strip();unit=unit.strip()
     if not name or not store or not unit or any(len(x)>120 for x in (name,store,unit)):raise ValueError("Név, üzlet és egység szükséges.")
@@ -87,9 +89,16 @@ def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
     reports=json.loads(e.child(p,scan["path"]).read_text())
     line=next((l for r in reports if r["asset"]==asset_id for l in r["lines"] if l["index"]==index),None)
     if not line:raise ValueError("A bizonylatsor nem található.")
-    row={"id":e.fingerprint({"asset":asset_id,"index":index,"scan":scan["sha256"]}),"name":name,"store":store,"quantity":str(qty),"paid":str(paid),"unit":unit,"kind":kind,"evidence":{"asset":asset_id,"y":line["y"],"raw":line["text"],"scan":scan["sha256"]},"verified":True}
+    # Identity belongs to the source photograph/line, not a rescan of the entire project.
+    raw=" ".join(line["text"].split())
+    stable=e.fingerprint({"asset":asset_id,"raw":raw,"y":round(line["y"],5)})
+    old=next((r for r in s.get("receiptRows",[]) if r["id"]==stable or (isinstance(r.get("evidence"),dict) and r["evidence"].get("asset")==asset_id and " ".join(r["evidence"].get("raw","").split())==raw and abs(r["evidence"].get("y",-1)-line["y"])<.0001)),None)
+    row={"id":old["id"] if old else stable,"name":name,"store":store,"quantity":str(qty),"paid":str(paid),"unit":unit,"kind":kind,"evidence":{"asset":asset_id,"index":index,"y":line["y"],"raw":line["text"],"scan":scan["sha256"]},"verified":True}
+    def norm(x):return " ".join(x.casefold().split())
+    similar=[x for x in s.get("receiptRows",[]) if x.get("id")!=row["id"] and isinstance(x.get("evidence"),dict) and x["evidence"].get("asset")!=asset_id and x["kind"]==kind and norm(x["name"])==norm(name) and norm(x["store"])==norm(store) and norm(x["unit"])==norm(unit) and Decimal(x["paid"])==paid and Decimal(x["quantity"])==qty]
+    if similar and confirmed!="confirmed-separate":raise ValueError("Másik blokkfotón már van azonos tétel. Csak eltérő vásárlásként erősítsd meg, ha nem ugyanaz a bizonylat.")
+    if similar:row["separatePurchaseConfirmed"]=True
     # Same evidence can be corrected; previous decision remains in history.
-    old=next((r for r in s.get("receiptRows",[]) if r["id"]==row["id"]),None)
     if old:s["receiptRows"].remove(old)
     s.setdefault("receiptRows",[]).append(row)
     if old!=row:

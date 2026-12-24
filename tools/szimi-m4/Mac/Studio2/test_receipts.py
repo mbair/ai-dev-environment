@@ -29,4 +29,24 @@ class ReceiptTests(unittest.TestCase):
    self.assertTrue(row["verified"]);self.assertEqual(row["paid"],"300")
    r.record(p,s,h,0,"Minta","Tesztbolt","200","2","db","product","confirmed")
    self.assertEqual(len(s["receiptRows"]),1);self.assertEqual(len(s["decisions"]),2)
+ def test_rescan_and_duplicate(self):
+  with tempfile.TemporaryDirectory() as d:
+   base=Path(d);s=e.create(base,"Teszt");p=e.project(base,s["id"])
+   for i in ("a","b"):
+    f=p/"sources"/(i+".png");f.write_bytes(i.encode())
+    h=e.digest(f);s["assets"].append(dict(id=h,role="receiptCandidate",sha256=h,path="sources/"+i+".png"))
+   a,b=[x["id"] for x in s["assets"]]
+   report=p/"work"/"receipts.json"
+   lines=[dict(index=0,y=.5,text="Kitalált áru")]
+   e.atomic(report,[dict(asset=a,lines=lines)])
+   s["receiptScan"]=dict(path="work/receipts.json",sha256=e.digest(report));e.save(p,s)
+   x=r.record(p,s,a,0,"Minta","Tesztbolt","300","2","db","product","confirmed")
+   # Add second photo; report hash changes even though first line is unchanged.
+   e.atomic(report,[dict(asset=a,lines=lines),dict(asset=b,lines=lines)])
+   s["receiptScan"]["sha256"]=e.digest(report);e.save(p,s)
+   y=r.record(p,s,a,0,"Minta","Tesztbolt","300","2","db","product","confirmed")
+   self.assertEqual(x["id"],y["id"]);self.assertEqual(len(s["receiptRows"]),1)
+   with self.assertRaises(ValueError):r.record(p,s,b,0,"Minta","Tesztbolt","300","2","db","product","confirmed")
+   z=r.record(p,s,b,0,"Minta","Tesztbolt","300","2","db","product","confirmed-separate")
+   self.assertEqual(len(s["receiptRows"]),2);self.assertTrue(z["separatePurchaseConfirmed"])
 if __name__=="__main__":unittest.main()

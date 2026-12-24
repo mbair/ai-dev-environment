@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import ImageIO
 
-struct ReceiptScanLink:Decodable,Equatable {let path:String;let sha256:String}
+struct ReceiptScanLink:Decodable,Equatable {let path:String;let sha256:String;let assets:[String]?}
 struct PrintedSuggestion:Decodable {let name:String;let printedTotal:String;let quantity:String;let unit:String}
 struct ReceiptLine:Decodable,Identifiable {let suggestion:PrintedSuggestion?;let suggestedStore:String?;let index:Int;let text:String;let confidence:Double;let y:Double;var id:Int{index}}
 struct ReceiptReport:Decodable,Identifiable {let asset:String;let lines:[ReceiptLine];var id:String{asset}}
@@ -18,6 +18,7 @@ final class ReceiptForm:ObservableObject {
  @Published var unit="db"
  @Published var kind="product"
  @Published var confirmed=false
+ @Published var separatePurchase=false
  @Published var image:NSImage?
  @Published var zoom:NSImage?
  var originalCG:CGImage?
@@ -28,7 +29,7 @@ struct ReceiptReviewView:View {
  let assets:[Asset]
  let report:[ReceiptReport]
  let verified:[ReceiptRow]
- let onSave:(String,Int,String,String,String,String,String,String)->Void
+ let onSave:(String,Int,String,String,String,String,String,String,Bool)->Void
  let onClose:()->Void
  @StateObject private var form=ReceiptForm()
  var body:some View {
@@ -53,16 +54,17 @@ struct ReceiptReviewView:View {
       if let line=form.line{Text(line.text).font(.callout.weight(.medium));if line.suggestion != nil{Text("A blokk nyomtatott összege előtöltve. Akciónál javítsd a ténylegesen fizetett összegre.").font(.caption).foregroundStyle(.orange)};TextField("Termék vagy tétel neve",text:$form.name);TextField("Üzlet neve",text:$form.store);HStack{TextField("Fizetett összeg (Ft)",text:$form.paid);TextField("Mennyiség",text:$form.quantity).frame(width:90);TextField("Egység",text:$form.unit).frame(width:70)}
        Picker("Típus",selection:$form.kind){Text("Termék").tag("product");Text("Kupon").tag("coupon");Text("Betétdíj").tag("deposit");Text("Visszaváltás").tag("return");Text("Egyéb").tag("other")}
        Toggle("A fotón ellenőriztem az összeget és az egységet.",isOn:$form.confirmed)
+       if verified.contains(where:{$0.name.caseInsensitiveCompare(form.name) == .orderedSame && $0.store.caseInsensitiveCompare(form.store) == .orderedSame}){Toggle("Ha azonos tétel, ez biztosan külön vásárlás.",isOn:$form.separatePurchase).font(.caption)}
       }
      }.textFieldStyle(.roundedBorder)
     }
    }
    if !verified.isEmpty {Text("Már ellenőrzött tételek: \(verified.count)").font(.callout)}
-   HStack{Button("Bezárás",action:onClose);Spacer();Button("Tétel mentése"){if let line=form.line{onSave(form.document,line.index,form.name,form.store,form.paid,form.quantity,form.unit,form.kind)}}.buttonStyle(.borderedProminent).disabled(form.line==nil || !form.confirmed || form.name.trimmingCharacters(in:.whitespaces).isEmpty || form.store.trimmingCharacters(in:.whitespaces).isEmpty || form.paid.isEmpty || form.quantity.isEmpty || form.unit.isEmpty)}
-  }.padding(24).frame(width:830).onAppear{form.document=report.first?.asset ?? "";loadImage()}.onChange(of:form.document){_,_ in form.line=nil;form.confirmed=false;form.name="";form.paid="";loadImage()}
+   HStack{Button("Bezárás",action:onClose);Spacer();Button("Tétel mentése"){if let line=form.line{onSave(form.document,line.index,form.name,form.store,form.paid,form.quantity,form.unit,form.kind,form.separatePurchase)}}.buttonStyle(.borderedProminent).disabled(form.line==nil || !form.confirmed || form.name.trimmingCharacters(in:.whitespaces).isEmpty || form.store.trimmingCharacters(in:.whitespaces).isEmpty || form.paid.isEmpty || form.quantity.isEmpty || form.unit.isEmpty)}
+  }.padding(24).frame(width:830).onAppear{form.document=report.first?.asset ?? "";loadImage()}.onChange(of:form.document){_,_ in form.line=nil;form.confirmed=false;form.separatePurchase=false;form.name="";form.paid="";loadImage()}
  }
  private func choose(_ r:ReceiptLine){
-  form.line=r;form.name=r.suggestion?.name ?? "";form.paid=r.suggestion?.printedTotal ?? "";form.quantity=r.suggestion?.quantity ?? "1";form.unit=r.suggestion?.unit ?? "db";form.store=r.suggestedStore ?? "";form.kind="product";form.confirmed=false
+  form.line=r;form.name=r.suggestion?.name ?? "";form.paid=r.suggestion?.printedTotal ?? "";form.quantity=r.suggestion?.quantity ?? "1";form.unit=r.suggestion?.unit ?? "db";form.store=r.suggestedStore ?? "";form.kind="product";form.confirmed=false;form.separatePurchase=false
   if let image=form.originalCG{
    let h=CGFloat(image.height);let y=max(0,min(h-1,r.y*h));let a=max(0,y-h*0.035), b=min(h,y+h*0.035)
    if let crop=image.cropping(to:CGRect(x:0,y:a,width:CGFloat(image.width),height:b-a)){form.zoom=NSImage(cgImage:crop,size:.zero)}
