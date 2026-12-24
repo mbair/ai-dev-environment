@@ -194,3 +194,7 @@ A Kimaradt képek beolvasása az ellenőrzött részleteket újra felhasználja.
 Az új technikai előzetes a közös időtartamon belüli szüneteket megtartja. A beszéd után 450 ms, előtte 350 ms védett, a fennmaradó legalább 2200 ms csak javaslat. A Hosszabb szünetek panelen visszanézhető, új változatba vágható. A korábbi változat választható marad. A kivágás után az érintett javaslat eltűnik, a későbbiek ideje módosul. Régi tervekbe nem írunk. Helyi feldolgozás külső AI nélkül.
 
 148 Python-teszt és Swift ablak- és jelenettesztek sikeresek. Aláírt arm64 fejlesztői archívum visszaellenőrizve. Hét mentett átiratból egyben három jelölt. A 65 s mintán mindhármat próbából kivéve 52,48 s hang maradt (2 519 040 minta), a képterv 3149 képkocka 60 fps mellett. A 3,33 ms kerekítési különbség fél képkockán belüli. Mind a 19 időhatáron belüli feliratsor megmaradt. Ez hangdekódolás és képterv, nem új videórender. Natív kezelési és vizuális ellenőrzés még szükséges. Visszaállítás külön 016bb5c munkapéldánnyal.
+
+### G2 – navigáció, 2026-12-24
+
+A teljes menügomb kattintható, az új oldal a tetején nyílik. A befejezett lépés és az aktív oldal külön állapot. A mappalista frissítése és a kijelölés mentése háttérben fut. Natív teszt a csak olvasható Haul projekttel, 123337-es fejlesztői példányban. Tíz egymást követő kattintás a feliratoktól távoli gombszéleken, mind az öt nézet kétszer megnyílt. Mindig egyetlen aktív gomb és azzal egyező oldal jelent meg. Egyetlen fejlesztői példány maradt nyitva. Visszaállítás külön 19e0f84 munkapéldánnyal.

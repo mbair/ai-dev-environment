@@ -101,7 +101,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var legacyURL:URL?
  @Published var cuts:[LegacyCut]=[]
  @Published var cut:LegacyCut?
- @Published var stage:Stage = .sources { didSet { if started{persistSelection()} } }
+ @Published var stage:Stage = .sources { didSet { if started && oldValue != stage{persistSelection()} } }
  @Published var busy=false
  @Published private var previousSubmissionJobID:String?
  var awaitingJobStart:Bool {busy && currentJob?.id==previousSubmissionJobID}
@@ -180,7 +180,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  var canResumeDraft:Bool {currentJob?.kind=="draft" && ["interrupted","failed"].contains(currentJob?.status ?? "") && activeRevision==nil && project?.assets.filter{$0.role=="video"}.count==1}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
- var legacyProjects:[URL] {(try? fm.contentsOfDirectory(at:reference,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.filter{exists($0.appendingPathComponent("04-Elozetes"))}.sorted{$0.lastPathComponent>$1.lastPathComponent} ?? []}
+ @Published private(set) var legacyProjects:[URL]=[]
+ nonisolated static func listLegacy()->[URL] {(try? fm.contentsOfDirectory(at:reference,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.filter{exists($0.appendingPathComponent("04-Elozetes"))}.sorted{$0.lastPathComponent>$1.lastPathComponent} ?? []}
  init(){
   playerObserver=player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.25,preferredTimescale:600),queue:.main){[weak self] t in
    Task{@MainActor in self?.playTime=t.seconds}
@@ -198,11 +199,12 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
           let p=try? JSONDecoder().decode(Project.self,from:data),p.schema==1,p.id==u.lastPathComponent else{return nil}
     return p
    }.sorted{$0.id>$1.id}
-   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}))
+   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}),Self.listLegacy())
   }.valueOnMain { [weak self] result in
-   let (rows,workerBusy,docs)=result
+   let (rows,workerBusy,docs,legacy)=result
    guard let self,self.refreshOrder.accept(generation) else{return}
    if self.selected==target {if self.receiptOwner != target || self.receiptDocs != docs {self.receiptOwner=target;self.receiptDocs=docs}}
+   if self.legacyProjects != legacy {self.legacyProjects=legacy}
    let previousJob=self.currentJob
    let previousProject=self.project?.id
    if self.projects != rows {self.projects=rows}
@@ -248,11 +250,15 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
    }
   }
  }
+ private let sessionWriter=DispatchQueue(label:"hu.beautybyszimi.studio.session")
  private func persistSelection(){
   var data=["stage":String(stage.rawValue)]
   if let id=selected{data["project"]=id}
   if let legacyURL{data["legacy"]=legacyURL.lastPathComponent}
-  if let raw=try? JSONSerialization.data(withJSONObject:data){try? raw.write(to:base.appendingPathComponent("ui-session.json"),options:.atomic)}
+  let destination=base.appendingPathComponent("ui-session.json")
+  if let raw=try? JSONSerialization.data(withJSONObject:data){
+   sessionWriter.async{try? raw.write(to:destination,options:.atomic)}
+  }
  }
  func newProject(){
   let title=newTitle.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -524,7 +530,15 @@ private struct UnavailableSheet:View {
   }.padding(24).background(StudioPalette.paper)
  }
 }
+private struct StageButtonStyle:ButtonStyle {
+ func makeBody(configuration:Configuration)->some View {
+  configuration.label
+   .background(configuration.isPressed ? StudioPalette.rose.opacity(0.16) : Color.clear,in:RoundedRectangle(cornerRadius:10))
+   .contentShape(Rectangle())
+ }
+}
 struct StudioView:View {
+ private static let logo=Bundle.main.url(forResource:"SzimiStudio",withExtension:"icns").flatMap{NSImage(contentsOf:$0)}
  @StateObject private var m=StudioModel()
  let timer=Timer.publish(every:2,on:.main,in:.common).autoconnect()
  var brand:Color {StudioPalette.rose}
@@ -533,7 +547,7 @@ struct StudioView:View {
   VStack(spacing:0){
    HStack(spacing:20){
     HStack(spacing:12){
-     if let url=Bundle.main.url(forResource:"SzimiStudio",withExtension:"icns"),let logo=NSImage(contentsOf:url){
+     if let logo=Self.logo{
       Image(nsImage:logo).resizable().aspectRatio(contentMode:.fit).frame(width:52,height:52).accessibilityHidden(true)
      }
      VStack(alignment:.leading,spacing:3){Text("Beauty by Szimi").font(.system(size:25,weight:.bold,design:.serif)).foregroundStyle(brand);Text("Videóstúdió").font(.subheadline).foregroundStyle(.secondary)}
@@ -547,14 +561,19 @@ struct StudioView:View {
    HStack(spacing:8){ForEach(Stage.allCases,id:\.rawValue){s in
     Button{m.stage=s;if s != .review{m.player.pause()};if s != .processing{m.auditionPlayer.pause()}}label:{
      VStack(spacing:8){
-      HStack(spacing:6){Image(systemName:completed(s) ? "checkmark.circle.fill":s.icon);Text(s.title).lineLimit(1)}
+      HStack(spacing:6){Image(systemName:completed(s) ? "checkmark.circle.fill":s.icon).accessibilityHidden(true);Text(s.title).lineLimit(1)}
        .font(.callout.weight(m.stage==s ? .semibold:.regular))
        .padding(.vertical,10).frame(maxWidth:.infinity)
        .foregroundStyle(m.stage==s ? Color.white : Color.primary)
        .background(m.stage==s ? brand : Color.clear,in:RoundedRectangle(cornerRadius:10))
       Capsule().fill(m.stage==s ? brand : StudioPalette.quietRose).frame(height:3)
-     }.padding(.vertical,8).frame(maxWidth:.infinity)
-    }.buttonStyle(.plain)
+     }.padding(.vertical,8).frame(maxWidth:.infinity).contentShape(Rectangle())
+    }.buttonStyle(StageButtonStyle())
+     .accessibilityLabel(s.title)
+     .accessibilityValue(completed(s) ? "Elkészült" : "")
+     .accessibilityRemoveTraits(m.stage==s ? [] : .isSelected)
+     .accessibilityAddTraits(m.stage==s ? .isSelected : [])
+     .accessibilityIdentifier("stage-\(s.rawValue)")
    }}.padding(.horizontal,26).background(StudioPalette.secondarySurface)
    ScrollView{
     VStack(alignment:.leading,spacing:18){
@@ -567,7 +586,7 @@ struct StudioView:View {
      case .publish:publish
      }
     }.padding(26).frame(maxWidth:1450)
-   }.frame(maxWidth:.infinity,maxHeight:.infinity)
+   }.id(m.stage).frame(maxWidth:.infinity,maxHeight:.infinity)
    Divider()
    HStack{
     VStack(alignment:.leading,spacing:3){Text(footerTitle).font(.headline);Text(footerDetail).font(.callout).foregroundStyle(.secondary)}
