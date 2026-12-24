@@ -266,7 +266,7 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         from audio_sync import select_pair
         pair=select_pair(p,s,asset["id"],audio_id)
         ab=s.get("audioAB")
-        if not ab or ab["picture"]!=asset["id"] or ab["audio"]!=audio_id:raise ValueError("Előbb készítsd el az A/B mintákat.")
+        if not ab or ab.get("analysis")!=s["analysis"]["path"] or ab["picture"]!=asset["id"] or ab["audio"]!=audio_id or len(ab.get("paths",[]))!=2 or len(ab.get("stats",[]))!=2:raise ValueError("Előbb készítsd el az A/B mintákat.")
         for path,stat in zip(ab["paths"],ab["stats"]):
             if digest(child(p,path))!=stat["sha256"]:raise ValueError("Megváltozott A/B hangminta.")
     def run(j):
@@ -516,7 +516,7 @@ def analyze(p,s):
         s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons),"pictureEvidence":[{k:x[k] for k in ("first","second","suggestedPicture")} for x in visual],"pictureWarnings":len(visual_warnings)}
         progress(p,s,j,"Kamerák összevetése elkészült",len(vids)+1,len(vids)+1)
         return f"{s['analysis']['strongPairs']}/{len(comparisons)} erős hangegyezés. A kép és a főhang ellenőrzése szükséges; nem választok mikrofont pusztán hangerő alapján."
-    task(p,s,"analysis",{"sources":[a["id"] for a in vids],"algorithm":2},run)
+    task(p,s,"analysis",{"sources":[a["id"] for a in vids],"algorithm":3},run)
 
 
 def brand_sample(p,s):

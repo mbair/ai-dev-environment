@@ -62,7 +62,7 @@ struct CameraSync:Decodable,Equatable {let first:String;let second:String;let st
 struct CameraSyncReport:Decodable {let sync:[CameraSync]}
 struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;let pairs:Int;let pictureEvidence:[PictureEvidence]?;let pictureWarnings:Int?}
 struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clippedFraction:Double;let sha256:String}
-struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
+struct AudioAB:Decodable,Equatable {let analysis:String?;let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
 struct PrerollSuggestion:Decodable,Equatable {let endMs:Int;let greeting:String;let evidence:[String]}
 struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?;let preroll:PrerollSuggestion?}
@@ -124,6 +124,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var pictureChoice=""
  @Published var audioChoice=""
  @Published var syncConfirmed=false
+ @Published var syncFramesReady=false
  let auditionPlayer=AVPlayer()
  private var started=false
  private var recoveryAttempted=Set<String>()
@@ -237,7 +238,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   guard old.asset==new.asset else{return (0,false)}
   return SourceTimeline.map(seconds,from:old.spans,to:new.spans)
  }
- func stop(){pictureChoice="";audioChoice="";syncConfirmed=false;shownSubtitle=nil;shownPlan=nil;auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
+ func stop(){pictureChoice="";audioChoice="";syncConfirmed=false;syncFramesReady=false;shownSubtitle=nil;shownPlan=nil;auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:nil);audition=nil;player.pause();player.replaceCurrentItem(with:nil);shownURL=nil;setSubtitle("");duration=0;playTime=0;showFinal=false;finalReady=false;mediaToken=UUID();pendingSeek=nil}
  func choose(){
   let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.allowsMultipleSelection=true
   panel.message="Jelöld ki a kamerafelvételeket és a blokkfotókat. Mappát is választhatsz."
@@ -290,7 +291,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func listen(_ a:Asset){guard let p=project else{return};auditionPlayer.pause();audition=a;auditionPlayer.replaceCurrentItem(with:AVPlayerItem(url:base.appendingPathComponent(p.id).appendingPathComponent(a.path)))}
  func prepareAB(){guard let p=project,!pictureChoice.isEmpty,!audioChoice.isEmpty,pictureChoice != audioChoice else{return};auditionPlayer.pause();syncConfirmed=false;launch(["audio-ab",p.id,pictureChoice,audioChoice]){_ in}}
  func playAB(_ index:Int){guard let p=project,let ab=p.audioAB,ab.paths.indices.contains(index) else{return};auditionPlayer.pause();auditionPlayer.replaceCurrentItem(with:AVPlayerItem(url:base.appendingPathComponent(p.id).appendingPathComponent(ab.paths[index])));auditionPlayer.play()}
- func draftSynced(){guard let p=project,let ab=p.audioAB,ab.picture==pictureChoice,ab.audio==audioChoice,syncConfirmed else{return};auditionPlayer.pause();stage = .processing;launch(["draft",p.id,"--source",pictureChoice,"--audio",audioChoice,"--sync-confirmation","confirmed"]){_ in}}
+ func draftSynced(){guard let p=project,let ab=p.audioAB,ab.analysis==p.analysis?.path,ab.picture==pictureChoice,ab.audio==audioChoice,syncConfirmed,syncFramesReady else{return};auditionPlayer.pause();stage = .processing;launch(["draft",p.id,"--source",pictureChoice,"--audio",audioChoice,"--sync-confirmation","confirmed"]){_ in}}
  func draftChosen(){guard let p=project,let a=audition else{return};auditionPlayer.pause();stage = .processing;launch(["draft",p.id,"--source",a.id]){_ in}}
 
  func planBrand(){guard let p=project,let r=activeRevision else{return};launch(["brand-plan",p.id,String(r.id)]){_ in}}
@@ -511,7 +512,7 @@ struct StudioView:View {
    .sheet(item:$m.playbackReview){review in BrandedPlayback(review:review,close:{m.playbackReview=nil})}
    .sheet(isPresented:$m.comparingCamera){
     if let p=m.project,let r=m.activeRevision,let plan=r.plan,let line=m.selectedLine{
-     CameraReview(project:p,plan:plan,line:line,pairs:m.cameraPairs(),folder:base.appendingPathComponent(p.id)){id in m.comparingCamera=false;m.switchCamera(id,line)}
+     CameraReview(project:p,plan:plan,line:line,pairs:m.cameraPairs(),folder:base.appendingPathComponent(p.id),decoder:root.appendingPathComponent(".local/bin/ffmpeg")){id in m.comparingCamera=false;m.switchCamera(id,line)}
     }
    }
    .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500)}
@@ -570,21 +571,22 @@ struct StudioView:View {
        ForEach(Array(evidence.enumerated()),id:\.offset){_,item in
         if let id=item.suggestedPicture,let a=p.assets.first(where:{$0.id==id}){
          Label("Ellenőrizd elsőként: "+a.name,systemImage:"camera.viewfinder")
-         Button("Ezt választom képnek"){m.pictureChoice=id;m.syncConfirmed=false}.disabled(m.isWorking)
+         Button("Ezt választom képnek"){m.pictureChoice=id;m.syncConfirmed=false;m.syncFramesReady=false}.disabled(m.isWorking)
         }else{Label("Nincs egyértelmű képelőny. Válassz megtekintés után.",systemImage:"eye")}
        }
        Text("Az expozíció és részletesség becslése nem helyettesíti a jelenet ellenőrzését.").font(.caption).foregroundStyle(.secondary)
       }
       if (p.analysis?.pictureWarnings ?? 0)>0{Label("Néhány képminta nem olvasható; nézd meg a kamerákat kézzel.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
       Text("Külön kép- és hangforrás").font(.headline)
-      Picker("Kép",selection:$m.pictureChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.pictureChoice){_,_ in m.syncConfirmed=false}
-      Picker("Főhang",selection:$m.audioChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.audioChoice){_,_ in m.syncConfirmed=false}
+      Picker("Kép",selection:$m.pictureChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.pictureChoice){_,_ in m.syncConfirmed=false;m.syncFramesReady=false}
+      Picker("Főhang",selection:$m.audioChoice){Text("Válassz kamerát").tag("");ForEach(p.assets.filter{$0.role=="video"}){a in Text(a.name).tag(a.id)}}.onChange(of:m.audioChoice){_,_ in m.syncConfirmed=false;m.syncFramesReady=false}
       Button("Azonos jelenet két hangmintája"){m.prepareAB()}.disabled(m.isWorking || m.pictureChoice.isEmpty || m.audioChoice.isEmpty || m.pictureChoice==m.audioChoice)
-      if let ab=p.audioAB,ab.picture==m.pictureChoice,ab.audio==m.audioChoice{
+      InitialCameraSelection(model:m,project:p,folder:base.appendingPathComponent(p.id),decoder:root.appendingPathComponent(".local/bin/ffmpeg"))
+      if let ab=p.audioAB,ab.analysis==p.analysis?.path,ab.picture==m.pictureChoice,ab.audio==m.audioChoice{
        HStack{Button("A · kép kamerájának hangja"){m.playAB(0)};Button("B · kijelölt főhang"){m.playAB(1)};Button("Leállítás"){m.auditionPlayer.pause()}}
        if ab.stats.count==2{Text("Eredeti túlvezérlésre utaló minták: A \(String(format:"%.2f",ab.stats[0].clippedFraction*100))% · B \(String(format:"%.2f",ab.stats[1].clippedFraction*100))%. A meghallgatási hangerő egységesítve.").font(.caption).foregroundStyle(.secondary)}
-       Toggle("Meghallgattam a mintákat és a kamera összhangját is ellenőriztem.",isOn:$m.syncConfirmed)
-       Button("Próba a kijelölt képpel és főhanggal"){m.draftSynced()}.buttonStyle(.borderedProminent).disabled(m.isWorking || !m.syncConfirmed)
+       Toggle("Meghallgattam a mintákat és a kamera összhangját is ellenőriztem.",isOn:$m.syncConfirmed).disabled(!m.syncFramesReady)
+       Button("Próba a kijelölt képpel és főhanggal"){m.draftSynced()}.buttonStyle(.borderedProminent).disabled(m.isWorking || !m.syncConfirmed || !m.syncFramesReady)
       }
      }else if p.analysis != nil{Label("A szinkron nem elég biztos. Maradj egy kameránál.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
      if let a=m.audition{

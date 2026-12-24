@@ -34,7 +34,7 @@ def prepare(p,s,picture_id,audio_id):
         a=folder/"picture.wav";b=folder/"alternate.wav"
         pstats=sample(e.child(p,picture["path"]),start,5,a)
         astats=sample(e.child(p,audio["path"]),bstart,5/ratio,b)
-        report=dict(picture=picture_id,audio=audio_id,pictureSeconds=start,audioSeconds=bstart,stats=[pstats,astats],paths=[str(a.relative_to(p)),str(b.relative_to(p))],ratio=ratio,offset=offset)
+        report=dict(analysis=s["analysis"]["path"],picture=picture_id,audio=audio_id,pictureSeconds=start,audioSeconds=bstart,stats=[pstats,astats],paths=[str(a.relative_to(p)),str(b.relative_to(p))],ratio=ratio,offset=offset)
         e.atomic(folder/"ab.json",report)
         s["audioAB"]=report
         j["outputs"]=[{"path":str(f.relative_to(p)),"sha256":e.digest(f)} for f in (a,b,folder/"ab.json")]

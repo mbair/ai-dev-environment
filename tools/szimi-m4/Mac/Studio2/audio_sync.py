@@ -5,7 +5,7 @@ import engine as e
 def transform(pair,picture_id,audio_id):
     """Returns picture = audio * ratio + offset. Pair's first stream is picture reference."""
     if not pair.get("strongCorrelation") or len(pair.get("points",[]))!=3:raise ValueError("A hárompontos hangegyezés nem elég biztos.")
-    if any(len(x)!=3 or x[2]<.35 for x in pair["points"]) or pair.get("maxResidualSeconds",1)>=1/60:raise ValueError("Bizonytalan hangegyezés; hallgasd meg a kamerákat.")
+    if any(len(x)!=3 or not all(math.isfinite(v) for v in x) or not .35<x[2]<=1 for x in pair["points"]) or not 0<=pair.get("maxResidualSeconds",1)<1/60:raise ValueError("Bizonytalan hangegyezés; hallgasd meg a kamerákat.")
     ratio=1+float(pair["drift"]);offset=float(pair["offsetSeconds"])
     if not math.isfinite(offset) or not math.isfinite(ratio) or not .995<=ratio<=1.005:raise ValueError("Túl nagy vagy hibás órasodródás.")
     if pair.get("first")==picture_id and pair.get("second")==audio_id:return ratio,offset
