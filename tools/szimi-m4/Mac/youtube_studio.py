@@ -126,7 +126,11 @@ def main(d):
  if op=='check':
   check(p,d);return 'A fájlok és a fejezetek technikai ellenőrzése sikerült.'
  home.mkdir(parents=True,exist_ok=True)
- lock=(home/'lock').open('a');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ with (home/'lock').open('a') as lock:
+  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  return locked_action(d,p,op)
+
+def locked_action(d,p,op):
  api,ch,name=account(d['client'] if op=='connect' else None)
  if op in ('connect','account'):return 'Csatlakoztatva • '+name+' • '+ch
  if op=='references':
@@ -135,6 +139,8 @@ def main(d):
  require(d['channel']==ch,'A kiválasztott csatorna megváltozott.')
  store=home/(hashlib.sha256((ch+str(p)+"/v"+str(d["version"])).encode()).hexdigest()+'.json')
  state=json.loads(store.read_text()) if store.exists() else {}
+ if 'studioKey' in d:
+  require(state.get('studioKey')==d['studioKey'] and state.get('id')==d['video'] and state.get('thumbnail'),'Eltérő Studio 2 csomag vagy videó.')
  if op=='upload':
   require(d.get('approved') is True and all(type(d.get(k))==bool for k in ['kids','paid','synthetic']),'Ellenőrizd a nyilatkozatokat.')
   vid=deliver(api,store,state,d,check(p,d))

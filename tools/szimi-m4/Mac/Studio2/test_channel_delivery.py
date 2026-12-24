@@ -1,0 +1,60 @@
+import tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch,MagicMock
+import channel_delivery as c
+
+class ChannelDelivery(unittest.TestCase):
+ def setUp(self):
+  tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+  root=Path(tmp.name).resolve()
+  p=root/'Videok/2026-12-23';folder=p/'Final-v5';folder.mkdir(parents=True)
+  video=folder/'test.mp4';srt=folder/'test.srt';img=p/'YouTube/Szimi-Haul-v5-indexkep.jpg'
+  img.parent.mkdir()
+  for f in (video,srt,img):f.write_bytes(b'local fixture')
+  (img.parent/'v5.txt').write_text('A\nB')
+  self.api=api=MagicMock()
+  api.videos().insert.return_value.next_chunk.return_value=None,dict(id='abc')
+  api.captions().insert.return_value.execute.return_value=dict(id='hu')
+  self.status=dict(privacyStatus='private',uploadStatus='processed')
+  api.videos().list.return_value.execute.return_value=dict(items=[dict(snippet=dict(channelId='ch'),status=self.status)])
+  api.captions().list.return_value.execute.return_value=dict(items=[dict(id='hu',snippet=dict(language='hu',status='serving'))])
+  api.videos().update.return_value.execute.return_value=dict(status=dict(privacyStatus='public'))
+  mock=patch.multiple(c.yt,home=root/'home',root=root,account=MagicMock(return_value=(api,'ch','demo')),check=MagicMock(return_value=(video,srt,img,{})))
+  mock.start();self.addCleanup(mock.stop)
+  self.video=video
+  self.d=dict(channel='ch',day='2026-12-23',version=5,metadata='A\nB',imageHash=c.digest(img),action='inspect')
+  self.d.update(key=c.run(self.d)['key'],action='upload',consent='private',rights=True,kids=False,paid=False,synthetic=False)
+ def test_permissions(self):
+  for change in (dict(rights=False),dict(kids=None),dict(consent='public'),dict(key='other'),dict(channel='other')):
+   with self.assertRaises(c.yt.Problem):c.run(dict(self.d,**change))
+  c.yt.account.return_value=(self.api,'wrong','demo')
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  self.video.write_bytes(b'changed')
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  self.api.videos().insert.assert_not_called()
+ def test_unknown(self):
+  self.api.videos().insert.return_value.next_chunk.side_effect=TimeoutError
+  with self.assertRaises(TimeoutError):c.run(self.d)
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  self.api.videos().insert.assert_called_once()
+ def test_resume_and_publish(self):
+  self.api.captions().insert.return_value.execute.side_effect=[OSError(),dict(id='hu')]
+  with self.assertRaises(OSError):c.run(self.d)
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  tracks=self.api.captions().list.return_value.execute.return_value
+  self.api.captions().list.return_value.execute.return_value=dict(items=[])
+  self.assertEqual(c.run(self.d)['video'],'abc')
+  self.api.captions().list.return_value.execute.return_value=tracks
+  self.api.videos().insert.assert_called_once()
+  self.api.thumbnails().set.assert_called_once()
+  self.assertTrue(c.run(dict(self.d,action='status'))['ready'])
+  d=dict(self.d,action='publish',video='abc',consent='public',ads=True,midroll=True,copyright=True,suitable=True,playback=True)
+  for change in (dict(ads=False),dict(video='wrong'),dict(consent='private')):
+   with self.assertRaises(c.yt.Problem):c.run(dict(d,**change))
+  self.status['publishAt']='tomorrow'
+  with self.assertRaises(c.yt.Problem):c.run(d)
+  self.api.videos().update.assert_not_called()
+  self.status.pop('publishAt')
+  c.run(d)
+  self.api.videos().update.assert_called_once()
+if __name__=='__main__':unittest.main()

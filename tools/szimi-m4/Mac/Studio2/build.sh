@@ -11,7 +11,7 @@ stamp="$(date +%Y%m%d%H%M%S)"
 app="$bundle_root/Szimi Studio 2-$stamp.app"
 [[ ! -e "$app" ]] || { echo "A build célja már létezik: $app" >&2; exit 1; }
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$dev/cache" Mac/Studio2/WindowSession.swift Mac/Studio2/Studio.swift Mac/Studio2/DeviceImport.swift Mac/Studio2/ReceiptReview.swift Mac/Studio2/PackageReview.swift Mac/Studio2/PriceLinkView.swift Mac/Studio2/CameraReview.swift Mac/Studio2/DeliverySimulation.swift Mac/Scenes.swift -o "$app/Contents/MacOS/Studio2"
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$dev/cache" Mac/Studio2/WindowSession.swift Mac/Studio2/Studio.swift Mac/Studio2/DeviceImport.swift Mac/Studio2/ReceiptReview.swift Mac/Studio2/PackageReview.swift Mac/Studio2/PriceLinkView.swift Mac/Studio2/CameraReview.swift Mac/Studio2/ChannelDelivery.swift Mac/Studio2/DeliverySimulation.swift Mac/Scenes.swift -o "$app/Contents/MacOS/Studio2"
 bash Mac/build-icon.sh "$app"
 cat > "$app/Contents/Info.plist" <<'PL'
 <?xml version="1.0" encoding="UTF-8"?>

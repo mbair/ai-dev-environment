@@ -202,3 +202,11 @@ A teljes menügomb kattintható, az új oldal a tetején nyílik. A befejezett l
 ### G2 – helytakarékos munkafelület
 
 Az öt lépés saját címe a navigációban marad. A kérdőjel a kiválasztott lépéshez ad segítséget. Az állapot, a hibák és a fő művelet maradjon közvetlenül látható. A videó és a felirat az ellenőrző eszközök előtt jelenjen meg. A 123939-es natív buildben a korábbi v5 projekt alapablakán a külső görgetőterület nem igényelt görgetést, a feliratlista külön görgethető volt. A verzió, a 4K-váltó és a lejátszás elérhető, a súgó nyílik és Esc-re bezárul. További méreteket és más projektek hosszú listáit külön kell ellenőrizni.
+
+### G8 – végleges Haul-csomag és csatornakapcsolat
+
+A korábbi, végleges Final-vN Haul csomaghoz a Közzététel nézet a mentett Google-kapcsolatot használja. A technikai Studio 2 projektek feltöltése továbbra is szimulált. A fejlesztői példányban a végleges Haul privát és nyilvános megerősítése már valós műveletet indítana. Teszt során csak a Google-kapcsolat és a Csomag ellenőrzése gombokat használd. Nincs automatikus feltöltés.
+
+2026-12-24: natív 125306 build, API-csatorna egyezik a bejelentkezett YouTube Studio csatornával. A partnerprogram, videóoldali hirdetések és köztes hirdetések alapbeállítása aktív. A v5 videó, kép, fejezetek és SRT helyi vizsgálata sikerült. Három üres nyilatkozat, kikapcsolt jogi jóváhagyás, inaktív privát gomb. Videónként külön ellenőrzés kell. Token, felvétel, csatornaazonosító és API-válasz nem kerül Gitbe.
+
+A szimulált API teszteli a csatornaváltást, csomagváltozást, hiányzó választ, bizonytalan videófeltöltés tiltását, felirat folytatását és az időzített videó védelmét. A zárolt, eredeti YouTube-segéd ugyanazt a helyi előzményt használja. Az állapotfrissítés kézi, újranyitás után újra ellenőrizd a kapcsolatot és a csomagot, majd kérj állapotot. Azonosító nélküli megszakadásnál kézi egyeztetés szükséges. A kézi ellenőrzések újranyitáskor alaphelyzetbe kerülnek. Nyitott: tartós feladatlista, automatikus állapotfigyelés, új projektek végleges kiadása és külön engedélyezett éles próba. Visszaállítás külön c67ca32 munkapéldánnyal.

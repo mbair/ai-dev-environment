@@ -635,7 +635,7 @@ struct StudioView:View {
   case .processing:return "Itt követheted a helyi feldolgozást, és ellenőrizheted a hangforrást és az árakat."
   case .review:return m.legacyURL != nil ? "A Változat menüben ugyanannál a jelenetnél hasonlíthatod össze a vágásokat. Egy feliratsorra kattintva oda ugorhatsz." : "A feliratsorral a megfelelő jelenetre ugorhatsz. A technikai próba még nem végleges videó."
   case .details:return "Az adatlap és a videófájl állapota a kiválasztott változathoz tartozik."
-  case .publish:return "Itt ellenőrizheted a csomagot. A fejlesztői változat nem tölt fel videót."
+  case .publish:return "Végleges Haul esetén a privát feltöltést és a nyilvános közzétételt külön kell jóváhagynod. A technikai próbák helyben maradnak."
   }
  }
  var sources:some View{
@@ -888,7 +888,9 @@ struct StudioView:View {
   }
  }
  var publish:some View{VStack(alignment:.leading,spacing:18){
-  Card{VStack(alignment:.leading,spacing:12){Label("Fejlesztői mód – nincs hálózati feltöltés",systemImage:"lock.shield").font(.headline);Text("A helyi fájl elkészülése nem jelenti azt, hogy a videó felkerült a YouTube-ra. A monetizációt, szerzői jogokat és reklámalkalmasságot külön kell ellenőrizni.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))}}}
+  if let c=m.cut {
+   Card{ChannelDelivery(cut:c,root:root).id(c.final.path)}
+  }else{Card{Label("Technikai próba · csak helyi szimuláció",systemImage:"lock.shield")}}
   if m.legacyURL==nil,let r=m.activeRevision{
    if m.currentBrandProposal != nil && (m.currentBrandMaster == nil || m.localPackage?.metadataPath == nil || m.localPackage?.thumbnailPath == nil || m.packageNeedsBrandAlignment){
     Card{VStack(alignment:.leading,spacing:8){Label("Az arculati próbacsomag még hiányos",systemImage:"exclamationmark.circle").font(.headline);Text("Előbb készítsd el az ellenőrzött 4K próbát, majd mentsd az aktuális adatlapot és indexképet.").foregroundStyle(.secondary);Button("Vissza a YouTube-adatlaphoz"){m.stage = .details}}}
@@ -899,7 +901,7 @@ struct StudioView:View {
  }}
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
-  if m.legacyURL != nil{return "Korábbi projekt · csak olvasható"}
+  if m.legacyURL != nil{return m.stage == .publish ? "YouTube · külön jóváhagyások" : "Korábbi projekt · csak olvasható"}
   if m.resumableExport != nil{return "A legutóbbi 4K-próba félbemaradt"}
   if m.currentBrandMaster != nil{return "Arculatos 4K próba elkészült"}
   if m.currentBrandReview != nil{return "Arculatos előzetes elkészült"}

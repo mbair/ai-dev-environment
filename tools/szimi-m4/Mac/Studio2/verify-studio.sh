@@ -35,6 +35,7 @@ py="$PWD/.hang/bin/python"
 .local/tools/venv/bin/python Mac/test_ai_direct.py
 .local/tools/venv/bin/python Mac/test_youtube.py
 .local/tools/venv/bin/python Mac/Studio2/test_youtube_adapter_dry_run.py
+.local/tools/venv/bin/python Mac/Studio2/test_channel_delivery.py
 scene_tmp="$(mktemp -d "${TMPDIR:-/tmp}/studio-scenes-XXXXXX")"
 swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Scenes.swift Mac/test-scenes-model.swift -o "$scene_tmp/test"
 "$scene_tmp/test"
