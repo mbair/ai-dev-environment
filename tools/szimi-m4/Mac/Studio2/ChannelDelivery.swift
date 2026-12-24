@@ -16,11 +16,15 @@ private final class ChannelForm:ObservableObject {
  @Published var cover:NSImage?
  @Published var showChannel=false
  @Published var running=""
- func load(_ c:LegacyCut){
-  metadata=(try? String(contentsOf:c.metadata,encoding:.utf8)) ?? ""
-  imageData=(try? Data(contentsOf:c.thumbnail)) ?? Data()
-  cover=NSImage(data:imageData)
+ @Published var loadingImage=true
+ @MainActor func load(_ c:LegacyCut,_ summary:HaulProgress?) async {
+  metadata=summary?.sheet?.text ?? ""
   preview=PublishMetadata(metadata)
+  let data=await Task.detached{(try? Data(contentsOf:c.thumbnail)) ?? Data()}.value
+  guard !Task.isCancelled else{return}
+  imageData=data
+  cover=NSImage(data:data)
+  loadingImage=false
  }
  func run(_ op:String,_ c:LegacyCut,_ root:URL){
   guard !busy else{return}
@@ -77,6 +81,7 @@ struct ChannelDelivery:View {
  let root:URL
  let summary:HaulProgress?
  let width:CGFloat
+ let edit:(Bool)->Void
  @StateObject private var f=ChannelForm()
  private let rose=StudioPalette.rose
  private let green=Color(red:0.11,green:0.43,blue:0.31)
@@ -116,7 +121,7 @@ struct ChannelDelivery:View {
     Text(f.video.isEmpty ? "Feltöltés a YouTube-ra":"Közzététel a YouTube-on").font(.system(size:18,weight:.bold,design:.serif))
     Spacer()
     if verified{
-     Button{f.load(cut);f.run("account",cut,root)}label:{Image(systemName:"arrow.clockwise")}
+     Button{f.run("account",cut,root)}label:{Image(systemName:"arrow.clockwise")}
       .buttonStyle(.borderless).accessibilityLabel("Újraellenőrzés")
       .help("Csatorna és fájlok újraellenőrzése a válaszok törlésével")
     }
@@ -142,13 +147,18 @@ struct ChannelDelivery:View {
    }else if !f.message.isEmpty{
     Label(f.message,systemImage:"info.circle").font(.callout).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
    }
-   if summary == nil {
+   if summary == nil || f.loadingImage {
     Text("Helyi fájlok keresése…").foregroundStyle(.secondary)
+   }else if let summary,summary.sheet == nil {
+    Label(summary.metadataIssue ?? "Az adatlap nem olvasható.",systemImage:"exclamationmark.triangle").foregroundStyle(rose)
    }else if !missing.isEmpty{
     Label("Pótold vagy javítsd a következőket – "+missing.joined(separator:", "),systemImage:"exclamationmark.triangle")
      .font(.callout.weight(.medium)).foregroundStyle(rose).fixedSize(horizontal:false,vertical:true)
+   }else if let issue=summary?.metadataIssue{
+    Label(issue,systemImage:"exclamationmark.circle").foregroundStyle(rose)
+    Button("Adatlap javítása"){edit(false)}
    }else if !verified && !f.busy{
-    action("Csatorna és csomag ellenőrzése","checkmark.shield"){f.load(cut);f.run("account",cut,root)}
+    action("Csatorna és csomag ellenőrzése","checkmark.shield"){f.run("account",cut,root)}
     Text("Az ellenőrzés nem tölt fel fájlt.").font(.callout).foregroundStyle(.secondary)
    }
   }
@@ -238,10 +248,10 @@ struct ChannelDelivery:View {
  }
  var body:some View {
   HStack(alignment:.top,spacing:16){
-   PublishPreview(cut:cut,summary:summary,image:f.cover,metadata:f.preview,original:f.metadata,width:width-panelWidth-16)
+   PublishPreview(cut:cut,summary:summary,image:f.cover,metadata:f.preview,width:width-panelWidth-16,canEdit:!f.busy,edit:edit)
     .frame(maxWidth:.infinity).accessibilityElement(children:.contain)
    panel
-  }.onAppear{f.load(cut)}
+  }.task{await f.load(cut,summary)}
    .confirmationDialog(f.confirm=="upload" ? "Privát feltöltés ide: "+f.name+" · v"+String(cut.id)+"?" : "Nyilvános legyen? "+f.name+" · "+f.video,isPresented:Binding(get:{!f.confirm.isEmpty},set:{if !$0{f.confirm=""}}),titleVisibility:.visible){
     if f.confirm=="upload"{Button("Feltöltés csak privátként"){f.run("upload",cut,root)}}
     if f.confirm=="publish"{Button("Nyilvános közzététel",role:.destructive){f.run("publish",cut,root)}}

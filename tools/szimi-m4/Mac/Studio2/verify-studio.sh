@@ -43,4 +43,8 @@ swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-
 "$scene_tmp/window-test"
 swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Studio2/PublishMetadata.swift Mac/Studio2/test-publish-metadata.swift -o "$scene_tmp/metadata-test"
 "$scene_tmp/metadata-test"
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Studio2/EditMetadata.swift Mac/Studio2/test-edit-metadata.swift -o "$scene_tmp/edit-metadata"
+"$scene_tmp/edit-metadata"
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Studio2/MetadataStore.swift Mac/Studio2/test-metadata-store.swift -o "$scene_tmp/metadata-store"
+"$scene_tmp/metadata-store"
 echo "Offline tesztek sikeresek. Külön natív próbák: test_worker.py (MLX/VideoToolbox/Vision/Chromium, izolált projekt), test-scenes.sh (régi AVPlayer/UI), ImageCaptureCore és élő eszközök."

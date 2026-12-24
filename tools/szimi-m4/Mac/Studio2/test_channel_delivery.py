@@ -22,8 +22,83 @@ class ChannelDelivery(unittest.TestCase):
   mock=patch.multiple(c.yt,home=root/'home',root=root,account=MagicMock(return_value=(api,'ch','demo')),check=MagicMock(return_value=(video,srt,img,{})))
   mock.start();self.addCleanup(mock.stop)
   self.video=video
+  self.original=img.parent/'v5.txt'
+  self.draft=root/'Meres/Studio2/YouTube-adatlapok/2026-12-23/v5.txt'
+  self.draft.parent.mkdir(parents=True)
   self.d=dict(channel='ch',day='2026-12-23',version=5,metadata='A\nB',imageHash=c.digest(img),action='inspect')
   self.d.update(key=c.run(self.d)['key'],action='upload',consent='private',rights=True,kids=False,paid=False,synthetic=False)
+ def test_draft_private_payload_and_reset(self):
+  raw='Új cím 🎄\nLeírás\n\n00:00 Eleje\n00:10 Közepe\n01:00 Vége\n\nSzimi\n#haul'
+  self.draft.write_text(raw)
+  d=dict(self.d,metadata=raw)
+  files=c.yt.check.return_value[:3]
+  c.yt.check.side_effect=lambda p,data:(*files,c.yt.metadata(data)[0])
+  with self.assertRaises(c.yt.Problem):c.run(self.d) # Old screen.
+  with self.assertRaises(c.yt.Problem):c.run(d) # Old approval.
+  c.yt.account.assert_not_called()
+  d['key']=c.run(dict(d,action='inspect'))['key']
+  self.assertNotEqual(d['key'],self.d['key'])
+  self.assertEqual(c.run(d)['video'],'abc')
+  body=self.api.videos().insert.call_args.kwargs['body']
+  self.assertEqual(body['status']['privacyStatus'],'private')
+  self.assertEqual(body['snippet']['title'],'Új cím 🎄')
+  self.assertEqual(body['snippet']['description'],raw.split('\n',1)[1])
+  self.assertEqual(self.original.read_text(),'A\nB')
+  self.assertTrue(c.run(dict(d,action='status'))['ready'])
+  self.draft.write_text(self.original.read_text())
+  c.yt.check.side_effect=None
+  mismatch=c.run(dict(self.d,action='inspect'))
+  self.assertNotIn('video',mismatch)
+  self.assertNotIn('key',mismatch)
+  self.assertIn('helyi szerkesztés',mismatch['message'])
+  for op in ('status','publish'):
+   with self.assertRaises(c.yt.Problem):
+    c.run(dict(self.d,action=op,video='abc',consent='public',ads=True,midroll=True,copyright=True,suitable=True,playback=True))
+  self.api.videos().insert.assert_called_once()
+  self.api.videos().update.assert_not_called()
+ def test_isolated_drafts_and_missing_original(self):
+  d=dict(self.d,action='inspect')
+  other=self.draft.with_name('v4.txt')
+  other.write_text('Másik változat\nLeírás')
+  other_day=self.draft.parent.parent/'2026-12-22/v5.txt'
+  other_day.parent.mkdir()
+  other_day.write_text('Másik nap\nLeírás')
+  self.assertEqual(c.run(dict(d,metadataPath=str(other)))['key'],d['key'])
+  self.original.rename(self.original.with_suffix('.bak'))
+  with self.assertRaises(c.yt.Problem):c.run(dict(d,metadataPath=str(other),metadata=other.read_text()))
+  self.draft.write_text('Új adatlap\nAlma')
+  self.assertIn('key',c.run(dict(d,metadata=self.draft.read_text())))
+  c.yt.account.assert_not_called()
+ def test_invalid_draft_cannot_fall_back_to_original(self):
+  d=dict(self.d,action='inspect')
+  for contents in (b'',b'\xff'):
+   self.draft.write_bytes(contents)
+   with self.assertRaises(c.yt.Problem):c.run(d)
+  self.draft.rename(self.draft.with_suffix('.bak'))
+  for i,target in enumerate((self.original,self.draft.with_name('missing.txt'))):
+   self.draft.symlink_to(target)
+   with self.assertRaises(c.yt.Problem):c.run(d)
+   self.draft.rename(self.draft.with_suffix(f'.link{i}'))
+  self.draft.parent.rename(self.draft.parent.with_name('old'))
+  self.draft.parent.symlink_to(self.original.parent,target_is_directory=True)
+  with self.assertRaises(c.yt.Problem):c.run(d)
+  c.yt.account.assert_not_called()
+ def test_unusable_draft_blocks_inspection(self):
+  d=dict(self.d,action='inspect')
+  self.draft.hardlink_to(self.original)
+  with self.assertRaises(c.yt.Problem):c.run(d)
+  self.draft.rename(self.draft.with_suffix('.hardlink'))
+  self.draft.write_bytes(b'a'*(1024*1024+1))
+  with self.assertRaises(c.yt.Problem):c.run(dict(d,metadata=self.draft.read_text()))
+  c.yt.account.assert_not_called()
+ def test_draft_changes_during_check(self):
+  def change(p,data):
+   self.draft.write_text('Cím\nMegváltozott')
+   return c.yt.check.return_value
+  c.yt.check.side_effect=change
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  c.yt.account.assert_not_called()
+  self.api.videos().insert.assert_not_called()
  def test_inspect_windows_metadata(self):
   raw='Cím\r\nBevezetés\r\n00:00 Eleje\r\n00:15 Közepe\r\n01:23 Vége'
   (self.video.parent.parent/'YouTube/v5.txt').write_bytes(raw.encode())

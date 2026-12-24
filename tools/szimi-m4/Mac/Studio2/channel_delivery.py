@@ -1,5 +1,6 @@
 """Explicit actions for completed legacy Haul exports only. No trial paths."""
-import fcntl, hashlib, json, os, re, sys
+import fcntl, hashlib, json, os, re, stat, sys
+from contextlib import ExitStack
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import youtube_studio as yt
@@ -14,6 +15,35 @@ def stream_hash(f):
     for chunk in iter(lambda:f.read(4<<20),b''):h.update(chunk)
     return h.hexdigest()
 
+def active_metadata(day,version):
+    # Open only the two known locations, without following a link in any
+    # component. Only an absent draft permits reading the legacy original.
+    for parts in (('Meres','Studio2','YouTube-adatlapok',day),('Videok',day,'YouTube')):
+        try:
+            with ExitStack() as stack:
+                flags=os.O_RDONLY|os.O_NOFOLLOW
+                directory=os.open(yt.root,flags|os.O_DIRECTORY)
+                stack.callback(os.close,directory)
+                for part in parts:
+                    directory=os.open(part,flags|os.O_DIRECTORY,dir_fd=directory)
+                    stack.callback(os.close,directory)
+                fd=os.open(f'v{version}.txt',flags|os.O_NONBLOCK,dir_fd=directory)
+                stack.callback(os.close,fd)
+                info=os.fstat(fd)
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size<=1024*1024,
+                        'Az adatlap nem önálló, olvasható szövegfájl.')
+                with os.fdopen(fd,'rb',closefd=False) as file:
+                    content=file.read(1024*1024+1)
+                require(len(content)==info.st_size,'Az adatlap olvasás közben megváltozott.')
+                raw=content.decode('utf-8')
+                require(raw.strip(),'A kiválasztott változat adatlapja üres.')
+                return raw
+        except FileNotFoundError:
+            continue
+        except (OSError,UnicodeError) as exc:
+            raise yt.Problem('A kiválasztott adatlap nem olvasható. Ellenőrizd a fájlt.') from exc
+    raise yt.Problem('A kiválasztott változat adatlapja hiányzik.')
+
 def perform(d):
     op=d['action']
     require(op in ('account','inspect','upload','status','publish'),'Ismeretlen művelet.')
@@ -23,13 +53,12 @@ def perform(d):
     day=d['day'];n=d['version']
     require(re.fullmatch(r'\d{4}-\d\d-\d\d',day) and type(n) is int and n>0,'Hibás verzió.')
     p=yt.root/'Videok'/day
-    meta=p/f'YouTube/v{n}.txt'
     img=p/f'YouTube/Szimi-Haul-v{n}-indexkep.jpg'
-    for f in (p,meta,img,p/f'Final-v{n}'):
+    for f in (p,img,p/f'Final-v{n}'):
         require(f.resolve()==f and f.exists(),'A kiválasztott végleges csomag hiányos.')
     # Compare exactly what the Mac displayed, then use the same newline
     # convention as the existing uploader, including for Windows exports.
-    raw=meta.read_bytes().decode('utf-8')
+    raw=active_metadata(day,n)
     require(d['channel'] and d['metadata']==raw and d['imageHash']==digest(img),'Az adatlap vagy a kép változott. Nyisd meg újra.')
     title,_,desc=raw.replace('\r\n','\n').replace('\r','\n').partition('\n')
     # The uploader understands minute:second timestamps only. Never mark
@@ -39,6 +68,8 @@ def perform(d):
     data=dict(project='Videok/'+day,version=n,title=title,description=desc,image=str(img))
     files=yt.check(p,data)
     key=hashlib.sha256(json.dumps([day,n,d['channel'],title,desc,[digest(f) for f in files[:3]]]).encode()).hexdigest()
+    # A local edit can finish while the large 4K file is being hashed.
+    require(active_metadata(day,n)==raw,'Az adatlap időközben változott. Ellenőrizd újra.')
     if op!='inspect':require(key==d.get('key'),'Változott a csomag. Ellenőrizd újra.')
     ch=d['channel']
     store=yt.home/(hashlib.sha256((ch+str(p)+'/v'+str(n)).encode()).hexdigest()+'.json')
@@ -46,6 +77,8 @@ def perform(d):
     if op=='inspect':
         # A local receipt helps resume a review. Only a separate remote status
         # check can confirm that the video is private and ready.
+        if (state.get('started') or state.get('id')) and state.get('studioKey')!=key:
+            return dict(message='Ehhez a változathoz már tartozik egy másik feltöltés. A helyi szerkesztés nem módosítja a YouTube-on lévő videót. Ellenőrizd a YouTube Studióban.')
         if state.get('studioKey')==key and state.get('id') and state.get('caption') and state.get('thumbnail'):
             return dict(key=key,video=state['id'],ready=False,message='Korábbi feltöltést találtam. Ellenőrizd a YouTube-állapotot.')
         return dict(key=key,message='A 4K60 videó, az SRT, a kép és a fejezetek ellenőrizve.')
@@ -69,6 +102,7 @@ def perform(d):
                 tracks=api.captions().list(part='snippet',videoId=state['id']).execute()['items']
                 require(not any(t['snippet'].get('language')=='hu' and t['snippet'].get('trackKind')!='ASR' for t in tracks),
                         'Már van magyar felirat. Az ismétlés előtt ellenőrizd a YouTube Studióban.')
+        require(active_metadata(day,n)==raw,'Az adatlap időközben változott. Ellenőrizd újra.')
         vid=yt.deliver(api,store,state,data,files)
         return dict(video=vid,message='Privát feltöltés kész. Ellenőrizd a feldolgozást.')
     vid=state.get('id')

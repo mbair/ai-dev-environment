@@ -11,12 +11,20 @@
 ### Hogyan nézd át a kész Haul-videót?
 
 1. Az **Előzetes** lapon válaszd ki a változatot. A **Közzététel** lapon ellenőrizd a sorszámot és a címet. Kattints a képre a teljes videóhoz, vagy válassz egy fejezetet az adott jelenethez. A Bezárás gombbal visszajutsz az összefoglalóra.
-2. A **Teljes adatlap** megmutatja a teljes leírást a fejezetekkel és a hashtagekkel. A **Csomag fájljai** alatt mindegyik fájlt megkeresheted a Finderben.
+2. A **Szerkesztés** gombbal módosíthatod a címet, a leírást, az elköszönést, a hashtageket és a fejezeteket. A **Teljes adatlap** gombbal az egészet egyben is átírhatod. A **Mentés** csak a kiválasztott változathoz készít helyi másolatot. A **Csomag fájljai** megmutatja, melyik fájl kerülne a YouTube-ra.
 3. Válaszd a **Csatorna és csomag ellenőrzése** gombot. Nézd meg a csatorna nevét és a csomag eredményét. **Ha csak ellenőrizni szeretnél, itt megállhatsz.** Eddig semmi nem került fel a YouTube-ra.
 4. Ha feltöltenéd a videót, válaszolj mindhárom kérdésre. A jogok ellenőrzése után a **Privát feltöltés** külön megerősítést kér. Ha már feltöltötted, előbb ellenőrizd az állapotot. Korábbi feltöltésnél újra meg kell nézni, hogy a YouTube befejezte-e a feldolgozást.
 5. A **Nyilvános közzététel** külön döntés. Előtte ellenőrizd a 4K lejátszást, a szerzői jogokat, a hirdetőbarát minősítést, a bevételszerzést és a köztes hirdetéseket a YouTube Studióban.
 
 Ha hibát látsz, a korábbi változat megmarad. A fájlok módosítása vagy másik verzió kiválasztása után újra ellenőrizd a csomagot.
+
+### Ha változtatnál a szövegen
+
+- A **YouTube-adatlap** fülön az **Adatlap szerkesztése**, a **Közzététel** fülön a **Szerkesztés** gombot válaszd. A fejlécben ellenőrizd a változat számát.
+- A fejezet időpontjára vagy címére kattintva rögtön átírhatod. A sor végén lévő **…** menüvel új sort szúrhatsz be vagy eltávolíthatsz egy fejezetet. Az utolsó eltávolítást a **Visszavonás** gombbal fordíthatod vissza.
+- Az első időpont 00:00 legyen. Legalább három fejezet kell, mindegyik legalább 10 másodperces. Ha a Mentés gomb inaktív, nézd meg az alul látható jelzést. Változatlan szöveget nem kell újra menteni.
+- A **Mentés** gomb vagy a **⌘S** a Macre ment. Az **Eredeti visszaállítása** előbb megmutatja az eredeti szöveget. A visszaállításhoz ezt is mentsd el.
+- Mentés után ellenőrizd újra a csomagot, és válaszolj újra a három kérdésre. A már feltöltött videó adatai a YouTube-on változatlanok maradnak.
 
 ### A használati próba célja
 Egy új felvétellel, magyarázat nélkül járd végig a felvételektől az előzetesig. Külön mérjük az aktív kezelési időt, a segítségkéréseket és a félreértéseket. Mondd el saját szavaiddal, melyik fájl van a Macen, mit jelent a privát és mit a nyilvános állapot. Adj 1–5 értékelést és egy konkrét javítási ötletet. Nem kell az éles feltöltést kipróbálnod.

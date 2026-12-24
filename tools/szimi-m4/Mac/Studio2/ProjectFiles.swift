@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import AppKit
 import Combine
 
@@ -48,9 +49,17 @@ private struct ProjectInventory:Sendable {
    if !files.isEmpty{result.sources.append(FileGroup(id:title,files:files))}
   }
   if let c=cut,c.project==root{
+   let store=c.metadataStore
+   var youtube=[item(c.thumbnail,"Indexkép")]
+   if let saved=try? store.load(),saved.edited{
+    youtube.append(StudioFile(url:store.draft,label:"Aktív adatlap",bytes:saved.text.utf8.count))
+    if !saved.original.isEmpty{youtube.append(item(store.original,"Eredeti"))}
+   }else if store.active==store.draft {
+    result.warnings.append("A mentett adatlap nem olvasható.")
+   }else{youtube.append(item(store.original,"Adatlap"))}
    result.outputs=[
     FileGroup(id:"Végleges 4K60",files:[item(c.final,"Videó"),item(c.finalSrt,"Magyar felirat")]),
-    FileGroup(id:"YouTube",files:[item(c.thumbnail,"Indexkép"),item(c.metadata,"Adatlap")]),
+    FileGroup(id:"YouTube",files:youtube),
     FileGroup(id:"Előzetes",files:[item(c.url,"Videó"),item(c.subtitle,"Magyar felirat"),item(c.url.deletingLastPathComponent().appendingPathComponent("Arak-v\(c.id).tsv"),"Árak")])]
    let variants=list("YouTube/Valtozatok-v\(c.id)")
    if !variants.isEmpty{result.outputs.append(FileGroup(id:"Indexképváltozatok",files:variants))}
@@ -137,7 +146,10 @@ struct HaulProgress:Equatable,Sendable {
  let seconds:Double
  let finalSubtitles:Bool
  let image:Bool
- let metadata:Bool
+ let sheet:MetadataStore.Snapshot?
+ let metadataIssue:String?
+ var metadata:Bool{sheet != nil && metadataIssue==nil}
+ var metadataFile:URL{sheet?.edited == true ? cut.metadataStore.draft:cut.metadataStore.original}
  let stamp:[String]
  var packagePresent:Bool{final && finalSubtitles && image && metadata}
 
@@ -146,9 +158,13 @@ struct HaulProgress:Equatable,Sendable {
   let inventory=ProjectInventory.scan(c.project,c)
   let files=inventory.sources.flatMap{$0.files}.filter{($0.bytes ?? 0)>0}
   let videos=files.filter{$0.icon=="film"}.count
-  let urls=[c.url,c.subtitle,c.final,c.finalSrt,c.thumbnail,c.metadata]
+  let sheet:MetadataStore.Snapshot?
+  let readError:String?
+  do{sheet=try c.metadataStore.load();readError=nil}
+  catch{sheet=nil;readError=error.localizedDescription}
+  let urls=[c.url,c.subtitle,c.final,c.finalSrt,c.thumbnail]
   let dir=c.project.resolvingSymlinksInPath().path+"/"
-  let stamp=urls.map{url -> String in
+  var stamp=urls.map{url -> String in
    guard url.resolvingSymlinksInPath().path.hasPrefix(dir),
          let a=try? FileManager.default.attributesOfItem(atPath:url.path),
          a[.type] as? FileAttributeType == .typeRegular,
@@ -156,7 +172,11 @@ struct HaulProgress:Equatable,Sendable {
          let modified=a[.modificationDate] as? Date else{return ""}
    return "\(n)-\(modified.timeIntervalSince1970)"
   }
-  if let old=previous,old.cut==c,old.stamp==stamp,old.videos==videos,old.photos==files.count-videos{return old}
+  // Detect same-size edits as well as a switch from the original to a local copy.
+  let savedText=sheet?.text ?? ""
+  let digest=SHA256.hash(data:Data(savedText.utf8)).map{String(format:"%02x",$0)}.joined()
+  stamp.append(readError ?? ((sheet?.edited == true ? "draft-":"original-")+digest))
+  if let old=previous,old.cut==c,old.stamp==stamp,old.sheet==sheet,old.videos==videos,old.photos==files.count-videos{return old}
   var valid=false,seconds=0.0
   if !stamp[2].isEmpty{
    let movie=AVURLAsset(url:c.final)
@@ -168,7 +188,8 @@ struct HaulProgress:Equatable,Sendable {
     seconds=d
    }
   }
-  return Self(cut:c,videos:videos,photos:files.count-videos,preview:!stamp[0].isEmpty,subtitles:!stamp[1].isEmpty,final:valid,seconds:seconds,finalSubtitles:!stamp[3].isEmpty,image:!stamp[4].isEmpty,metadata:!stamp[5].isEmpty,stamp:stamp)
+  let issue=readError ?? EditMetadata(savedText).issue(duration:seconds>0 ? seconds:nil)
+  return Self(cut:c,videos:videos,photos:files.count-videos,preview:!stamp[0].isEmpty,subtitles:!stamp[1].isEmpty,final:valid,seconds:seconds,finalSubtitles:!stamp[3].isEmpty,image:!stamp[4].isEmpty,sheet:sheet,metadataIssue:issue,stamp:stamp)
  }
 }
 

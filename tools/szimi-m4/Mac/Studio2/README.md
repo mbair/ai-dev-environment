@@ -14,7 +14,7 @@ A build kiírja a külön alkalmazás helyét. Finderből nyitható meg. A natí
 - **Új videó**: adj nevet, válassz helyi médiafájlt vagy mappát; az egyszerű forrásnál import után a technikai próba elindul. Több kameránál a szinkronhangok összevetése készül, a képi/főhang-döntés még manuális.
 - **Feldolgozás**: az aktuális munka valódi státusza. Fájlmásolás megköveteli a tartalomlenyomatot, videóeleje/vége dekódolását és szabad helyet. Ismételt tartalom nem duplikálódik. Az importált forrás az eredetivel nem keveredik.
 - **Előzetes**: egykamerás technikai vágás, nyers MLX magyar SRT és kattintható mondatok; egy mondat új változatba kivágható, régi változat visszaválasztható. A megmaradt rész feliratszegmensei újraidőzítettek. A részben átvágott mondat szövege nem kerül automatikusan vissza; korrektúra szükséges.
-- **YouTube-adatlap**: régi projektek kiválasztott vN fájljai csak olvasható állapotban.
+- A **YouTube-adatlap** és a **Közzététel** lapról közös szerkesztő nyitható a korábbi Haul-változatokhoz. A vN eredeti fájljai érintetlenek maradnak.
 - A **Közzététel** lapon az új technikai projektek helyi szimulációt használnak. A kész Haul-változatnál a kép és a fejezetek a végleges videót nyitják meg a hozzá tartozó felirattal. A **Csatorna és csomag ellenőrzése** a Google-kapcsolatot és a helyi fájlokat vizsgálja. A privát feltöltés és a nyilvános közzététel itt valós művelet, külön megerősítéssel.
 - **Részletek**: rövid 4K60 VideoToolbox hardverpróba, nem publikálható 4K-videó.
 
@@ -101,3 +101,17 @@ Az új arculatos próbáknál a program a kész AAC visszafejtése után is megm
 ### Valódi két frontkamera, megbízhatóbb hangegyezés
 Az új szinkronkeresés három elkülönített időszakonként legfeljebb öt 4 mp-es jelöltet vizsgál. Egyértelmű legalább 0,35-öt meghaladó normalizált korreláció és az 50 ms-on kívüli második csúcshoz viszonyított legalább 1,4-es arány szükséges. A három időszak mindegyikében kell erős jelölt; az összes erős jelölt egyetlen sodródásmodelljének maradéka <1/60 s, sodródás abszolút maximuma 0,005. Nem választunk ki csak jól illeszkedő pontokat az ellentmondó erős mérések elrejtéséhez. Az A/B minták az aktuális elemzéshez kötöttek; a régi minta új elemzéshez nem használható.
 A kameraellenőrző nézet aszinkron AVAssetImageGenerator állóképet használ, helyi, egyképkockás FFmpeg PNG tartalékkal. A szinkronforrás-választáshoz mindhárom mintapárnak be kell töltődnie; kameraváltásnál a kiválasztott jelenet mindkét képe és külön megerősítés kell. Sikertelen betöltéskor a gomb tiltva marad. Ez nem igazolja automatikusan a szubjektív hangminőséget vagy az összes képkocka szájmozgását. Lásd a RELEASE-GATES.md valós kétkamerás eredményeit.
+
+
+### A Haul-adatlap szerkesztése
+
+A két belépési pont ugyanazt a szerkesztőt nyitja. A kiválasztott változat szerinti teljes szöveg és a külön mezők ugyanazt a helyi adatlapot módosítják. A nem összefüggő fejezetlistához a teljes szöveges nézet marad elérhető, így a bekezdések sorrendje megmarad.
+
+A `MetadataStore` és az ellenőrző Python-folyamat azonos sorrendben választ fájlt.
+
+1. Az aktív, mentett példány a `Meres/Studio2/YouTube-adatlapok/YYYY-MM-DD/vN.txt`.
+2. Ha nincs helyi mentés, a forrás a `Videok/YYYY-MM-DD/YouTube/vN.txt`. A forrás csak olvasható.
+
+A mentés a megnyitáskor olvasott tartalmat és a verziót is ellenőrzi. Az aktív fájl cseréje atomi. Korábbi helyi mentés esetén a `vN-<UUID>.previous.txt` megőrzi az előző szöveget. A visszaállítás a szerkesztőbe tölti az eredetit, a Mentés hozza létre a helyi példányát. A projektfájlok között az aktív és az eredeti adatlap külön sorban jelenhet meg.
+
+A módosított csomaghoz új ellenőrzés és külön jóváhagyások kellenek. A meglévő távoli videó szerkesztését ez a művelet nem végzi el. A tesztcsomag a szerkesztő, a tárhely és a szimulált YouTube-kérés próbáit is futtatja. Személyes adatlapot és helyi előzményt ne adj hozzá a Githez.

@@ -89,7 +89,7 @@ struct LegacyCut:Identifiable,Hashable {let id:Int;let url:URL;let project:URL
  var final:URL {project.appendingPathComponent("Final-v\(id)/Haul-v\(id)-4K60.mp4")}
  var finalSrt:URL {final.deletingPathExtension().appendingPathExtension("hu.srt")}
  var thumbnail:URL {project.appendingPathComponent("YouTube/Szimi-Haul-v\(id)-indexkep.jpg")}
- var metadata:URL {project.appendingPathComponent("YouTube/v\(id).txt")}
+ var metadataStore:MetadataStore {MetadataStore(project:project,version:id)}
 }
 enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var title:String {["Felvételek","Feldolgozás","Előzetes","YouTube-adatlap","Közzététel"][rawValue]}
@@ -113,6 +113,18 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var reviewingReceipts=false
  @Published var showHelp=false
  @Published var editingPackage=false
+ @Published var metadataEdit:MetadataRequest?
+ func editMetadata(_ fullText:Bool){
+  guard let cut,let haul,haul.cut==cut,let snapshot=haul.sheet else{return}
+  metadataEdit=MetadataRequest(cut:cut,duration:haul.seconds>0 ? haul.seconds:nil,snapshot:snapshot,fullText:fullText)
+ }
+ func metadataSaved(_ request:MetadataRequest){
+  metadataEdit=nil
+  // Invalidate immediately instead of waiting for the two-second file refresh.
+  guard cut==request.cut else{return}
+  haul=nil
+  refresh()
+ }
  @Published var linkingPrice=false
  @Published var chosenPriceSuggestion:PriceSuggestion?
  struct CameraRequest:Identifiable {
@@ -589,7 +601,7 @@ struct StudioView:View {
      case .sources:sources
      case .processing:processingPage
      case .review:review(viewport.size.height)
-     case .details:details
+     case .details:details(min(viewport.size.width,1450)-36)
      case .publish:publish(min(viewport.size.width,1450)-36)
      }
     }.padding(.horizontal,18).padding(.vertical,10).frame(maxWidth:1450)
@@ -618,6 +630,9 @@ struct StudioView:View {
    .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).scrollContentBackground(.hidden).background(StudioPalette.paper).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500).background(StudioPalette.canvas)}
    .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460).background(StudioPalette.canvas)}
    .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.chosenPriceSuggestion?.caption ?? m.selectedLine?.text ?? "",suggestion:m.chosenPriceSuggestion,save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false;m.chosenPriceSuggestion=nil},close:{m.linkingPrice=false;m.chosenPriceSuggestion=nil})}else{UnavailableSheet()}}
+   .sheet(item:$m.metadataEdit){request in
+    MetadataEditor(request,close:{m.metadataEdit=nil},saved:{m.metadataSaved(request)})
+   }
    .sheet(isPresented:$m.editingPackage){if let p=m.project,let draft=m.localPackage{PackageReviewView(folder:base.appendingPathComponent(p.id),draft:draft,onSave:{title,description,chapters,chosen in m.savePackage(title,description,chapters,chosen);m.editingPackage=false},onClose:{m.editingPackage=false})}else{UnavailableSheet()}}
    .sheet(isPresented:$m.reviewingReceipts){if let p=m.project{ReceiptReviewView(projectDir:base.appendingPathComponent(p.id),assets:p.assets,report:m.receiptReport(),verified:p.receiptRows ?? [],onSave:{asset,index,name,store,paid,quantity,unit,kind,separate in m.saveReceipt(asset,index,name,store,paid,quantity,unit,kind,separate);m.reviewingReceipts=false},onClose:{m.reviewingReceipts=false})}else{UnavailableSheet()}}
    .sheet(item:$m.deviceSession){session in
@@ -651,7 +666,7 @@ struct StudioView:View {
   case .sources:return "Válaszd ki a felvételeket és a blokkfotókat. Az eredeti fájlok megmaradnak."
   case .processing:return "Itt követheted a helyi feldolgozást, és ellenőrizheted a hangforrást és az árakat."
   case .review:return m.legacyURL != nil ? "A Változat menüben ugyanannál a jelenetnél hasonlíthatod össze a vágásokat. Egy feliratsorra kattintva oda ugorhatsz." : "A feliratsorral a megfelelő jelenetre ugorhatsz. A technikai próba még nem végleges videó."
-  case .details:return "Az adatlap és a videófájl állapota a kiválasztott változathoz tartozik."
+  case .details:return m.cut == nil ? "Az adatlap és a videófájl állapota a kiválasztott változathoz tartozik." : "A Szerkesztés gombbal módosíthatod a címet, a leírást és a fejezeteket. Minden változathoz külön helyi adatlap tartozik. Az eredeti visszaállítható."
   case .publish:return m.cut == nil ? "A technikai próbák helyben maradnak." : "A képre vagy egy fejezetre kattintva megnézheted a végleges videót. A csatorna és a csomag ellenőrzése nem küld videót a YouTube-ra. A privát feltöltés és a nyilvános közzététel külön jóváhagyást kér."
   }
  }
@@ -889,13 +904,12 @@ struct StudioView:View {
    }.frame(maxHeight:.infinity)
   }}
  }
- var details:some View{
+ func details(_ width:CGFloat)->some View{
   VStack(alignment:.leading,spacing:18){
    if let c=m.cut{
-    HStack(alignment:.top,spacing:18){
-     Card{VStack(alignment:.leading,spacing:12){if let img=NSImage(contentsOf:c.thumbnail){Image(nsImage:img).resizable().aspectRatio(contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:10))}else{Image(systemName:"photo").font(.largeTitle);Text("Ehhez a változathoz nincs kiválasztott indexkép.")};Text(read(c.metadata).components(separatedBy:"\n").first ?? "").font(.headline);Status(title:m.finalReady ? "Végleges 4K videó":"Végleges 4K videó hiányzik",good:m.finalReady);Status(title:"Végleges magyar felirat",good:exists(c.finalSrt));Status(title:"Indexkép",good:exists(c.thumbnail))}}.frame(width:340)
-     Card{VStack(alignment:.leading,spacing:10){Text("Cím, leírás és fejezetek").font(.headline);Text(read(c.metadata).isEmpty ? "Nincs mentett adatlap.":read(c.metadata)).textSelection(.enabled);Text("Ellenőrzött, csak olvasható referencia. Szerkesztés az eredeti alkalmazásban.").foregroundStyle(.secondary)}}
-    }
+    let summary=m.haul?.cut == c ? m.haul:nil
+    LegacyMetadataReview(cut:c,summary:summary,width:width,versions:m.cuts,select:m.select,edit:m.editMetadata)
+     .id(c.final.path)
    }else if let r=m.activeRevision,let p=m.project{
     Card{VStack(alignment:.leading,spacing:12){
      Label("v\(r.id) · Helyi piszkozat",systemImage:"doc.text").font(.headline)
@@ -924,7 +938,7 @@ struct StudioView:View {
  func publish(_ width:CGFloat)->some View{VStack(alignment:.leading,spacing:18){
   if let c=m.cut {
    let summary=m.haul?.cut == c ? m.haul:nil
-   ChannelDelivery(cut:c,root:root,summary:summary,width:width)
+   ChannelDelivery(cut:c,root:root,summary:summary,width:width,edit:m.editMetadata)
     .id([c.final.path]+(summary.map{Array($0.stamp.dropFirst(2))} ?? []))
   }else{Card{Label("Technikai próba · csak helyi szimuláció",systemImage:"lock.shield")}}
   if m.legacyURL==nil,m.activeRevision != nil{
@@ -937,7 +951,10 @@ struct StudioView:View {
  }}
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
-  if m.legacyURL != nil{return m.stage == .publish ? "YouTube · külön jóváhagyások" : "Korábbi projekt · csak olvasható"}
+  if m.legacyURL != nil{
+   if m.stage == .details{return m.haul?.sheet?.edited == true ? "Helyi adatlap mentve":"YouTube-adatlap"}
+   return m.stage == .publish ? "YouTube · külön jóváhagyások" : "Korábbi projekt · csak olvasható"
+  }
   if m.resumableExport != nil{return "A legutóbbi 4K-próba félbemaradt"}
   if m.currentBrandMaster != nil{return "Arculatos 4K próba elkészült"}
   if m.currentBrandReview != nil{return "Arculatos előzetes elkészült"}
@@ -946,7 +963,10 @@ struct StudioView:View {
  }
  var footerDetail:String{
   if m.busy || m.workerBusy{return "A háttérfolyamat az ablak bezárásakor is folytatódhat."}
-  if m.legacyURL != nil{return "Az eredeti videó és korábbi változatai megmaradnak."}
+  if m.legacyURL != nil{
+   if m.stage == .details{return "A következő lépésben ellenőrizheted a csatornát és a fájlokat. Feltöltés nem indul."}
+   return "Az eredeti videó és korábbi változatai megmaradnak."
+  }
   if m.resumableExport != nil{return "A korábbi fájlok megmaradtak. A Feldolgozás lépésben folytathatod a próbát."}
   return "Az eredetiket nem módosítjuk. Éles feltöltés nem indul."
  }

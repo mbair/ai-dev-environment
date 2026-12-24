@@ -228,3 +228,13 @@ A Feldolgozás és a navigáció a kiválasztott korábbi verzió helyi fájljai
 - Korábbi feltöltést csak az egyező csatorna, projekt, változat és csomag helyi bejegyzése alapján jelez. A nyilvános jóváhagyáshoz friss távoli állapot, öt kézi ellenőrzés és külön megerősítés kell. A technikai projektek továbbra is csak helyi szimulációt használnak.
 - Natív próba a MacBookon. v5 → v4 → v5. A v4 hiányzó képét és adatlapját jelzi, a feltöltés tiltott. A v5 mind a kilenc időpontja látható görgetés nélkül 1280 × 820 pontos ablakban. A teljes adatlap megnyílt a záró szöveggel. A 01:05 és 17:16 időpontot külön próbáltuk, a megjelenő felirat egyezett az SRT-vel. A csatorna és a v5 csomag ellenőrzése sikerült. A lejátszó bezárása után az ellenőrzés eredménye megmaradt, nulla megválaszolt nyilatkozattal a feltöltés tiltott.
 - 154 Python-teszt, az SRT és az önálló Swift jelenet-, ablak- és adatlappróbák sikeresek. A korábbi feltöltés folytatását szimulált adatokkal vizsgáltuk. Éles feltöltés vagy nyilvános közzététel nem történt.
+
+### G8 – feltöltés előtti adatlap-szerkesztés
+
+2026-12-24. Aláírt arm64 fejlesztői alkalmazás, 13:53:57. A visszabontott archívum és a helyi alkalmazás aláírása érvényes. A korábbi változat elkülönítve a 32c457f forrásából állítható elő.
+
+- A YouTube-adatlap és a Közzététel nézet ugyanazt a helyi szerkesztőt nyitja. A külön mezők és a teljes szöveg együtt tartalmazzák a címet, leírást, fejezeteket, elköszönést és hashtageket. Minden epizód és változat külön másolatot kap. Az eredeti epizód érintetlen marad.
+- A natív próbában az eredeti adatlap másolatát elkülönített, feltöltő nélküli projektben nyitottuk meg. Mind a kilenc fejezet elfért. A 00:03-as második fejezetnél a mentés tiltott volt. A kijavított 01:06-os időpont, a módosított cím és fejezetnév a teljes szövegben, a mentés után a Közzététel lapon és újranyitás után is megjelent.
+- A mentés nélküli bezárást meg lehetett szakítani. A visszaállított szöveg bájtra egyezett az eredetivel, a módosított próbaszöveg külön előzményben megmaradt. Az üres tizedik sor hibajelzést adott, eltávolítása után visszaállt az eredeti kilenc sor.
+- Az offline ellenőrzésben 159 Python-teszt, az SRT-ellenőrzés és a Swift jelenet-, ablak-, adatlap-, szerkesztő- és tárolási próbák sikerültek. Szimulált API-val a mentett cím és leírás került a privát kérésbe. A megváltozott csomaghoz a korábbi jóváhagyás nem használható. A másik csomaghoz tartozó helyi feltöltési előzmény nem jogosít újabb feltöltésre.
+- A helyi Mentés nem módosít távoli YouTube-videót. Éles feltöltés és nyilvános közzététel nem történt.
