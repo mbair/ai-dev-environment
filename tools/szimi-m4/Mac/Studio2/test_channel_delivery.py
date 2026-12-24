@@ -245,4 +245,89 @@ class ChannelDelivery(unittest.TestCase):
   self.status.pop('publishAt')
   c.run(d)
   self.api.videos().update.assert_called_once()
+ def public_request(self):
+  return dict(self.d,action='publish',video='abc',consent='public',ads=True,midroll=True,copyright=True,suitable=True,playback=True)
+ def test_ambiguous_publish_is_not_replayed_after_stale_private_status(self):
+  c.run(self.d)
+  store=next(c.yt.home.glob('*.json'))
+  def lost():
+   self.assertIs(json.loads(store.read_text()).get('studioPublishAttempt'),True)
+   raise TimeoutError
+  self.api.videos().update.return_value.execute.side_effect=lost
+  with self.assertRaises(TimeoutError):c.run(self.public_request())
+  # A separately reloaded receipt must protect against eventual consistency.
+  self.assertFalse(c.run(dict(self.d,action='status'))['ready'])
+  with self.assertRaises(c.yt.Problem):c.run(self.public_request())
+  self.status['privacyStatus']='public'
+  remote=c.run(dict(self.d,action='status'))
+  self.assertIn('public',remote['message'])
+  self.assertFalse(remote['ready'])
+  self.api.videos().update.return_value.execute.assert_called_once()
+  self.api.videos().insert.assert_called_once()
+ def test_successful_publish_is_single_use_even_if_read_still_says_private(self):
+  c.run(self.d)
+  self.assertIn('public',c.run(self.public_request())['message'])
+  with self.assertRaises(c.yt.Problem):c.run(self.public_request())
+  self.assertFalse(c.run(dict(self.d,action='status'))['ready'])
+  self.api.videos().update.assert_called_once()
+ def test_publish_marker_must_be_saved_before_execute(self):
+  c.run(self.d)
+  with patch.object(c.yt,'write',side_effect=OSError('disk')):
+   with self.assertRaises(OSError):c.run(self.public_request())
+  self.api.videos().update.return_value.execute.assert_not_called()
+  c.run(self.public_request())
+  self.api.videos().update.return_value.execute.assert_called_once()
+ def test_publish_rechecks_receipt_under_shared_lock(self):
+  c.run(self.d)
+  store=next(c.yt.home.glob('*.json'))
+  completed=json.loads(store.read_text())
+  def race(*args):
+   store.write_text(json.dumps(dict(completed,studioPublishAttempt=True)))
+   return self.api,'ch','demo'
+  c.yt.account.side_effect=race
+  with self.assertRaises(c.yt.Problem):c.run(self.public_request())
+  self.api.videos().update.assert_not_called()
+ def test_mismatched_remote_video_is_not_ready_or_publishable(self):
+  c.run(self.d)
+  self.api.videos().list.return_value.execute.return_value['items'][0]['id']='different'
+  for d in (dict(self.d,action='status'),self.public_request()):
+   with self.assertRaises(c.yt.Problem):c.run(d)
+  self.api.videos().update.assert_not_called()
+ def test_malformed_publish_receipt_rejected(self):
+  c.run(self.d)
+  store=next(c.yt.home.glob('*.json'))
+  completed=json.loads(store.read_text())
+  for flag in (1,False,'yes',None):
+   store.write_text(json.dumps(dict(completed,studioPublishAttempt=flag)))
+   with self.assertRaisesRegex(c.yt.Problem,'előzmény sérült'):c.run(self.public_request())
+  self.api.videos().update.assert_not_called()
+ def test_receipt_caption_cannot_change_while_waiting_for_publish_lock(self):
+  c.run(self.d)
+  store=next(c.yt.home.glob('*.json'))
+  completed=json.loads(store.read_text())
+  def race(*args):
+   store.write_text(json.dumps(dict(completed,caption='other')))
+   self.api.captions().list.return_value.execute.return_value['items'][0]['id']='other'
+   return self.api,'ch','demo'
+  c.yt.account.side_effect=race
+  with self.assertRaises(c.yt.Problem):c.run(self.public_request())
+  self.api.videos().update.assert_not_called()
+ def test_second_click_while_publish_in_flight_cannot_send(self):
+  c.run(self.d)
+  def in_flight():
+   with self.assertRaises(BlockingIOError):c.run(self.public_request())
+   return dict(status=dict(privacyStatus='public'))
+  self.api.videos().update.return_value.execute.side_effect=in_flight
+  c.run(self.public_request())
+  self.api.videos().update.assert_called_once()
+  self.api.videos().update.return_value.execute.assert_called_once()
+ def test_shared_helper_without_studio_key_keeps_legacy_receipt(self):
+  c.run(self.d)
+  store=next(c.yt.home.glob('*.json'))
+  legacy={k:v for k,v in json.loads(store.read_text()).items() if not k.startswith('studio')}
+  store.write_text(json.dumps(legacy))
+  d=dict(project='Videok/2026-12-23',version=5,action='publish',approved=True,confirmedID='abc',channel='ch')
+  self.assertIn('public',c.yt.main(d))
+  self.api.videos().update.return_value.execute.assert_called_once()
+  self.assertEqual(json.loads(store.read_text()),legacy)
 if __name__=='__main__':unittest.main()

@@ -1,10 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+if [[ "$#" -eq 1 && "$1" == "--portable" ]]; then exec python3 Mac/Studio2/verify_portable.py; fi
 py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_engine.py
 "$py" Mac/Studio2/test_restore.py
 "$py" Mac/Studio2/test_verify_dock.py
+"$py" Mac/Studio2/test_update_studio.py
 "$py" Mac/Studio2/test_legacy_reference.py
 "$py" Mac/Studio2/test_source_catalog.py
 "$py" Mac/Studio2/test_asr_checkpoint.py

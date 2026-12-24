@@ -51,7 +51,7 @@ class PriceLink(unittest.TestCase):
  def test_duplicate_sources_and_identifiers(self):
   self.link()
   row=self.s["receiptRows"][0]
-  for rid,changes in (("z",{}),("z",dict(index=5,y=.20005,scan="s2")),("r",dict(index=3,y=.4)),("z",dict(asset="second"))):
+  for rid,changes in (("z",{}),("z",dict(index=5,y=.20005,scan="s2")),("z",dict(index=6,y=.20005,raw="Cs0k0ládé",scan="s3")),("r",dict(index=3,y=.4)),("z",dict(asset="second"))):
    with self.subTest(rid=rid,changes=changes):
     self.s["receiptRows"].append(dict(row,id=rid,evidence=dict(row["evidence"],**changes)))
     before=deepcopy(self.s)

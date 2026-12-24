@@ -30,7 +30,9 @@ def receipt(store):
     require(('thumbnail' not in state or (state['thumbnail'] is True and 'id' in state))
             and ('caption' not in state or 'thumbnail' in state)
             and type(state.get('studioCaptionAttempt',False)) is bool
-            and (not state.get('studioCaptionAttempt') or 'thumbnail' in state),BAD_RECEIPT)
+            and (not state.get('studioCaptionAttempt') or 'thumbnail' in state)
+            and ('studioPublishAttempt' not in state or
+                 (state['studioPublishAttempt'] is True and 'caption' in state)),BAD_RECEIPT)
     return state
 
 class GuardedUpload:
@@ -166,7 +168,7 @@ def perform(d):
         return dict(video=vid,message='Privát feltöltés kész. Ellenőrizd a feldolgozást.')
     vid=state.get('id')
     require(vid and state.get('caption') and state.get('thumbnail') and state.get('studioKey')==key,'Még nincs teljes Studio 2 feltöltés ehhez a csomaghoz.')
-    data.update(channel=ch,action=op,studioKey=key,video=vid)
+    data.update(channel=ch,action=op,studioKey=key,video=vid,studioCaption=state['caption'])
     if op=='publish':
         require(d.get('consent')=='public' and d.get('video')==vid and all(d.get(k) is True for k in ('playback','copyright','suitable','ads','midroll')),'Hiányos közzétételi ellenőrzés.')
         data.update(confirmedID=vid,approved=True)

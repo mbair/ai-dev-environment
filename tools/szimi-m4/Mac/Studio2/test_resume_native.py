@@ -42,8 +42,8 @@ def interrupt(p):
         if s["jobs"] or s["title"]!="TEST · 4K folytatás gomb": raise ValueError("Csak új tesztprojekt.")
         original=export.render_chunk
         parts=[]
-        def checked(*args):
-            file,hit=original(*args)
+        def checked(*args, **kwargs):
+            file,hit=original(*args, **kwargs)
             if not hit: raise RuntimeError("Hiányzó tesztgyorsítótár")
             parts.append(file)
             if len(parts)==2:

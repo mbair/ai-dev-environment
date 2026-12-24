@@ -140,7 +140,11 @@ def locked_action(d,p,op):
  store=home/(hashlib.sha256((ch+str(p)+"/v"+str(d["version"])).encode()).hexdigest()+'.json')
  state=json.loads(store.read_text()) if store.exists() else {}
  if 'studioKey' in d:
-  require(state.get('studioKey')==d['studioKey'] and state.get('id')==d['video'] and state.get('thumbnail'),'Eltérő Studio 2 csomag vagy videó.')
+  require(state.get('studioKey')==d['studioKey'] and state.get('id')==d['video'] and state.get('thumbnail') is True
+          and state.get('caption')==d.get('studioCaption'),'Eltérő Studio 2 csomag, videó vagy felirat.')
+  attempted='studioPublishAttempt' in state
+  warning='A közzétételt már elindítottad. Ellenőrizd a láthatóságot a YouTube Studióban. Az ismétlés letiltva.'
+  if op=='publish':require(not attempted,warning)
  if op=='upload':
   require(d.get('approved') is True and all(type(d.get(k))==bool for k in ['kids','paid','synthetic']),'Ellenőrizd a nyilatkozatokat.')
   vid=deliver(api,store,state,d,check(p,d))
@@ -151,6 +155,9 @@ def locked_action(d,p,op):
  require(len(items)==1,'A videó nem található a csatornán.')
  item=items[0]
  require(item['snippet']['channelId']==ch,'Eltérő csatorna.')
+ if 'studioKey' in d:
+  require(item.get('id')==vid,'A YouTube másik videót adott vissza.')
+  if op=='status' and attempted and item['status'].get('privacyStatus')!='public':return warning
  track=api.captions().list(part='snippet',videoId=vid).execute()['items']
  ok=any(x['id']==state['caption'] and x['snippet'].get('language')=='hu' and not x['snippet'].get('isDraft',False) and x['snippet']['status']=='serving' for x in track)
  status=item['status']
@@ -158,7 +165,17 @@ def locked_action(d,p,op):
  if op=='status':return f"{vid} • {status['privacyStatus']} • {status['uploadStatus']} • magyar felirat "+('kész' if ok else 'ellenőrizendő')
  require(d['confirmedID']==vid and d['approved'] and ok and status['uploadStatus']=='processed' and status['privacyStatus']=='private' and 'publishAt' not in status,'Csak ellenőrzött, feldolgozott privát videó tehető közzé.')
  writable={k:status[k] for k in ['license','embeddable','publicStatsViewable','selfDeclaredMadeForKids','containsSyntheticMedia'] if k in status}
- result=api.videos().update(part='status',body={'id':vid,'status':dict(writable,privacyStatus='public')}).execute()
+ request=api.videos().update(part='status',body={'id':vid,'status':dict(writable,privacyStatus='public')})
+ if 'studioKey' in d:
+  # Under the shared lock, spend the one-time approval before sending the
+  # request. A lost response or stale private read must never authorize replay.
+  state['studioPublishAttempt']=True
+  write(store,state)
+  with store.open('rb') as guard:os.fsync(guard.fileno())
+  fd=os.open(store.parent,os.O_RDONLY|os.O_DIRECTORY)
+  try:os.fsync(fd)
+  finally:os.close(fd)
+ result=request.execute()
  return 'Láthatóság • '+result['status']['privacyStatus']+' • '+vid
 if __name__=='__main__':
  try:print(main(json.load(sys.stdin)))

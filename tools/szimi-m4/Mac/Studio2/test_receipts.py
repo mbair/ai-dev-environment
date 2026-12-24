@@ -103,4 +103,86 @@ class ReceiptTests(unittest.TestCase):
     (p/"one").write_text("changed")
     with self.assertRaises(ValueError):r.scan(p,s,False)
     self.assertFalse(s.get("receiptRows"))
+class RescannedPriceTests(unittest.TestCase):
+ def setUp(self):
+  from unittest.mock import patch
+  import price_timeline,review_brand
+  self.prices=price_timeline
+  self.plan=review_brand.plan
+  tmp=tempfile.TemporaryDirectory()
+  self.addCleanup(tmp.cleanup)
+  self.s=e.create(Path(tmp.name),"Teszt")
+  self.p=e.project(Path(tmp.name),self.s["id"])
+  self.rev=dict(id=1,duration=65)
+  self.s.update(activeRevision=1,revisions=[self.rev])
+  source=self.p/"sources"/"sample.png";source.write_bytes(b"synthetic receipt")
+  self.asset=e.digest(source)
+  self.s["assets"]=[dict(id=self.asset,path="sources/sample.png",sha256=self.asset,role="receiptCandidate")]
+  mock=patch.object(e,"command")
+  self.ocr=mock.start()
+  self.addCleanup(mock.stop)
+ def scan(self,*lines):
+  self.ocr.return_value.stdout="".join(f"0.1\t{y}\t0.01\t0.99\t{text}\n" for y,text in lines).encode()
+  r.scan(self.p,self.s)
+ def record(self,index,store):
+  return r.record(self.p,self.s,self.asset,index,"Próba",store,"350","1","db","product","confirmed")
+ def link(self,row,start):
+  return self.prices.record(self.p,self.s,1,row["id"],start,start+6000,"confirmed")
+ def cards(self):
+  text="1\n00:00:01,000 --> 00:00:03,000\nKezdés\n\n2\n00:00:20,000 --> 00:00:22,000\nPróba"
+  return self.plan(e.load(self.p),self.rev,text)["props"]["prices"]
+ def test_store_conflict_after_reread(self):
+  self.scan((.3,"Próba"))
+  old=self.record(0,"dm");self.link(old,20000)
+  self.assertEqual(len(self.cards()),1)
+  self.s["brandProposals"]=[dict(revision=1)];self.s["priceSuggestions"]=[dict(revision=1)]
+  self.scan((.1,"TESCO-GLOBAL"),(.3,"Próba"))
+  self.assertEqual(self.cards(),[])
+  self.assertIn("üzlet",self.s["jobs"][-1]["detail"])
+  self.assertTrue(self.s["brandProposals"][0]["stale"])
+  self.assertTrue(self.s["priceSuggestions"][0]["stale"])
+  original=next(d for d in self.s["decisions"] if d["kind"]=="receiptVerification")
+  self.assertIs(original["after"]["verified"],True)
+  with self.assertRaises(ValueError):self.link(old,20000)
+  with self.assertRaisesRegex(ValueError,"Tesco"):self.record(1,"dm")
+  fixed=self.record(1,"Tesco")
+  self.assertEqual(self.cards(),[])
+  self.link(fixed,20000)
+  self.assertEqual([x["detail"] for x in self.cards()],["Tesco · / db"])
+ def test_old_approval_against_cached_scan(self):
+  self.scan((.3,"Próba"))
+  row=self.record(0,"Tesco");self.link(row,20000)
+  # Recreate an older project in which the dm header was detected after
+  # verification and the cached scan was accepted without a cross-check.
+  previous=e.load(self.p)
+  self.scan((.1,"dm Ügyfélfiók"),(.2,"Termék értékelése"),(.3,"Próba"))
+  self.s["receiptRows"]=previous["receiptRows"]
+  e.save(self.p,self.s)
+  self.ocr.reset_mock()
+  r.scan(self.p,self.s,False)
+  self.ocr.assert_not_called()
+  self.assertEqual(self.cards(),[])
+  self.scan((.3,"Próba"))
+  self.assertEqual(self.cards(),[])
+ def test_recognized_store_is_not_overridable_by_unrelated_store(self):
+  self.scan((.1,"dm Ügyfélfiók"),(.2,"Termék értékelése"),(.3,"Próba"))
+  with self.assertRaisesRegex(ValueError,"dm"):self.record(2,"Tesco")
+  self.assertFalse(self.s.get("receiptRows"))
+  self.link(self.record(2,"DM"),20000)
+  self.assertEqual(len(self.cards()),1)
+ def test_ocr_spelling_and_index_drift_is_not_another_purchase(self):
+  self.scan((.3,"PR0BA"))
+  first=self.record(0,"Tesco")
+  self.link(first,20000)
+  self.scan((.1,"TESCO-GLOBAL"),(.30005,"PRÓBA"))
+  corrected=self.record(1,"Tesco")
+  self.link(corrected,30000)
+  self.assertEqual(len(self.cards()),1)
+  self.assertEqual(len(self.s["receiptRows"]),1)
+  self.assertEqual(corrected["id"],first["id"])
+ def test_two_real_lines_and_matching_store_survive_reread(self):
+  self.scan((.3,"PRÓBA"),(.4,"PRÓBA"))
+  self.link(self.record(0,"Tesco"),20000);self.link(self.record(1,"Tesco"),30000)
+  self.scan((.1,"TESCO-GLOBAL"),(.3,"PRÓBA"),(.4,"PRÓBA"))
+  self.assertEqual(len(self.cards()),2)
 if __name__=="__main__":unittest.main()

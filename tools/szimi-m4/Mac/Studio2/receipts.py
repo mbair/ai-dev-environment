@@ -2,6 +2,7 @@
 import re,json,hashlib,subprocess
 from decimal import Decimal, InvalidOperation
 import engine as e
+from editorial import SOURCE_STORES, same_line_y
 
 REPORT_VERSION = 2
 
@@ -38,7 +39,7 @@ def suggestions(lines):
     # Recognize the printed Tesco line format conservatively. Do not mark as paid/verified:
     # discounts may be on a different photo. App listing prices stay manual.
     kind=source_kind(lines)
-    store={"printedTesco":"Tesco","dmAppScreenshot":"dm"}.get(kind,"")
+    store=SOURCE_STORES.get(kind,"")
     for i,r in enumerate(lines):
         raw=r["text"]
         r["sourceKind"]=kind
@@ -64,6 +65,24 @@ def money(value):
     if not d.is_finite() or d<0 or d>100000000:raise ValueError("Érvénytelen érték")
     return d
 
+def _invalidate_store_conflicts(s,reports):
+    # A header missed on the original scan can become legible later. Keep
+    # human decisions in the audit history, but never silently move a price
+    # to another store or revive an old approval on a later partial scan.
+    stores={doc["asset"]:SOURCE_STORES.get(source_kind(doc["lines"])) for doc in reports}
+    changed=False
+    for i,row in enumerate(s.get("receiptRows",[])):
+        ev=row.get("evidence")
+        if not isinstance(ev,dict) or row.get("verified") is not True:continue
+        store=stores.get(ev.get("asset"))
+        if store and row["store"].strip().casefold()!=store.casefold():
+            s["receiptRows"][i]=dict(row,verified=False,stale=True)
+            changed=True
+    if changed:
+        for field in ("brandProposals","priceSuggestions"):
+            for proposal in s.get(field,[]):proposal["stale"]=True
+    return changed
+
 def scan(p,s,explicit=True):
     assets=[a for a in s["assets"] if a["role"]=="receiptCandidate"]
     if not assets:raise ValueError("Nincs blokkfotó")
@@ -78,7 +97,9 @@ def scan(p,s,explicit=True):
                    and [doc["asset"] for doc in docs]==ids and all(doc["lines"] for doc in docs))
         except (OSError,ValueError,KeyError,TypeError):
             valid=False
-        if valid and all(e.digest(e.child(p,a["path"]))==a["sha256"] for a in assets):return
+        if valid and all(e.digest(e.child(p,a["path"]))==a["sha256"] for a in assets):
+            if _invalidate_store_conflicts(s,docs):e.save(p,s)
+            return
     def run(j):
         folder=e.child(p,"work/receipts-"+j["id"]);folder.mkdir()
         reports=[]
@@ -107,11 +128,14 @@ def scan(p,s,explicit=True):
         missing=sum(not doc["lines"] for doc in reports)
         report=folder/"receipts.json";e.atomic(report,reports)
         s["receiptScan"]={"version":REPORT_VERSION,"path":str(report.relative_to(p)),"sha256":e.digest(report),"assets":[a["id"] for a in assets]}
+        conflicts=_invalidate_store_conflicts(s,reports)
         j["outputs"]=[{"path":str(report.relative_to(p)),"sha256":e.digest(report)}]
         if missing:
             j.update(done=len(assets)-missing,total=len(assets))
             raise ValueError(f"{len(assets)} képből {missing} olvasatlan maradt. A többi eredményt mentettük. Próbáld újra a kimaradt képeket.")
         e.progress(p,s,j,"Blokkok beolvasva; az árakat még ellenőrizni kell",len(assets),len(assets))
+        if conflicts:
+            return "A felismert üzlet eltér egy korábbi tételnél. Ellenőrizd újra a blokkot és az érintett árkártyát."
         return f"{len(assets)} blokkfotó beolvasva. OCR-sor nem minősül igazolt árnak."
     # Rescan permitted for an explicit new request. Human-confirmed rows remain.
     import uuid
@@ -134,10 +158,13 @@ def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
     line=next((l for l in selected["lines"] if l["index"]==index),None) if selected else None
     if not line:raise ValueError("A bizonylatsor nem található.")
     evidence_kind=source_kind(selected["lines"])
+    expected_store=SOURCE_STORES.get(evidence_kind)
+    if expected_store and store.casefold()!=expected_store.casefold():
+        raise ValueError(f"A képen felismert üzlet {expected_store}. Ellenőrizd a kiválasztott fotót és az üzletet.")
     # Identity belongs to the source photograph/line, not a rescan of the entire project.
     raw=" ".join(line["text"].split())
     stable=e.fingerprint({"asset":asset_id,"raw":raw,"y":round(line["y"],5)})
-    old=next((r for r in s.get("receiptRows",[]) if r["id"]==stable or (isinstance(r.get("evidence"),dict) and r["evidence"].get("asset")==asset_id and " ".join(r["evidence"].get("raw","").split())==raw and abs(r["evidence"].get("y",-1)-line["y"])<.0001)),None)
+    old=next((r for r in s.get("receiptRows",[]) if r["id"]==stable or (isinstance(r.get("evidence"),dict) and r["evidence"].get("asset")==asset_id and same_line_y(r["evidence"].get("y"),line["y"]))),None)
     row={"id":old["id"] if old else stable,"name":name,"store":store,"quantity":str(qty),"paid":str(paid),"unit":unit,"kind":kind,"evidence":{"asset":asset_id,"index":index,"y":line["y"],"raw":line["text"],"scan":scan["sha256"],"sourceKind":evidence_kind},"verified":True}
     def norm(x):return " ".join(x.casefold().split())
     similar=[x for x in s.get("receiptRows",[]) if x.get("id")!=row["id"] and isinstance(x.get("evidence"),dict) and x["evidence"].get("asset")!=asset_id and x["kind"]==kind and norm(x["name"])==norm(name) and norm(x["store"])==norm(store) and norm(x["unit"])==norm(unit) and Decimal(x["paid"])==paid and Decimal(x["quantity"])==qty]

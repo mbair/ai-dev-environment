@@ -59,10 +59,10 @@ def cached(folder,key,frames):
         return file
     except (OSError,ValueError,KeyError,StopIteration,TypeError,subprocess.CalledProcessError):return None
 
-def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
+def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.,*,check_inputs=None):
     from picture_timeline import mapped_seconds,video_filter
     vf=video_filter(3840,2160,60,ratio,b-a)
-    key=e.fingerprint({"source":source_hash,"range":[a,b],"frames":n,"profile":PROFILE,
+    key=e.fingerprint({"source":source_hash,"range":[a,b],"frames":n,"profile":PROFILE,"guarded":check_inputs is not None,
                        "ratio":ratio,"offset":offset,"filter":vf})
     folder=e.child(p,"work/cache4k/"+key);folder.mkdir(parents=True,exist_ok=True)
     found=cached(folder,key,n)
@@ -74,8 +74,30 @@ def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
     frame_info(file,n)
     packet_grid(file,n,strict=False)
     e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",file,"-f","null","-"],capture_output=True)
+    if check_inputs is not None:check_inputs()
     e.atomic(folder/"manifest.json",{"key":key,"frames":n,"file":file.name,"sha256":e.digest(file)})
     return file,False
+
+def watch_inputs(p,s,r,approved):
+    """Snapshot before SHA validation. Recheck cheaply around each encode so
+    changing an input cannot populate the cache under the previous SHA."""
+    plan=r["plan"]
+    ids={plan["asset"],*(x["asset"] for x in plan.get("pictureSwitches",[]))}
+    paths=set()
+    if plan.get("alignedAudio"):
+        ids.add(plan["alignedAudio"]["asset"])
+        paths.add(plan["alignedAudio"]["path"])
+    paths.update(a["path"] for a in s["assets"] if a["id"] in ids)
+    kinds={"draftSubtitle","technicalPreview"} if approved else {"draftSubtitle"}
+    paths.update(x["path"] for x in r["artifacts"] if x["kind"] in kinds and x.get("verified"))
+    def stamp(name):
+        x=e.child(p,name).stat()
+        return x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns
+    initial={name:stamp(name) for name in paths}
+    def check():
+        if any(stamp(name)!=identity for name,identity in initial.items()):
+            raise ValueError("A forrás vagy a jóváhagyott fájl megváltozott a 4K-próba közben. Ellenőrizd a kiválasztott változatot.")
+    return check
 
 def check_resume(s,job_id,kind,request):
     job=s["jobs"][-1] if s["jobs"] else {}
@@ -87,12 +109,13 @@ def check_resume(s,job_id,kind,request):
 
 def render(p,s,revision,approved=False,resume_job=None):
     from trial_approval import require
-    approval=require(p,s,revision,PROFILE) if approved else None
     r=next((x for x in s["revisions"] if x["id"]==revision and s["activeRevision"]==revision),None)
     if not r:raise ValueError("A változat már nem aktív")
     plan=r["plan"];duration=sum(b-a for a,b in plan["spans"])
     if not 1000<=duration<=90000:raise ValueError("Ez kizárólag 1–90 másodperces fejlesztői próba. Teljes epizódexport tiltva.")
-    asset=next(a for a in s["assets"] if a["id"]==plan["asset"])
+    check_inputs=watch_inputs(p,s,r,approved)
+    approval=require(p,s,revision,PROFILE) if approved else None
+    asset=e.selected_source(s,plan["asset"],require_audio=not plan.get("alignedAudio"))
     source=e.child(p,asset["path"])
     if e.digest(source)!=asset["sha256"]:raise ValueError("A forrás megváltozott.")
     video=next(x for x in asset["media"] if x["codec_type"]=="video")
@@ -100,8 +123,12 @@ def render(p,s,revision,approved=False,resume_job=None):
     # Do not silently label non-BT.709 footage as BT.709.
     if any(video.get(k) not in (None,"unknown","bt709") for k in ("color_space","color_transfer","color_primaries")):raise ValueError("A forrás színterét előbb ellenőrizni kell.")
     if shutil.disk_usage(p).free < max(2_000_000_000,round(duration/1000*45_000_000/8*3)):raise ValueError("Kevés szabad hely.")
-    sub=next(x for x in r["artifacts"] if x["kind"]=="draftSubtitle")
-    if e.digest(e.child(p,sub["path"]))!=sub["sha256"]:raise ValueError("Megváltozott felirat")
+    sub=next((x for x in r["artifacts"] if x["kind"]=="draftSubtitle" and x.get("verified") is True),None)
+    if not sub or e.digest(e.child(p,sub["path"]))!=sub["sha256"]:raise ValueError("Hiányzó vagy megváltozott felirat.")
+    from review_brand import cues
+    rows=cues(e.child(p,sub["path"]).read_text(encoding="utf-8-sig"))
+    if not rows or rows[-1][1]>duration or any(not text.strip() for _,_,text in rows):
+        raise ValueError("A magyar felirat üres vagy túlnyúlik a vágott idővonalon.")
     from audio_sync import validate_aligned
     alternate=validate_aligned(p,s,plan)
     from picture_timeline import validate,frame_chunks
@@ -119,7 +146,8 @@ def render(p,s,revision,approved=False,resume_job=None):
         for i,(a,b,n,ident,ratio,offset) in enumerate(all_chunks):
             e.progress(p,s,j,f"4K próba: szakasz {i+1}/{len(all_chunks)}",i,len(all_chunks)+2)
             cam=cameras[ident]
-            path,hit=render_chunk(p,e.child(p,cam["path"]),cam["sha256"],a,b,n,ratio,offset);hits+=hit;parts.append(path)
+            check_inputs()
+            path,hit=render_chunk(p,e.child(p,cam["path"]),cam["sha256"],a,b,n,ratio,offset,check_inputs=check_inputs);hits+=hit;parts.append(path)
         # Hard links to validated parts: no absolute concat paths or user input in filter strings.
         import os
         for i,f in enumerate(parts):os.link(f,folder/f"part-{i:04d}.mp4")
@@ -133,16 +161,23 @@ def render(p,s,revision,approved=False,resume_job=None):
         e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",alternate or source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
         e.progress(p,s,j,"A teljes próba dekódolása",len(parts)+1,len(parts)+2)
         info=frame_info(out,n);packet_grid(out,n);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
-        diff=abs(float(v["duration"])-float(a["duration"]))
+        video_seconds,audio_seconds=float(v["duration"]),float(a["duration"])
+        if not all(math.isfinite(x) and x>0 for x in (video_seconds,audio_seconds)):
+            raise ValueError("A 4K-próba kép- vagy hanghossza érvénytelen.")
+        diff=abs(video_seconds-audio_seconds)
         if diff>0.05:raise ValueError(f"A hang és kép eltérése {diff:.3f} mp")
         e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",out,"-f","null","-"],capture_output=True)
         target=folder/"4K60-technical-only.hu.srt";shutil.copyfile(e.child(p,sub["path"]),target)
-        sec=round(time.monotonic()-begin,3)
-        measure={"technicalOnly":True,"revision":revision,"approval":approval,"seconds":sec,"frames":n,"cachedSections":hits,"sections":len(parts),"avDifference":diff,"fps":round(n/sec,2),"profile":PROFILE}
+        video_hash,subtitle_hash=e.digest(out),e.digest(target)
+        check_inputs()
+        if subtitle_hash!=sub["sha256"]:raise ValueError("Az átmásolt magyar felirat eltér az ellenőrzöttől.")
+        sec=max(.001,round(time.monotonic()-begin,3))
+        measure={"technicalOnly":True,"revision":revision,"approval":approval,"seconds":sec,"frames":n,"cachedSections":hits,"sections":len(parts),"avDifference":diff,"fps":round(n/sec,2),"profile":PROFILE,"bytes":out.stat().st_size,"subtitleCount":len(rows)}
         e.atomic(folder/"measure.json",measure)
-        j["outputs"]=[{"path":str(f.relative_to(p)),"sha256":e.digest(f)} for f in (out,target,folder/"measure.json")]
+        j["outputs"]=[{"path":str(f.relative_to(p)),"sha256":value} for f,value in
+                      ((out,video_hash),(target,subtitle_hash),(folder/"measure.json",e.digest(folder/"measure.json")))]
         if approval:
-            s.setdefault("trialExports",[]).append(dict(revision=revision,exportSchema=PROFILE["schema"],approval=approval,video=str(out.relative_to(p)),subtitle=str(target.relative_to(p)),videoHash=e.digest(out),subtitleHash=e.digest(target),seconds=sec,technicalOnly=True))
+            s.setdefault("trialExports",[]).append(dict(revision=revision,exportSchema=PROFILE["schema"],approval=approval,video=str(out.relative_to(p)),subtitle=str(target.relative_to(p)),videoHash=video_hash,subtitleHash=subtitle_hash,seconds=sec,technicalOnly=True))
         e.progress(p,s,j,"4K technikai próba ellenőrizve",len(parts)+2,len(parts)+2)
         return f"4K technikai próba: {sec} mp, {n} képkocka, {hits}/{len(parts)} gyorsítótárazott szakasz. Nem publikálható."
     # Explicit repeat is useful for cache recovery tests. Each output gets a unique directory.

@@ -280,3 +280,22 @@ A 16:11-es aláírt fejlesztői csomag külön kibontva is egyezik az archívumm
 - A helyi tesztben az első klip után egy hibás tesztkép miatt megszakadt az import. A Studio új modellpéldánya csak a hiányzó fájlt ajánlotta fel. Amíg a fájl hiányzott, a program nem indított importot. A helyreállított kijelölés után egy újabb, kifejezett indítás egyetlen fájlt vett át. A teszt háromszor egymás után sikerült és a teljes ellenőrzésben is lefutott.
 - A korábbi projektben megmaradtak a kiválasztások. Új klip hozzáadása nem érvénytelenítheti egy már szerkesztett projekt vágását. Fordított sorrendű, másik projekthez tartozó vagy korábbi átvételi adatok nem zárhatnak le egy új importot. Két, a macOS által ugyanarra a helyre használt átmeneti útvonalat azonosként kezelünk.
 - A felület 1100 pont alatt lenyitható sorba helyezi az elkészült fájlokat. A natív ablak és a gyorsbillentyűk próbája, a Dockból történő indítás, a fizikai telefon, az SD-kártya és a Szimivel végzett próba még nyitott. A modell újrapéldányosítása az ellenőrzött tesztfolyamatban történt, a grafikus alkalmazás telepítése és újranyitása külön ellenőrzés.
+
+### Újraolvasás, folytatás és frissítés · 2026-12-24
+
+A [frissítési és visszaállítási útmutató](UPDATE-STUDIO.md) elkészült. A hordozható teszt Linuxon 252 esetből 249-et sikeresen lefuttatott 2,413 másodperc alatt. A másolás Darwin clonefile hívással, az ébren tartott munkás és a natív alkalmazáscsere macOS-t igényel. Ez a részhalmaz önálló mérés, a korábbi Mac-futás eredményeihez nem adható hozzá.
+
+| Terület | Ellenőrzött viselkedés | Nyitott próba |
+|---|---|---|
+| G5 és G9 D | Ugyanazon a képen egy sor az újraolvasáskor változó szöveggel és sorszámmal is azonos marad. A felismert üzlettel ütköző jóváhagyás ismét ellenőrzést kér. | Új blokkfotók valós Vision-felismeréssel |
+| G7 és G9 F | Megszakított próbaexportból a sérült szakasz újrakészül. A közben kicserélt felvétel, az eltérő vagy idővonalon túlnyúló magyar felirat és az érvénytelen időtartam blokkolja az elfogadást. | Megszakítás és folytatás natív kódolóval |
+| G8 és G9 G | A szimulált kérés elveszett válasza után a korábbi jóváhagyás nem használható fel újra. Eltérő csatorna, videó vagy felirat megállítja a műveletet. | Macen az SDK hálózatmentes próbája. Távoli feltöltés nem történt. |
+| G9 frissítés | Ideiglenes mintákon 16 frissítési és 9 Dock-próba sikerült. Hibánál mindkét példány megmarad. Foglalt munkás és eltérő mentés esetén nincs csere. | Helyi aláírás, telepítés, Dock, indítás és újranyitás, eszközös import, G9 I és Szimi használati próbája |
+
+### G7 és G9 F · HEVC helyreállítás valós kódolóval · 2026-12-24
+
+A Linuxon futó FFmpeg 7.1.6 egy és 2,98 másodperces digitális csendnél hibás hangmintákat adott az AAC-kódolónak a loudnorm után. A 3, 3,01, 4, 5 és 10 másodperces kontroll sikerült. A közös előzetes- és próbaexport-hanglánc három másodperc alatt megtartja az eredeti jelszintet. A két határt a vágott hossz és a tényleges képkockaszám alapján egyaránt vizsgálja. A normál epizód hangkezelése változatlan.
+
+- A hordozható teszt új futásában 251 sikeres és 3 kihagyott eset volt. Az új regressziós próba a három szakaszból összeállított néma AAC-t visszadekódolja, majd ellenőrzi a mintaszámot és a csendet.
+- Külön próba Linuxon a Studio2 mappában a `python3 test_hevc_recovery.py` paranccsal, libx264 és libx265 támogatással. Csak az elkülönített tesztben cseréljük le a hardveres kódolót. A programban nincs szoftveres tartalék kódolás.
+- A második kész rész után megszakítottuk a próbát és megrongáltuk az egyik tesztszakaszt. Újraolvasás után a rendszer egy részt felhasznált, kettőt kódolt. Az első helyreállítás 7,183 másodperc volt, mindhárom ép szakasz újrafelhasználása 1,198 másodperc. Mindkét kimenet 3840 × 2160, 60 képkocka, 1 másodperc, 0 ms sávhosszkülönbség és bájtra egyező SRT. A teszt ismert mintaképet és digitális csendet használ. Beszédszinkront és M4-teljesítményt ebből nem lehet megítélni.

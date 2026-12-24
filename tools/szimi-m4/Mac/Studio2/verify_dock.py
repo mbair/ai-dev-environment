@@ -49,11 +49,15 @@ def dock_issues(prefs, app=APP):
     return issues
 
 
-def check_bundle(dev, app=APP):
+def check_bundle(dev, app=APP, *, version=None):
     archives = sorted(p for p in dev.glob("Szimi Studio 2-Dock-*.zip") if ARCHIVE.fullmatch(p.name))
+    if version is not None:
+        archives = [p for p in archives if ARCHIVE.fullmatch(p.name).group(1) == version]
     if not archives:
         raise ValueError("Nincs ellenőrizhető Dock-archívum.")
     archive = archives[-1]
+    if not archive.is_file() or archive.is_symlink():
+        raise ValueError("Érvénytelen Dock-archívum.")
     expected = ARCHIVE.fullmatch(archive.name).group(1)
     if not app.is_dir() or app.is_symlink():
         raise ValueError("Az önálló Szimi Studio 2 alkalmazás hiányzik az Alkalmazások mappából.")

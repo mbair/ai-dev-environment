@@ -10,6 +10,14 @@ def _text(value):
 def _identifier(value):
     return _text(value) and value == value.strip()
 
+SOURCE_STORES={"printedTesco":"Tesco","dmAppScreenshot":"dm"}
+
+def same_line_y(a,b):
+    # OCR groups are at least .003 apart. Compare five-place coordinates
+    # without letting a changed spelling or a shifted line index split a row.
+    return (type(a) in (int,float) and type(b) in (int,float) and 0<=a<=1 and 0<=b<=1
+            and abs(round(a*100000)-round(b*100000))<10)
+
 def _source(row):
     """The compact trial fixture uses a label. OCR records identify a photo and line."""
     evidence = row.get("evidence")
@@ -25,8 +33,7 @@ def _source(row):
     store = row.get("store")
     if not _text(store) or not _text(row.get("name")) or ("sourceKind" in evidence and not _identifier(source)):
         return None
-    if ((source == "printedTesco" and store.strip().casefold() != "tesco")
-            or (source == "dmAppScreenshot" and store.strip().casefold() != "dm")):
+    if source in SOURCE_STORES and store.strip().casefold()!=SOURCE_STORES[source].casefold():
         return None
     return ("line", asset, index)
 
@@ -87,7 +94,7 @@ def validate(data):
     if kind=="longHaul" and not products and no_products is not True:
         errors.append("Hiányzik az ellenőrzött bemutatási lista.")
 
-    rows, sources, purchases = {}, set(), {}
+    rows, sources, purchases, positions = {}, set(), {}, {}
     for row in data.get("receiptRows",[]):
         if not isinstance(row,dict) or not _identifier(row.get("id")) or row["id"] in rows:
             errors.append("Hiányzó vagy ismételt bizonylatsor-azonosító.")
@@ -102,10 +109,10 @@ def validate(data):
             if source[0] == "line":
                 # A rescan may change the line index without changing the source.
                 ev=row["evidence"]
-                original=("original",ev["asset"]," ".join(ev["raw"].split()),round(ev["y"],5))
-                if original in sources:
+                prior=positions.setdefault(ev["asset"],[])
+                if any(same_line_y(ev["y"],y) for y in prior):
                     errors.append("Az újraolvasott bizonylatsor már szerepel a listában.")
-                sources.add(original)
+                prior.append(ev["y"])
                 # Same entry photographed twice needs a distinct-purchase decision.
                 # Two separate lines on the same photo stay distinct.
                 try:

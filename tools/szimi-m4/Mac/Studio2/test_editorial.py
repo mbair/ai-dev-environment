@@ -105,6 +105,8 @@ class EditorialTest(unittest.TestCase):
   self.assertEqual(validate(self.d),[])
   repeat["evidence"].update(scan="s2",y=.2)
   self.assertTrue(validate(self.d))
+  repeat["evidence"].update(raw="Tesztterm3k",y=.20005)
+  self.assertTrue(validate(self.d))
   repeat["evidence"]["asset"]="second"
   self.assertTrue(validate(self.d))
   repeat["separatePurchaseConfirmed"]=True

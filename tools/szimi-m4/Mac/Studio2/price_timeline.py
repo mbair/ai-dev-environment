@@ -54,7 +54,7 @@ def _index(s):
             continue
         ev=row["evidence"]
         lines[source].append(rid)
-        positions[ev["asset"]," ".join(ev["raw"].split())].append((ev["y"],rid))
+        positions[ev["asset"]].append((ev["y"],rid))
         if (row.get("verified") is not True or row.get("kind")!="product" or checks._unresolved(row)
                 or ev.get("sourceKind","unknown") not in ("unknown","printedTesco","dmAppScreenshot")
                 or row.get("stale",False) is not False
@@ -78,7 +78,7 @@ def _index(s):
         # Match receipts.record's position tolerance when OCR renumbers the lines.
         group.sort()
         for (y,rid),(other_y,other) in zip(group,group[1:]):
-            if other_y-y<.0001:issues[rid]=issues[other]="Újraolvasott blokksor. Ellenőrizd a forrásfotót."
+            if checks.same_line_y(other_y,y):issues[rid]=issues[other]="Újraolvasott blokksor. Ellenőrizd a forrásfotót."
     for group in purchases.values():
         if len({asset for asset,_ in group})>1:
             for _,rid in group:issues[rid]="Azonos tétel több fotón. Erősítsd meg, ha külön vásárlás."

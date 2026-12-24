@@ -79,4 +79,115 @@ class ExportTrial(unittest.TestCase):
    with self.assertRaises(ValueError):m.packet_grid("fake",3)
    packets[1]["dts"]=0
    with self.assertRaises(ValueError):m.packet_grid("fake",3,strict=False)
+
+class ExportRestart(unittest.TestCase):
+ """Use the real journal, SHA checks, chunking and cache. No encoder or real media."""
+ def setUp(self):
+  import trial_approval
+  tmp=tempfile.TemporaryDirectory()
+  self.addCleanup(tmp.cleanup)
+  base=Path(tmp.name)
+  self.s=e.create(base,"Recovery test")
+  self.p=e.project(base,self.s["id"])
+  self.source=self.p/"sources"/"source.mp4"
+  self.source.write_bytes(b"synthetic-original")
+  self.sub=self.p/"work"/"caption.hu.srt"
+  self.sub.write_text("1\n00:00:00,000 --> 00:00:01,000\nPróba\n",encoding="utf-8")
+  preview=self.p/"work"/"preview.mp4"
+  preview.write_bytes(b"review")
+  def record(path,kind):
+   return dict(kind=kind,verified=True,path=str(path.relative_to(self.p)),sha256=e.digest(path))
+  self.s["assets"]=[dict(record(self.source,"source"),role="video",id="camera",media=[{"codec_type":"video"},{"codec_type":"audio"}])]
+  self.s["revisions"]=[dict(id=1,plan=dict(asset="camera",spans=[[0,15000]]),
+                            artifacts=[record(preview,"technicalPreview"),record(self.sub,"draftSubtitle")])]
+  self.s["activeRevision"]=1
+  trial_approval.approve(self.p,self.s,1,m.PROFILE,"confirmed")
+  self.encoded=[]
+  self.on_chunk=lambda:None
+  self.on_mux=lambda:None
+  def fake_command(args,**kw):
+   if "-frames:v" in args:
+    self.encoded.append(args[args.index("-ss")+1])
+    self.on_chunk()
+    args[-1].write_bytes(b"section")
+   elif "-filter_complex" in args:
+    self.on_mux()
+    args[-1].write_bytes(b"trial")
+   elif "-xerror" not in args:raise AssertionError(args)
+  self.streams=[dict(codec_type="video",duration="15.0"),dict(codec_type="audio",duration="15.0")]
+  for mocked in (patch.object(e,"command",side_effect=fake_command),
+                 patch.object(m,"packet_grid",return_value=256),
+                 patch.object(m,"frame_info",return_value={"streams":self.streams}),
+                 patch.object(m.shutil,"disk_usage",return_value=SimpleNamespace(free=20_000_000_000))):
+   mocked.start()
+   self.addCleanup(mocked.stop)
+ def render(self,resume_job=None):
+  m.render(self.p,self.s,1,approved=True,resume_job=resume_job)
+ def test_restart_after_second_chunk_and_corrupt_cache(self):
+  def interrupt():
+   if len(self.encoded)==2:raise KeyboardInterrupt
+  self.on_chunk=interrupt
+  with self.assertRaises(KeyboardInterrupt):self.render()
+  self.s=e.load(self.p)
+  with e.lock(self.p):self.assertTrue(e.recover_jobs(self.p,self.s))
+  job=self.s["jobs"][-1]
+  self.assertEqual(job["status"],"interrupted")
+  self.assertFalse(self.s.get("trialExports"))
+  # Same duration or file size does not prove that the approved material survived.
+  saved=self.source.read_bytes()
+  self.source.write_bytes(saved.upper())
+  with self.assertRaisesRegex(ValueError,"forrás"):self.render(job["id"])
+  self.assertEqual(len(self.encoded),2)
+  self.source.write_bytes(saved)
+  self.on_chunk=lambda:None
+  self.encoded.clear()
+  self.render(job["id"])
+  self.assertEqual(self.encoded,["5.000000000","10.000000000"])
+  prior=self.p/self.s["trialExports"][0]["video"]
+  (prior.parent/"part-0001.mp4").write_bytes(b"corrupt")
+  self.encoded.clear()
+  self.render()
+  self.assertEqual(self.encoded,["5.000000000"])
+  self.assertEqual(prior.read_bytes(),b"trial")
+  self.assertEqual(len(self.s["trialExports"]),2)
+ def test_mid_chunk_camera_swap_does_not_commit_cache(self):
+  def swap():
+   self.source.rename(self.source.with_suffix(".original"))
+   self.source.write_bytes(b"SYNTHETIC-ORIGINAL")
+  self.on_chunk=swap
+  with self.assertRaisesRegex(ValueError,"megváltozott"):self.render()
+  self.assertEqual(len(self.encoded),1)
+  self.assertEqual(list((self.p/"work/cache4k").glob("*/manifest.json")),[])
+  self.assertFalse(e.load(self.p).get("trialExports"))
+ def test_subtitle_replaced_during_encoding(self):
+  def swap():
+   self.sub.write_bytes(self.sub.read_bytes().replace(b"Pr",b"Tr"))
+  self.on_mux=swap
+  with self.assertRaisesRegex(ValueError,"megváltozott"):self.render()
+  self.assertFalse(e.load(self.p).get("trialExports"))
+ def test_unverified_subtitle_cannot_shadow_approval(self):
+  old=self.sub.with_name("old.hu.srt")
+  old.write_bytes(self.sub.read_bytes().replace(b"Pr",b"Tr"))
+  self.s["revisions"][0]["artifacts"].insert(0,dict(kind="draftSubtitle",verified=False,
+    path=str(old.relative_to(self.p)),sha256=e.digest(old)))
+  self.render()
+  self.assertEqual(self.s["trialExports"][0]["subtitleHash"],e.digest(self.sub))
+ def test_nonfinite_duration_is_not_a_valid_sync_measurement(self):
+  self.streams[1]["duration"]="NaN"
+  with self.assertRaises(ValueError):self.render()
+  self.assertFalse(e.load(self.p).get("trialExports"))
+ def test_damaged_subtitle_copy_never_completes(self):
+  def damaged(src,dest):
+   dest.write_bytes(src.read_bytes().replace(b"Pr",b"Tr"))
+  with patch.object(m.shutil,"copyfile",side_effect=damaged):
+   with self.assertRaisesRegex(ValueError,"felirat eltér"):self.render()
+  self.assertFalse(e.load(self.p).get("trialExports"))
+ def test_out_of_bounds_caption_rejected_before_encoding(self):
+  import trial_approval
+  self.sub.write_bytes(self.sub.read_bytes().replace(b"01,000",b"15,001"))
+  self.s["revisions"][0]["artifacts"][1]["sha256"]=e.digest(self.sub)
+  trial_approval.approve(self.p,self.s,1,m.PROFILE,"confirmed")
+  with self.assertRaisesRegex(ValueError,"túlnyúlik"):self.render()
+  self.assertFalse(self.encoded)
+
 if __name__=="__main__":unittest.main()

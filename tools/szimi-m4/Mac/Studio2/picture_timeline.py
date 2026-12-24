@@ -136,7 +136,11 @@ def audio_graph(spans,frames=None):
     if type(frames) is not int or frames<=0:raise ValueError("Érvénytelen hang idővonal.")
     # Dynamic loudnorm can emit excess tail samples. Bound the existing audio,
     # never pad missing source audio, and keep samples on a uniform clock.
-    return graph+f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=end_sample={frames*800},asetpts=N/SR/TB[a]"
+    # FFmpeg 7.1 loudnorm can emit NaNs on silent clips shorter than its
+    # three-second window. Keep source gain on these short technical cuts.
+    # Test the actual retained time too: 2999 ms rounds to 180 frames.
+    normalize = "loudnorm=I=-16:TP=-1.5:LRA=11," if frames >= 180 and sum(b-a for a,b in spans) >= 3000 else ""
+    return graph+normalize+f"aresample=48000,atrim=end_sample={frames*800},asetpts=N/SR/TB[a]"
 
 def preview_chunk_info(path,n):
     from export_trial import packet_grid

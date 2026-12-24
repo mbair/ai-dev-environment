@@ -131,17 +131,30 @@ def simulate(p,s,revision,action,values,confirmation):
         if record["package"]!=package or record["declarations"]!=declarations:raise ValueError("A próba adatai megváltoztak. Indíts új szimulációt.")
     elif record is None:raise ValueError("Előbb privát szimulációt készíts.")
     if record.get("simulationOnly") is not True or record["package"]!=package:raise ValueError("Elavult szimuláció; indíts újat.")
+    # Do not let a saved mock record supply its own approval. Rebuild the
+    # binding from the active package and the original reviewed declarations.
+    saved=record.get("declarations")
+    if (record.get("rights") is not True or not isinstance(saved,dict)
+        or set(saved)!={"kids","paid","synthetic"} or any(type(v) is not bool for v in saved.values())):
+        raise ValueError("A mentett próbanyilatkozatok hiányosak.")
+    approval=e.fingerprint(d.approved_payload(package,saved,True,TARGET))
     state=record["state"]
+    if state and (state.get("key")!=approval or state.get("target")!=TARGET):
+        raise ValueError("A privát próba jóváhagyása eltér a kiválasztott csomagtól.")
     client=LocalMock(record,lambda:e.save(p,s))
     save=lambda _:e.save(p,s)
     if action=="private":
-        approval=e.fingerprint(d.approved_payload(package,declarations,True,TARGET))
         d.upload(state,package,declarations,True,TARGET,approval,client,save)
     elif action=="reconcile":
         d.reconcile(state,client,save)
     elif action=="public":
         if values!=["yes","yes","yes","yes"]:raise ValueError("A négy próbaellenőrzés szükséges.")
         if state.get("phase")!="private":raise ValueError("A privát szimuláció még nem teljes.")
+        remote=client.status(state["video"])
+        if (remote.get("scheduled") is not False or remote.get("processed") is not True
+            or remote.get("captionReady") is not True or not state.get("captionID")
+            or remote.get("captionID")!=state["captionID"]):
+            raise ValueError("A próba feldolgozása, időzítése vagy felirata nem igazolt.")
         confirm=e.fingerprint(dict(key=state["key"],video=state["video"],target=TARGET,manual=CHECKS))
         d.publish(state,TARGET,confirm,CHECKS,client,save)
     else:raise ValueError("Ismeretlen szimulációs művelet.")

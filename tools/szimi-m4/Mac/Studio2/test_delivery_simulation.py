@@ -84,4 +84,27 @@ class Simulation(unittest.TestCase):
   self.do("private",["yes","no","no","yes"])
   self.assertEqual(len(self.s["deliverySimulations"]),2)
   self.assertTrue(self.s["deliverySimulations"][0]["archived"])
+ def test_public_revalidates_saved_approval_and_exact_remote_caption(self):
+  self.do("private",["no","no","no","yes"])
+  for field,value in (("rights",False),("kids",True),("paid",0),("synthetic",None),
+                      ("captionID","someone-else"),("scheduled",None),("processed","yes"),("captionReady",1)):
+   with self.subTest(field=field):
+    self.s=e.load(self.p)
+    r=m.record_for(self.s,1)
+    target=(r if field=="rights" else r["declarations"] if field in ("kids","paid","synthetic") else r["remote"])
+    if value is None:del target[field]
+    else:target[field]=value
+    with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+    self.assertEqual(r["calls"],["video","thumbnail","caption"])
+  self.s=e.load(self.p)
+  self.do("public",["yes"]*4)
+  self.assertEqual(m.record_for(self.s,1)["calls"].count("public"),1)
+ def test_corrupt_state_cannot_attach_a_different_approval(self):
+  self.do("private",["no","no","no","yes"])
+  for action,values in (("private",["no","no","no","yes"]),("reconcile",[]),("public",["yes"]*4)):
+   self.s=e.load(self.p)
+   r=m.record_for(self.s,1)
+   r["state"]["key"]=r["remote"]["key"]="foreign"
+   with self.assertRaises(ValueError):self.do(action,values)
+   self.assertEqual(r["calls"],["video","thumbnail","caption"])
 if __name__=="__main__":unittest.main()

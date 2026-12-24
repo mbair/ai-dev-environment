@@ -71,6 +71,20 @@ class TimelineTest(unittest.TestCase):
   self.assertIn("atrim=end_sample=384000,asetpts=N/SR/TB",graph)
   self.assertIn("atrim=end_sample=1272800",t.audio_graph([[38490,65000]],1591))
   self.assertNotIn("apad",graph)
+ def test_short_audio_uses_retained_length_not_camera_duration(self):
+  for spans in ([[0,1000]], [[0,1000],[6000,7999]], [[0,2999]]):
+   self.assertNotIn("loudnorm",t.audio_graph(spans))
+  self.assertIn("loudnorm",t.audio_graph([[0,1500],[6000,7500]]))
+ def test_short_silence_muxes_without_invalid_samples(self):
+  graph=t.audio_graph([[0,333],[500,834],[1200,1533]],60)
+  result=e.command([e.BIN/"ffmpeg","-v","error","-nostdin","-f","lavfi","-i","anullsrc=d=1",
+                    "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=2","-filter_complex",graph,
+                    "-map","[a]","-c:a","aac","-f","adts","pipe:1"],capture_output=True)
+  self.assertTrue(result.stdout)
+  raw=e.command([e.BIN/"ffmpeg","-v","error","-f","aac","-i","pipe:0","-f","s16le","pipe:1"],
+                input=result.stdout,capture_output=True).stdout
+  self.assertTrue(48000 <= len(raw)//4 <= 48000+2048)
+  self.assertFalse(any(raw))
  def test_continuous_short_tail_stays_in_previous_chunk(self):
   plan={"asset":"a","spans":[[0,75054]]}
   chunks=list(t.frame_chunks(plan,60))
