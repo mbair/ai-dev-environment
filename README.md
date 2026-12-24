@@ -1,5 +1,7 @@
 # Shared AI development environment
 
+[Modern Web Guidance and Chrome DevTools](docs/modern-web-guidance.md) covers desktop setup, browser compatibility and before/after measurements.
+
 The read-only [Reserve diagnostics MCP](mcp/reserve-diagnostics/README.md) supports NFCReserve and AlpenReserve as independent projects, with explicit project/tenant selection and manual file comparison. Install its locked dependencies through setup; register it separately against each host's private profile using `scripts/register-reserve-mcp.py`. Existing project processes and client MCP settings are preserved.
 
 Private baseline for mbair's Codex development on WSL, NAS and future VPS hosts. Source of truth: this Git repository, not a live shared NAS folder.
