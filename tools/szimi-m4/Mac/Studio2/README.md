@@ -81,3 +81,6 @@ A rövid arculatos 4K próba külön jóváhagyást kér, kizárólag technikai 
 
 ## Megjelenés — 2026-12-24
 Az eredeti Beauty by Szimi világos, krémfehér–bordó arculat az alapértelmezés akkor is, ha a macOS sötét módot használ. A pontos színértékek a `StudioPalette`-ben, a következő fejlesztésekre kötelező szabályok az itteni `AGENTS.md`-ben találhatók. Ez a felhasználó jóváhagyott vizuális preferenciája; nem módosítja a videó arculatát vagy a feldolgozást.
+
+### Feldolgozás folytatása
+A fejlesztői Studio az eredeti forráson alapuló ellenőrzött nyers MLX-átiratot és az ellenőrzött 720p képszakaszokat helyi, projektbe zárt ellenőrzőpontként tárolja. Ha megszakadt a kezdeti egykamerás feldolgozás, a „Feldolgozás folytatása” új munkát indít: csak az azonos bemenetű és sértetlen részeket használja újra, nem írja felül az előző változatot. A felületen látható az átirat és a képszakaszok újrahasználata. Eltérő vagy sérült bemenet/modell/profil nem cache-találat. A hang normalizálása, végső összefűzés, teljes dekódolás és időzítés-ellenőrzés ismét lefut. A régi és félbemaradt fejlesztői fájlok automatikus törlése tiltott; a nagyobb helyigényt a kiadási tervben kezelni kell. Az újraindítás nem automatikus publikáció vagy renderjóváhagyás.

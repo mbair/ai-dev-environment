@@ -2,6 +2,9 @@
 The audio timeline is never split or changed by a picture switch.
 """
 import math
+import json
+import shutil
+import uuid
 import subprocess
 import engine as e
 from audio_sync import select_pair
@@ -100,28 +103,68 @@ def audio_graph(spans,frames=None):
     # never pad missing source audio, and keep samples on a uniform clock.
     return graph+f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=end_sample={frames*800},asetpts=N/SR/TB[a]"
 
-def preview(p,s,plan,out,audio_source=None,prior_audio=None):
-    """Hardware-only 720p preview, one separate continuous audio render."""
+def preview_chunk_info(path,n):
+    from export_trial import packet_grid
+    info=e.probe(path);streams=info["streams"]
+    v=next((x for x in streams if x["codec_type"]=="video"),None)
+    if v is None or any(x["codec_type"]=="audio" for x in streams):
+        raise ValueError("A képszakasz videósávja hiányzik vagy nem önálló.")
+    if (v["width"],v["height"],v["codec_name"],v["r_frame_rate"],int(v.get("nb_frames",0)))!=(1280,720,"h264","60/1",n):
+        raise ValueError("Hibás 720p60 képszakasz.")
+    packet_grid(path,n,strict=False)
+    return info
+
+def cached_preview(p,folder,key,n):
+    try:
+        manifest=e.child(p,folder.relative_to(p)/"manifest.json")
+        m=json.loads(manifest.read_text())
+        if m["key"]!=key or m["frames"]!=n:return None
+        name=m["file"]
+        if not isinstance(name,str) or not name.startswith("part-") or "/" in name:return None
+        path=e.child(p,folder.relative_to(p)/name)
+        if e.digest(path)!=m["sha256"]:return None
+        preview_chunk_info(path,n)
+        return path
+    except (OSError,ValueError,TypeError,KeyError,StopIteration,subprocess.CalledProcessError):return None
+
+def render_preview_chunk(p,source,source_hash,a,b,n,ratio,offset,ffmpeg_hash):
+    vf=video_filter(1280,720,60,ratio)
+    key=e.fingerprint(dict(schema=1,source=source_hash,interval=[a,b],frames=n,ratio=ratio,offset=offset,
+        ffmpeg=ffmpeg_hash,filter=vf,codec="h264_videotoolbox",softwareFallback=False,bitrate="5M",bf=0))
+    folder=e.child(p,"work/cache720/"+key);folder.mkdir(parents=True,exist_ok=True)
+    found=cached_preview(p,folder,key,n)
+    if found:return found,True
+    path=folder/("part-"+uuid.uuid4().hex+".mp4")
+    try:
+        e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",vf,"-frames:v",str(n),"-c:v","h264_videotoolbox","-allow_sw","0","-b:v","5M","-bf","0","-movflags","+faststart",path],capture_output=True)
+    except subprocess.CalledProcessError as exc:
+        error=(exc.stderr or b"").decode(errors="replace")
+        if "cannot create compression session" in error:raise RuntimeError("A VideoToolbox hardveres kódoló most nem elérhető. A korábbi változat sértetlen; próbáld újra a natív alkalmazásból.") from exc
+        raise RuntimeError("A kameraváltási képszakasz nem renderelhető; a korábbi változat megmaradt.") from exc
+    preview_chunk_info(path,n)
+    e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",path,"-f","null","-"],capture_output=True)
+    e.atomic(folder/"manifest.json",dict(key=key,frames=n,file=path.name,sha256=e.digest(path)))
+    return path,False
+
+def preview(p,s,plan,out,audio_source=None,prior_audio=None,report=None):
+    """Hardware-only 720p preview, independently validated reusable picture chunks."""
     assets=validate(p,s,plan)
     reference=e.selected_source(s,plan["asset"],require_audio=audio_source is None)
     if e.digest(e.child(p,reference["path"]))!=reference["sha256"]:raise ValueError("A fő kamera megváltozott.")
     assets[reference["id"]]=reference
-    chunks=list(frame_chunks(plan,60));parts=[]
+    chunks=list(frame_chunks(plan,60));parts=[];hits=0
+    ffmpeg_hash=e.digest(e.BIN/"ffmpeg")
     for i,(a,b,n,ident,ratio,offset) in enumerate(chunks):
         path=out.parent/f"camera-{i:04d}.mp4"
-        source=e.child(p,assets[ident]["path"])
-        try:
-            e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",video_filter(1280,720,60,ratio),"-frames:v",str(n),"-c:v","h264_videotoolbox","-allow_sw","0","-b:v","5M","-bf","0","-movflags","+faststart",path],capture_output=True)
-        except subprocess.CalledProcessError as exc:
-            error=(exc.stderr or b"").decode(errors="replace")
-            if "cannot create compression session" in error:raise RuntimeError("A VideoToolbox hardveres kódoló most nem elérhető. A korábbi változat sértetlen; próbáld újra a natív alkalmazásból.") from exc
-            raise RuntimeError("A kameraváltási képszakasz nem renderelhető; a korábbi változat megmaradt.") from exc
-        v=next((x for x in e.probe(path)["streams"] if x["codec_type"]=="video"),None)
-        if v is None:raise ValueError(f"A képszakasz nem tartalmaz dekódolható videót ({a}–{b} ms). Az eredeti megmaradt.")
-        if int(v.get("nb_frames",0))!=n:raise ValueError("Hibás kameraváltási képkockaszám.")
-        from export_trial import packet_grid
-        packet_grid(path,n,strict=False)
-        parts.append(path)
+        asset=assets[ident]
+        source=e.child(p,asset["path"])
+        cached,hit=render_preview_chunk(p,source,asset["sha256"],a,b,n,ratio,offset,ffmpeg_hash)
+        # Keep each revision independent from the cache; never overwrite a file.
+        with cached.open("rb") as src,path.open("xb") as dst:shutil.copyfileobj(src,dst)
+        if e.digest(path)!=e.digest(cached):raise ValueError("A képszakasz másolási ellenőrzése sikertelen.")
+        parts.append(path);hits+=hit
+        if report is not None:report(i+1,len(chunks),hits)
+    e.atomic(out.parent/"preview-cache.json",dict(sections=len(chunks),cachedSections=hits))
     playlist=out.parent/"camera-concat.txt";playlist.write_text("".join(f"file '{x.name}'\n" for x in parts))
     # Pure picture switches retain the actual reviewed AAC stream byte-for-byte.
     if prior_audio is not None:

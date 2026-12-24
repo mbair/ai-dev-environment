@@ -21,13 +21,15 @@ private let reference = root.appendingPathComponent("Videok")
 private func exists(_ u:URL)->Bool { fm.fileExists(atPath:u.path) }
 private func size(_ n:Int64)->String { ByteCountFormatter.string(fromByteCount:n,countStyle:.file) }
 private func time(_ seconds:Double)->String { let n = max(0,Int(seconds.isFinite ? seconds : 0)); return String(format:"%d:%02d",n/60,n%60) }
-private func dispatchLockHeld(_ b:URL)->Bool{
- let fd=Darwin.open(b.appendingPathComponent(".studio-worker.lock").path,O_RDONLY)
- guard fd>=0 else{return false}
+private func fileLockHeld(_ path:URL)->Bool{
+ let fd=Darwin.open(path.path,O_RDONLY | O_NOFOLLOW)
+ guard fd>=0 else{return errno != ENOENT}
  defer{Darwin.close(fd)}
  if flock(fd,LOCK_SH | LOCK_NB)==0{_ = flock(fd,LOCK_UN);return false}
- return errno==EWOULDBLOCK || errno==EAGAIN
+ return true // Cannot prove an exclusive worker is absent; fail closed.
 }
+private func dispatchLockHeld(_ b:URL)->Bool{fileLockHeld(b.appendingPathComponent(".studio-worker.lock"))}
+private func projectLockHeld(_ p:URL)->Bool{fileLockHeld(p.appendingPathComponent(".lock"))}
 private func read(_ u:URL)->String { (try? String(contentsOf:u,encoding:.utf8)) ?? "" }
 struct CaptionLine:Identifiable,Equatable{
  let id:Int;let start:Double;let end:Double;let text:String
@@ -48,7 +50,9 @@ struct CaptionLine:Identifiable,Equatable{
 }
 struct Asset:Decodable,Identifiable,Equatable { let id:String; let name:String;let path:String;let role:String;let device:String;let size:Int64;let duration:Double;let verified:Bool }
 struct JobOutput:Decodable,Equatable {let path:String;let sha256:String}
-struct Job:Decodable,Identifiable,Equatable {let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
+struct ASRCheckpoint:Decodable,Equatable {let reused:Bool;let seconds:Double}
+struct PreviewCheckpoint:Decodable,Equatable {let sections:Int;let cachedSections:Int}
+struct Job:Decodable,Identifiable,Equatable {let asrCheckpoint:ASRCheckpoint?;let previewCheckpoint:PreviewCheckpoint?;let outputs:[JobOutput]?;let id:String;let kind:String;let status:String;let detail:String;let done:Int;let total:Int}
 struct Artifact:Decodable,Equatable {let kind:String;let path:String;let verified:Bool}
 struct EditPlan:Decodable,Equatable {let asset:String;let spans:[[Int]]}
 struct Revision:Decodable,Identifiable,Equatable {let plan:EditPlan?;let id:Int;let artifacts:[Artifact];let duration:Double;let renderSeconds:Double;let contentApproved:Bool;let canonicalFPS:Int?}
@@ -140,6 +144,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var currentBrandMaster:BrandMaster?{project?.brandMasters?.last(where:{$0.revision==project?.activeRevision && $0.key==currentBrandProposal?.key && $0.technicalOnly && $0.alphaAuditPassed==true && currentBrandReview?.videoHash != nil && $0.reviewVideoHash==currentBrandReview?.videoHash})}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
+ var canResumeDraft:Bool {currentJob?.kind=="draft" && ["interrupted","failed"].contains(currentJob?.status ?? "") && activeRevision==nil && project?.assets.filter{$0.role=="video"}.count==1}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
  var legacyProjects:[URL] {(try? fm.contentsOfDirectory(at:reference,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.filter{exists($0.appendingPathComponent("04-Elozetes"))}.sorted{$0.lastPathComponent>$1.lastPathComponent} ?? []}
  init(){
@@ -164,7 +169,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
    guard let self else{return}
    let previousJob=self.currentJob
    if self.projects != rows {self.projects=rows}
-   if let previousJob,previousJob.status=="failed",let job=self.currentJob,job.kind==previousJob.kind,job.id != previousJob.id,job.status=="succeeded"{self.error=""}
+   if let previousJob,["failed","interrupted","running","queued"].contains(previousJob.status),let job=self.currentJob,job.kind==previousJob.kind,job.status=="succeeded"{self.error=""}
    if self.workerBusy != workerBusy {self.workerBusy=workerBusy}
    if !self.started{
     self.started=true
@@ -176,7 +181,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     else if let first=rows.first{self.openProject(first.id)}
     if let raw=prior?["stage"],let n=Int(raw),let stage=Stage(rawValue:n),!self.isWorking,self.legacyURL==nil{self.stage=stage}
    }
-   if self.legacyURL==nil,let p=self.project,let j=self.currentJob,["running","queued"].contains(j.status),!self.busy,!self.workerBusy,dispatchLockHeld(b)==false {
+   if self.legacyURL==nil,let p=self.project,let j=self.currentJob,["running","queued"].contains(j.status),!self.busy,!self.workerBusy,!dispatchLockHeld(b),!projectLockHeld(b.appendingPathComponent(p.id)) {
     let key=p.id+":"+j.id
     if self.recoveryAttempted.insert(key).inserted {self.recover()}
    }
@@ -320,7 +325,10 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   guard target.path.hasPrefix(folder.path+"/"),exists(target) else{error="A próbarender fájlja nem érhető el.";return}
   NSWorkspace.shared.open(target)
  }
- func recover(){guard let p=project else{return};launch(["recover",p.id]){_ in}}
+ func recover(){
+  guard let p=project, !busy,!dispatchLockHeld(base),!projectLockHeld(base.appendingPathComponent(p.id)) else{return}
+  launch(["recover",p.id]){_ in}
+ }
  func launch(_ args:[String],completion:@escaping(Data)->Void){
   guard !busy && !dispatchLockHeld(base) else{error="A háttérben már fut egy feladat. Nem indítok másodikat.";return};previousSubmissionJobID=currentJob?.id;busy=true;error=""
   let proc=Process()
@@ -342,7 +350,10 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     Task{@MainActor in
      guard let self else{return}
      self.busy=false;self.child=nil
-     if p.terminationStatus==0 {completion(data)} else {self.error=message.isEmpty ? "A feladat megszakadt.":String(message.suffix(900))}
+     if p.terminationStatus==0 {completion(data)}
+     else if args.first=="recover" && (p.terminationStatus==75 || message.contains("A projektet éppen egy másik munkás használja.")){
+      if let project=self.project,let job=self.currentJob{self.recoveryAttempted.remove(project.id+":"+job.id)}
+     }else {self.error=message.isEmpty ? "A feladat megszakadt.":String(message.suffix(900))}
      self.refresh()
     }
    }
@@ -528,7 +539,7 @@ struct StudioView:View {
   VStack(alignment:.leading,spacing:18){
    heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
    if m.awaitingJobStart{Card{VStack(alignment:.leading,spacing:12){Text("A feladat indítása").font(.headline);ProgressView();Text("A munkás visszajelzésére várok.").foregroundStyle(.secondary)}}}
-   else if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy && !m.workerBusy{Button("Megszakadt feladat ellenőrzése"){m.recover()}};if j.status=="succeeded",["brand-sample","brand-trial","brand-review","brand-master-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
+   else if let j=m.currentJob{Card{VStack(alignment:.leading,spacing:12){Label(j.detail,systemImage:j.status=="failed" ? "exclamationmark.circle":"waveform").font(.title3.bold());ProgressView(value:Double(j.done),total:Double(max(1,j.total)));Text("\(j.done) / \(j.total) · "+(["running":"Fut","succeeded":"Befejeződött","failed":"Hiba","interrupted":"Megszakadt"][j.status] ?? j.status)).foregroundStyle(.secondary);if j.status=="running" && !m.busy && !m.workerBusy,let p=m.project,!projectLockHeld(base.appendingPathComponent(p.id)){Button("Megszakadt feladat ellenőrzése"){m.recover()}};if let a=j.asrCheckpoint{Label(a.reused ? "Ellenőrzött átirat újrahasználva":"Új magyar átirat elkészült",systemImage:"checkmark.circle").foregroundStyle(.secondary)};if let c=j.previewCheckpoint{Text("\(c.cachedSections) / \(c.sections) képszakasz újrahasználva").font(.callout).foregroundStyle(.secondary)};if m.canResumeDraft{Text("Folytatáskor az ellenőrzött részek megmaradnak, csak a szükséges feldolgozás fut újra.").foregroundStyle(.secondary)};if j.status=="succeeded",["brand-sample","brand-trial","brand-review","brand-master-trial","export-trial","approved-export-trial","benchmark"].contains(j.kind){Button("Próbarender megnyitása"){m.openTestOutput()}}}}}
    else{Card{Text("Még nincs feldolgozási feladat.")}}
    if m.currentJob?.kind=="import" && m.currentJob?.status=="succeeded"{Card{Status(title:"A kiválasztott fájlok helyben vannak. Leválaszthatod a forrást.",good:true)}}
    if let p=m.project,p.assets.contains(where:{$0.role=="receiptCandidate"}){
@@ -727,12 +738,12 @@ struct StudioView:View {
   else if m.stage == .sources{
    if m.selections.isEmpty && !(m.project?.assets.isEmpty ?? true){
     if m.activeRevision != nil{Button("Előzetes megtekintése"){m.stage = .review}.disabled(m.isWorking)}
-    else if m.project?.assets.filter({$0.role=="video"}).count == 1{Button("Magyar átirat és előzetes indítása"){m.draft()}.disabled(m.isWorking)}
+    else if m.project?.assets.filter({$0.role=="video"}).count == 1{Button(m.canResumeDraft ? "Feldolgozás folytatása":"Magyar átirat és előzetes indítása"){m.draft()}.disabled(m.isWorking)}
     else if (m.project?.assets.filter({$0.role=="video"}).count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}
     else{Button("Tovább a blokkfotókhoz"){m.stage = .processing}.disabled(m.isWorking)}
    }else{Button("Importálás és technikai próba"){m.importSelected()}.disabled(m.selections.isEmpty || m.isWorking)}
   }
-  else if m.stage == .processing{if m.activeRevision != nil{Button("Technikai próba megtekintése"){m.stage = .review}.disabled(m.isWorking)}else if (m.project?.assets.filter{$0.role=="video"}.count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}else{Button("Technikai vágási próba"){m.draft()}.disabled(m.isWorking || m.project?.assets.filter{$0.role=="video"}.count != 1)}}
+  else if m.stage == .processing{if m.activeRevision != nil{Button("Technikai próba megtekintése"){m.stage = .review}.disabled(m.isWorking)}else if (m.project?.assets.filter{$0.role=="video"}.count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}else{Button(m.canResumeDraft ? "Feldolgozás folytatása":"Technikai vágási próba"){m.draft()}.disabled(m.isWorking || m.project?.assets.filter{$0.role=="video"}.count != 1)}}
   else if m.stage == .review,let r=m.activeRevision{
    if (49...79).contains(r.duration) && m.currentBrandReview==nil{Button("Arculatos előzetes elkészítése"){m.renderBrandReview()}.disabled(m.isWorking)}
    else{Button("YouTube-adatlap"){m.stage = .details}}

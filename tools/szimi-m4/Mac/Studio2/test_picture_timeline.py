@@ -55,4 +55,20 @@ class TimelineTest(unittest.TestCase):
   self.assertEqual(sum(r[2] for r in t.frame_chunks(plan,60)),480)
   self.assertEqual(sum(r[2] for r in t.frame_chunks(plan,30)),240)
   self.assertAlmostEqual(t.mapped_seconds(2001,1.002,-.45),2.451/1.002)
+class PreviewCacheTest(unittest.TestCase):
+ def test_invalid_cache_preserved(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);folder=p/"cache";folder.mkdir()
+   f=folder/"part-a.mp4";f.write_bytes(b"fixture")
+   e.atomic(folder/"manifest.json",dict(key="key",frames=60,file=f.name,sha256=e.digest(f)))
+   with patch.object(t,"preview_chunk_info",return_value={}):
+    self.assertEqual(t.cached_preview(p,folder,"key",60),f)
+    self.assertIsNone(t.cached_preview(p,folder,"other",60))
+   with patch.object(t,"preview_chunk_info",side_effect=ValueError("not video")):
+    self.assertIsNone(t.cached_preview(p,folder,"key",60))
+   self.assertEqual(f.read_bytes(),b"fixture")
+   f.write_bytes(b"damaged")
+   with patch.object(t,"preview_chunk_info",return_value={}):
+    self.assertIsNone(t.cached_preview(p,folder,"key",60))
+   self.assertEqual(f.read_bytes(),b"damaged")
 if __name__=="__main__":unittest.main()

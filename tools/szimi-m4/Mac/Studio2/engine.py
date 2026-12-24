@@ -244,13 +244,17 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
             s["decisions"].append(dict(kind="mainAudioConfirmation",picture=asset["id"],audio=audio_id,revision=rev,time=now()))
         progress(p,s,j,"Magyar beszédfelismerés · helyi MLX",0,4)
         env=dict(os.environ,PATH=str(BIN)+":/usr/bin:/bin:/opt/homebrew/bin")
-        try:
-            command([sys.executable,ROOT/"Mac/mlx_job.py",alternate or source,folder],env=env,capture_output=True)
-        except subprocess.CalledProcessError as exc:
-            detail=exc.stderr.decode(errors="replace")
-            if "No Metal device" in detail: raise RuntimeError("A Metal GPU ebben a környezetben nem elérhető. Indítsd a Studio natív alkalmazásából.") from exc
-            raise RuntimeError("A magyar átírás nem sikerült: "+detail[-500:]) from exc
-        r=json.loads((folder/"transcript.json").read_text())
+        from asr_checkpoint import transcribe
+        def run_mlx():
+            try:
+                command([sys.executable,ROOT/"Mac/mlx_job.py",alternate or source,folder],env=env,capture_output=True)
+            except subprocess.CalledProcessError as exc:
+                detail=(exc.stderr or b"").decode(errors="replace")
+                if "No Metal device" in detail: raise RuntimeError("A Metal GPU ebben a környezetben nem elérhető. Indítsd a Studio natív alkalmazásából.") from exc
+                raise RuntimeError("A magyar átírás nem sikerült: "+detail[-500:]) from exc
+        begin_asr=time.monotonic()
+        r,asr_hit=transcribe(p,alternate or source,folder,run_mlx,aligned["sha256"] if aligned else asset["sha256"])
+        j["asrCheckpoint"]={"reused":asr_hit,"seconds":round(time.monotonic()-begin_asr,3)}
         spans=ranges(r["segments"],asset["duration"])
         if bounds:
             from audio_sync import restrict
@@ -258,12 +262,13 @@ def draft(p,s,requested=None,audio_id=None,sync_confirmation=None):
         plan=dict(schema=1,asset=asset["id"],timebase=1000,spans=spans,kind="technical",excluded=[])
         if aligned:plan["alignedAudio"]=aligned
         atomic(folder/"plan.json",plan)
-        progress(p,s,j,"Magyar átirat elkészült",1,4)
+        progress(p,s,j,"Ellenőrzött magyar átirat újrahasználva" if asr_hit else "Magyar átirat elkészült",1,4)
         progress(p,s,j,"Beszéd és kép vágási próbája",2,4)
         mp4=folder/"technical-preview.mp4"; srt=folder/"technical-preview.hu.srt"
         start=time.monotonic()
         from picture_timeline import preview
-        info=preview(p,s,plan,mp4,audio_source=alternate)
+        info=preview(p,s,plan,mp4,audio_source=alternate,report=lambda done,total,hits:progress(p,s,j,f"720p képszakaszok: {done}/{total} · {hits} újrahasználva",2,4))
+        j["previewCheckpoint"]=json.loads((folder/"preview-cache.json").read_text())
         srt.write_text(captions(r["segments"],spans),encoding="utf-8")
         progress(p,s,j,"Dekódolás és ellenőrzőösszeg kész",3,4)
         artifacts=[]
@@ -597,4 +602,5 @@ def main():
             recover_jobs(p,s)
 if __name__=="__main__":
     try: main()
+    except BlockingIOError: print("A projektet éppen egy másik munkás használja.",file=sys.stderr); sys.exit(75)
     except Exception as e: print(str(e),file=sys.stderr); sys.exit(1)

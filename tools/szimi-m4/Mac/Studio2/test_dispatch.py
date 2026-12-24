@@ -61,6 +61,18 @@ with d.worker_lock(base) as lock:
   finally:
    if proc.poll() is None:proc.kill();proc.wait()
    proc.stdout.close()
+ def test_live_project_recovery_is_busy(self):
+  project=e.create(self.base,"Élő projekt");p=e.project(self.base,project["id"])
+  project["jobs"].append(dict(id="live",kind="draft",inputHash="fake",status="running"));e.save(p,project)
+  before=(p/"state.json").read_bytes()
+  with e.lock(p):
+   result=subprocess.run([sys.executable,str(Path(e.__file__)),"--base",str(self.base),"recover",project["id"]],capture_output=True,text=True)
+   self.assertEqual(result.returncode,75)
+   self.assertIn("másik munkás",result.stderr)
+   self.assertEqual((p/"state.json").read_bytes(),before)
+  result=subprocess.run([sys.executable,str(Path(e.__file__)),"--base",str(self.base),"recover",project["id"]],capture_output=True,text=True)
+  self.assertEqual(result.returncode,0,result.stderr)
+  self.assertEqual(e.load(p)["jobs"][-1]["status"],"interrupted")
  def test_symlink_lock_rejected(self):
   victim=self.base/"victim";victim.write_text("unchanged")
   (self.base/".studio-worker.lock").symlink_to(victim)
