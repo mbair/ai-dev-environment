@@ -36,11 +36,29 @@ def exact_review(p,s,revision):
     if json.loads((snapshot/"base-manifest.json").read_text())["key"]!=snapshot_key:raise ValueError("Nem azonos az előzetes renderelt grafikai forrása.")
     return plan,body,review,snapshot,snapshot_key
 
-def check_clip(path,frames):
+ALPHA_PROFILE="1080p60-prores4444-alpha-v2-swangle-single"
+ALPHA_SAMPLE=160*90
+
+def verify_alpha_frames(raw,frames,kind):
+    """Reject absent frames within each approved graphic's stable visible hold.
+    Downsample alpha only (not the user's picture); include fade intervals only
+    where opacity is known to be stable. This is a minimum visibility gate,
+    not proof of pixel-perfect motion or legibility."""
+    if len(raw)!=frames*ALPHA_SAMPLE:raise ValueError("Hiányos alfa képkockasor.")
+    bounds={"cta":(42,306),"opening":(54,258),"closing":(0,frames),"price":(36,frames-27)}
+    if kind not in bounds:raise ValueError("Ismeretlen grafikai típus.")
+    lo,hi=bounds[kind]
+    if not 0<=lo<hi<=frames:raise ValueError("Érvénytelen láthatósági tartomány.")
+    # At least 16 fully opaque equivalent pixels (very conservative at 160x90).
+    missing=[i for i in range(lo,hi) if sum(raw[i*ALPHA_SAMPLE:(i+1)*ALPHA_SAMPLE])<16*255]
+    if missing:raise ValueError(f"A(z) {kind} grafika {len(missing)} látható képkockán eltűnt: {missing[:20]}. Nem elfogadható.")
+
+def check_clip(path,frames,kind):
     v=next(x for x in e.probe(path)["streams"] if x["codec_type"]=="video")
     if (v["width"],v["height"],v["avg_frame_rate"],int(v.get("nb_frames",0)))!=(1920,1080,"60/1",frames) or not v["pix_fmt"].startswith("yuva"):
         raise ValueError("A grafikai klip képkockaszáma vagy alfa csatornája hibás.")
-    e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",path,"-f","null","-"],capture_output=True)
+    raw=e.command([e.BIN/"ffmpeg","-v","error","-xerror","-i",path,"-map","0:v:0","-vf","alphaextract,scale=160:90","-f","rawvideo","-pix_fmt","gray","-"],capture_output=True).stdout
+    verify_alpha_frames(raw,frames,kind)
 
 def run_logged(args,log,frames,poll,parser,cwd=None,env=None):
     """Progress comes from completed frames, not a fabricated percentage."""
@@ -70,27 +88,27 @@ def ffmpeg_count(log,frames):
     except OSError:return 0
 
 def clip(p,folder,ev,snapshot_key,env,poll):
-    key=e.fingerprint({"source":snapshot_key,"props":ev["props"],"profile":"1080p60-prores4444-alpha-v1"})
+    key=e.fingerprint({"source":snapshot_key,"props":ev["props"],"profile":ALPHA_PROFILE})
     cache=e.child(p,"work/graphic-cache/"+key);cache.mkdir(parents=True,exist_ok=True)
     manifest=cache/"manifest.json"
     if manifest.is_file():
         try:
             old=json.loads(manifest.read_text());path=e.child(p,str((cache/old["file"]).relative_to(p)))
             if path.parent==cache and old["key"]==key and e.digest(path)==old["sha256"]:
-                check_clip(path,ev["frames"]);return path,True
+                check_clip(path,ev["frames"],ev["kind"]);return path,True
         except (ValueError,OSError,KeyError,StopIteration,e.subprocess.SubprocessError):pass
     props=folder/("event-"+ev["key"]+".json");e.atomic(props,ev["props"])
     target=cache/("clip-"+uuid.uuid4().hex+".mov")
     from brand_trial import rendered_count
-    run_logged([e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandLayer",target,"--props="+props.name,"--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=angle","--scale=0.5","--codec=prores","--prores-profile=4444","--pixel-format=yuva444p10le","--image-format=png","--muted","--concurrency=2"],folder/("event-"+ev["key"]+".log"),ev["frames"],poll,rendered_count,cwd=folder,env=env)
-    check_clip(target,ev["frames"]);e.atomic(manifest,dict(key=key,file=target.name,sha256=e.digest(target)))
+    run_logged([e.BIN/"node","node_modules/@remotion/cli/remotion-cli.js","render","src/index.tsx","StudioBrandLayer",target,"--props="+props.name,"--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","--chrome-mode=chrome-for-testing","--gl=swangle","--scale=0.5","--codec=prores","--prores-profile=4444","--pixel-format=yuva444p10le","--image-format=png","--muted","--concurrency=1"],folder/("event-"+ev["key"]+".log"),ev["frames"],poll,rendered_count,cwd=folder,env=env)
+    check_clip(target,ev["frames"],ev["kind"]);e.atomic(manifest,dict(key=key,file=target.name,sha256=e.digest(target)))
     return target,False
 
 def run(p,s,revision,confirmation):
     if confirmation!="confirmed":raise ValueError("Külön arculatos 4K-próba jóváhagyása szükséges.")
     plan,body,review,snapshot,snapshot_key=exact_review(p,s,revision)
     if shutil.disk_usage(p).free<15_000_000_000:raise ValueError("Legalább 15 GB szabad tárhely szükséges.")
-    request=dict(plan=plan,body=body["videoHash"],review=review["videoHash"],subtitle=review["subtitleHash"],graphics=snapshot_key)
+    request=dict(plan=plan,body=body["videoHash"],review=review["videoHash"],subtitle=review["subtitleHash"],graphics=snapshot_key,alphaProfile=ALPHA_PROFILE)
     def work(j):
         folder=e.child(p,"work/master-brand-"+j["id"]);folder.mkdir()
         shutil.copytree(snapshot/"src",folder/"src");(folder/"public").mkdir()
@@ -133,7 +151,7 @@ def run(p,s,revision,confirmation):
         metrics=dict(technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
-        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True))
+        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,alphaAuditPassed=True))
         e.progress(p,s,j,"Arculatos 4K technikai próba ellenőrizve",total,total)
         return "Arculatos 4K próba elkészült. Fejlesztői vízjel, nem publikálható."
     e.task(p,s,"brand-master-trial",dict(request=request,attempt=uuid.uuid4().hex),work)

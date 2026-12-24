@@ -8,6 +8,14 @@ class MasterPlan(unittest.TestCase):
   self.assertEqual(plan["frames"],4560);self.assertEqual(len(plan["events"]),6);self.assertEqual(plan["uniqueClips"],4)
   cta=next(x for x in plan["events"] if x["kind"]=="cta");self.assertIsNone(cta["props"]["opening"]);self.assertIsNone(cta["props"]["closing"])
   self.assertIn("concat=n=4",filter_graph(plan));self.assertIn("NEM PUBLIKALHATO",filter_graph(plan))
+ def test_alpha_visibility(self):
+  from branded_master_trial import verify_alpha_frames,ALPHA_SAMPLE
+  data=bytearray(360*ALPHA_SAMPLE);pixel=bytes([255])*ALPHA_SAMPLE
+  for i in range(42,306):data[i*ALPHA_SAMPLE:(i+1)*ALPHA_SAMPLE]=pixel
+  verify_alpha_frames(data,360,"cta")
+  for i in range(54,94,3):data[i*ALPHA_SAMPLE:(i+1)*ALPHA_SAMPLE]=bytes(ALPHA_SAMPLE)
+  with self.assertRaisesRegex(ValueError,"14 látható képkockán"):verify_alpha_frames(data,360,"cta")
+  with self.assertRaises(ValueError):verify_alpha_frames(data[:-1],360,"cta")
  def test_ffmpeg_progress(self):
   from branded_master_trial import ffmpeg_count
   with tempfile.TemporaryDirectory() as d:
