@@ -37,6 +37,9 @@ class TimelineTest(unittest.TestCase):
   self.assertIn("atrim=start=0.0:end=5.0",graph)
   self.assertIn("atrim=start=7.0:end=10.0",graph)
   self.assertIn("concat=n=2:v=0:a=1",graph)
+  self.assertIn("atrim=end_sample=384000,asetpts=N/SR/TB",graph)
+  self.assertIn("atrim=end_sample=1272800",t.audio_graph([[38490,65000]],1591))
+  self.assertNotIn("apad",graph)
  def test_drift_frame_counts(self):
   with patch.object(t,"select_pair",return_value=({"sha256":"hash"},1.002,-.45,(0,10000))):
    plan=t.make_switch(None,None,self.plan,"b",2001,4999)

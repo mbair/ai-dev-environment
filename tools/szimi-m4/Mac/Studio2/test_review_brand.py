@@ -6,6 +6,13 @@ class ReviewBrand(unittest.TestCase):
   self.r={"id":1,"duration":65}
   self.s={"receiptRows":[],"priceEvents":[]}
   self.text="1\n00:00:01,000 --> 00:00:03,000\nKezdés\n\n2\n00:00:20,000 --> 00:00:22,000\nTermék\n\n3\n00:00:42,000 --> 00:00:44,000\nIratkozz fel!"
+ def test_preroll_candidate(self):
+  from review_brand import preroll_candidate
+  setup=[(0,2000,"A kamera megy?"),(3000,5000,"Igen, villog."),(8000,10000,"Sziasztok, üdvözlök mindenkit!")]
+  self.assertEqual(preroll_candidate(setup)["endMs"],7650)
+  self.assertIsNone(preroll_candidate(setup[1:]))
+  self.assertIsNone(preroll_candidate([setup[0],(2000,3000,"Akcióban volt a termék."),*setup[1:]]))
+  self.assertIsNone(preroll_candidate([*setup[:-1],(46000,48000,"Sziasztok!")]))
  def test_without_prices(self):
   p=plan(self.s,self.r,self.text)
   self.assertEqual(p["priceCount"],0);self.assertEqual(p["props"]["overhead"],[])

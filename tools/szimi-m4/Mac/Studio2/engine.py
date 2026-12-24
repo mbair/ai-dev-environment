@@ -85,7 +85,12 @@ def import_one(p, s, source):
     if size<=0: raise ValueError("Üres forrás")
     if shutil.disk_usage(p).free < size*2+2_000_000_000: raise ValueError("Kevés szabad hely")
     h=digest(src)
-    if any(a["sha256"]==h for a in s["assets"]): return
+    for a in s["assets"]:
+        if a["sha256"]!=h:continue
+        existing=child(p,a["path"])
+        if not existing.is_file() or existing.stat().st_size!=size or digest(existing)!=h:
+            raise ValueError("A korábban importált helyi másolat hiányzik vagy sérült. Az eredetit és a hibás másolatot megőrzöm; ellenőrizd a tárhelyet.")
+        return
     local=f"sources/{h}{ext}"; dst=child(p,local)
     if not dst.exists():
         fd,temp=tempfile.mkstemp(dir=dst.parent,prefix=".import-",suffix=ext)
@@ -114,13 +119,23 @@ def finish(p,s,j,status,detail):
 def progress(p,s,j,detail,done,total):
     j.update(detail=detail,done=done,total=total,updated=now()); save(p,s)
 
+def recover_jobs(p,s):
+    """Call only inside the exclusive project lock. Never replay a job."""
+    changed=False
+    for j in s["jobs"]:
+        if j["status"] in ACTIVE:
+            j.update(status="interrupted",detail="A korábbi munkamenet megszakadt. Az eredeti és a már elkészült ellenőrzött fájlok megmaradtak.",updated=now())
+            changed=True
+    if changed:save(p,s)
+    return changed
+
 def task(p,s,kind,inputs,fn):
     key=fingerprint(inputs)
+    recover_jobs(p,s)
     for j in s["jobs"]:
         if j["kind"]==kind and j["inputHash"]==key and j["status"]=="succeeded":
             outputs=j.get("outputs")
             if outputs is not None and all(child(p,x["path"]).is_file() and digest(child(p,x["path"]))==x["sha256"] for x in outputs): return
-        if j["status"] in ACTIVE: j.update(status="interrupted",detail="A korábbi munkamenet megszakadt.")
     j=dict(id=uuid.uuid4().hex,projectID=s["id"],kind=kind,inputHash=key,status="running",detail="Előkészítés",done=0,total=1,updated=now())
     s["jobs"].append(j); save(p,s)
     try:
@@ -579,9 +594,7 @@ def main():
         elif args.action=="correct": correct(p,s,args.revision,args.start,args.end,args.text)
         elif args.action=="restore": restore(p,s,args.revision)
         elif args.action=="recover":
-            for j in s["jobs"]:
-                if j["status"] in ACTIVE: j.update(status="interrupted",detail="A folyamat megszakadt; indítsd újra a feladatot.")
-            save(p,s)
+            recover_jobs(p,s)
 if __name__=="__main__":
     try: main()
     except Exception as e: print(str(e),file=sys.stderr); sys.exit(1)

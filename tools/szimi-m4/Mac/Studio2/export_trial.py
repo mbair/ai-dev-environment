@@ -110,18 +110,11 @@ def render(p,s,revision,approved=False):
         playlist=folder/"concat.txt";playlist.write_text("".join(f"file 'part-{i:04d}.mp4'\n" for i in range(len(parts))))
         e.progress(p,s,j,"Hang összeállítása és normalizálása",len(parts),len(parts)+2)
         # Audio assembled from original segments, one normalization pass and one AAC encode.
-        spans=plan["spans"]
-        split="".join(f"[as{i}]" for i in range(len(spans)))
-        if len(spans)>1:
-            graph=f"[1:a:0]asplit={len(spans)}{split};"
-            graph+=";".join(f"[as{i}]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS[a{i}]" for i,(a,b) in enumerate(spans))+";"
-            graph+="".join(f"[a{i}]" for i in range(len(spans)))+f"concat=n={len(spans)}:v=0:a=1,"
-        else:
-            a,b=spans[0];graph=f"[1:a:0]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS,"
-        graph+="loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+        from picture_timeline import audio_graph
+        n=sum(c[2] for c in all_chunks)
+        graph=audio_graph(plan["spans"],n)
         out=folder/"4K60-technical-only.mp4"
         e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",alternate or source,"-filter_complex",graph,"-map","0:v:0","-map","[a]","-c:v","copy","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360","-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",out],capture_output=True)
-        n=sum(c[2] for c in all_chunks)
         e.progress(p,s,j,"A teljes próba dekódolása",len(parts)+1,len(parts)+2)
         info=frame_info(out,n);packet_grid(out,n);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
         diff=abs(float(v["duration"])-float(a["duration"]))

@@ -27,6 +27,22 @@ def cues(text):
         result.append((a,b," ".join(lines[2:])))
     return result
 
+def preroll_candidate(rows):
+    """Conservative *review suggestion*, never an automatic deletion.
+    Require a reasonably early greeting and independent setup cues; a product,
+    price or substantive shopping discussion before it defeats the suggestion.
+    """
+    for i,(start,end,text) in enumerate(rows):
+        if start>45000:break
+        if start<5000 or not re.search(r"^\s*(?:sziasztok|szervusztok|helló mindenkinek)\b",text,re.I):continue
+        earlier=rows[:i]
+        technical=[(a,b,t) for a,b,t in earlier if re.search(r"\bkamera|villog|\bplay\b|szemből|mikrofon|felvétel|\bmegy\?|beállít|\brec\b",t,re.I)]
+        if len(technical)<2 or any(re.search(r"\b(?:forint|ft|tesco|dm)\b|bevásárol|termék|vásárolt|akció|spórol",t,re.I) for _,_,t in earlier):return None
+        cut=max(0,start-350)
+        if cut<4000:return None
+        return dict(endMs=cut,greeting=text,evidence=[t for _,_,t in technical[:4]])
+    return None
+
 def formatted_price(raw):
     n=Decimal(raw)
     if not n.is_finite() or n<0:raise ValueError("Hibás ár.")
@@ -43,6 +59,8 @@ def plan(s,r,text):
     rows=cues(text); current=prices.current(s,r["id"])
     live=[x for x in current if x["verified"]]
     warnings=["Ez szerkesztési javaslat, nem tartalmi jóváhagyás."]
+    preroll=preroll_candidate(rows)
+    if preroll:warnings.append("A köszöntés előtt kamerabeállításra utaló beszédet találtam. Nézd meg a javasolt kivágást; automatikusan nem alkalmazom.")
     if len(live)!=len(current):warnings.append("Megváltozott blokkár: az elavult kártyát kihagytam.")
     if not live:warnings.append("Nincs ellenőrzött termék-jelenet kapcsolat; nem jelenik meg kitalált ár.")
     spans=[(frame(x["startMs"]),frame(x["endMs"])) for x in live]
@@ -106,7 +124,7 @@ def plan(s,r,text):
     if not mentions:warnings.append("Nincs kimondott feliratkozási jelölt a magyar szövegben; a helyek szerkesztési javaslatok.")
     props=dict(duration=total,bodyFrames=body,hookFrames=hook,introFrames=intro,opening=opening,prices=cards,ctas=ctas,overhead=[],closing=closing)
     if chosen:props.update(teaser=True,hookStartFrame=hook_start)
-    return dict(revision=r["id"],props=props,warnings=warnings,priceCount=len(cards),ctaCount=len(ctas),hookSeconds=hook/FPS,technicalOnly=True)
+    return dict(revision=r["id"],props=props,warnings=warnings,priceCount=len(cards),ctaCount=len(ctas),hookSeconds=hook/FPS,technicalOnly=True,preroll=preroll)
 
 def prepare(p,s,revision):
     from package_trial import active,artifacts

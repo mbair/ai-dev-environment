@@ -51,7 +51,8 @@ struct AnalysisSummary:Decodable,Equatable {let path:String;let strongPairs:Int;
 struct ABStats:Decodable,Equatable {let peakDB:Double;let rmsDB:Double;let clippedFraction:Double;let sha256:String}
 struct AudioAB:Decodable,Equatable {let picture:String;let audio:String;let paths:[String];let stats:[ABStats];let ratio:Double;let offset:Double}
 struct TrialExport:Decodable,Equatable {let revision:Int;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool}
-struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?}
+struct PrerollSuggestion:Decodable,Equatable {let endMs:Int;let greeting:String;let evidence:[String]}
+struct BrandProposal:Decodable,Equatable {let revision:Int;let key:String;let warnings:[String];let priceCount:Int;let ctaCount:Int;let hookSeconds:Double;let technicalOnly:Bool;let stale:Bool?;let preroll:PrerollSuggestion?}
 struct PlaybackReview:Identifiable {let id=UUID();let title:String;let video:URL;let captions:[CaptionLine]}
 struct BrandMaster:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let reviewVideoHash:String?}
 struct BrandReview:Decodable,Equatable {let revision:Int;let key:String;let video:String;let subtitle:String;let seconds:Double;let technicalOnly:Bool;let alphaAuditPassed:Bool?;let videoHash:String?}
@@ -98,6 +99,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var lines:[CaptionLine]=[]
  @Published var selectedLine:CaptionLine?
  @Published var editConfirmation=false
+ @Published var prerollConfirmation=false
+ private var prerollRequest:(String,Int,String,Int)?
  @Published var correctingCaption=false
  @Published var correctedText=""
  @Published var playTime:Double=0
@@ -109,6 +112,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var syncConfirmed=false
  let auditionPlayer=AVPlayer()
  private var started=false
+ private var recoveryAttempted=Set<String>()
  private var playerObserver:Any?
  private var pendingSeek:NSKeyValueObservation?
  private var mediaToken=UUID()
@@ -163,6 +167,10 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     else if let p=self.legacyProjects.first{self.openLegacy(p)}
     else if let first=rows.first{self.openProject(first.id)}
     if let raw=prior?["stage"],let n=Int(raw),let stage=Stage(rawValue:n),!self.isWorking,self.legacyURL==nil{self.stage=stage}
+   }
+   if self.legacyURL==nil,let p=self.project,let j=self.currentJob,["running","queued"].contains(j.status),!self.busy,!self.workerBusy,dispatchLockHeld(b)==false {
+    let key=p.id+":"+j.id
+    if self.recoveryAttempted.insert(key).inserted {self.recover()}
    }
    if self.legacyURL==nil, let r=self.activeRevision, let p=self.project,
       let a=r.artifacts.first(where:{$0.kind=="technicalPreview" && $0.verified}){
@@ -234,6 +242,9 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   }
  }
  func setSubtitle(_ value:String){subtitle=value;lines=CaptionLine.parse(value);selectedLine=nil}
+ func previewPreroll(){guard let x=currentBrandProposal?.preroll else{return};seek(Double(x.endMs)/1000)}
+ func requestPreroll(){guard let p=project,let rev=activeRevision,let proposal=currentBrandProposal,let suggestion=proposal.preroll else{return};player.pause();prerollRequest=(p.id,rev.id,proposal.key,suggestion.endMs);prerollConfirmation=true}
+ func applyPreroll(){guard let request=prerollRequest,project?.id==request.0,activeRevision?.id==request.1,currentBrandProposal?.key==request.2,currentBrandProposal?.preroll?.endMs==request.3 else{error="Megváltozott a kijelölt változat; ellenőrizd újra a javaslatot.";return};stage = .processing;launch(["edit",request.0,String(request.1),"0",String(request.3)]){_ in}}
  func applyExclusion(){guard let p=project,let rev=activeRevision,let line=selectedLine else{return};stage = .processing;launch(["edit",p.id,String(rev.id),String(Int((line.start*1000).rounded())),String(Int((line.end*1000).rounded()))]){_ in}}
  func cameraPairs()->[CameraSync]{
   guard let p=project,let report=p.analysis,let data=try? Data(contentsOf:base.appendingPathComponent(p.id).appendingPathComponent(report.path)),let decoded=try? JSONDecoder().decode(CameraSyncReport.self,from:data) else{return []}
@@ -468,6 +479,7 @@ struct StudioView:View {
 
    .confirmationDialog("Elkészíted a kijelölt változat 4K-próbáját?",isPresented:$m.trialApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid 4K-próba"){m.approveExportTrial()};Button("Mégsem",role:.cancel){}}message:{Text("A megtekintett változathoz tartozó eredeti képből és hangból, a magyar felirattal. Ez teszt, nem végleges arculatos videó, nem tölthető fel.") }
    .confirmationDialog("Kivágod ezt a mondatot?",isPresented:$m.editConfirmation,titleVisibility:.visible){Button("Kivágás új változatba",role:.destructive){m.applyExclusion()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvétel és a korábbi változat megmarad. A magyar feliratot az új vágáshoz igazítjuk.")}
+   .confirmationDialog("Kivágod a kamerabeállításra javasolt részt?",isPresented:$m.prerollConfirmation,titleVisibility:.visible){Button("Kivágás új változatba"){m.applyPreroll()};Button("Mégsem",role:.cancel){}}message:{Text("A köszöntés előtti rész kerülne ki. Az eredeti felvétel és a korábbi változat megmarad. A 350 ms felvezetést megőrizzük.") }
    .confirmationDialog("Arculatos 4K technikai próba?",isPresented:$m.brandMasterApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid arculatos 4K próba"){m.renderBrandMaster()};Button("Mégsem",role:.cancel){}}message:{Text("Az eredeti felvételekből készült 4K képet és a megtekintett arculati előzetes pontos hangját és grafikáit használjuk. Vízjeles próba; nincs feltöltés.")}
    .sheet(item:$m.playbackReview){review in BrandedPlayback(review:review,close:{m.playbackReview=nil})}
    .sheet(isPresented:$m.comparingCamera){
@@ -573,6 +585,9 @@ struct StudioView:View {
      if let proposal=m.currentBrandProposal{
       Text("Javaslat: "+String(format:"%.1f",proposal.hookSeconds)+" mp-es nyitány · "+String(proposal.priceCount)+" ellenőrzött árjelenet · "+String(proposal.ctaCount)+" feliratkozási animáció").font(.callout)
       ForEach(proposal.warnings,id:\.self){warning in Label(warning,systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)}
+      if let suggestion=proposal.preroll{
+       VStack(alignment:.leading,spacing:6){Label("Javasolt tisztább kezdés",systemImage:"scissors").font(.headline);Text("0:00 – "+time(Double(suggestion.endMs)/1000)+" · ellenőrizendő");Text("Köszöntés: "+suggestion.greeting).font(.callout);Text(suggestion.evidence.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary);HStack{Button("Ugrás a javasolt kezdéshez"){m.previewPreroll()};Button("Kivágás javaslatának alkalmazása"){m.requestPreroll()}.disabled(m.isWorking)}}
+      }
       HStack{Button("Arculatos próba elkészítése"){m.renderBrandReview()}.buttonStyle(.borderedProminent).disabled(m.isWorking);if m.currentBrandReview != nil{Button("Elkészült próba megnyitása"){m.openBrandReview()}}}
       Text("A render előtt a tervet újra ellenőrzöm. Az anyag fejlesztői próba, nem publikálható.").font(.caption).foregroundStyle(.secondary)
      }else{Text("A meglévő magyar feliratból és ellenőrzött árakból javaslatot készítek, fiktív ár nélkül.").foregroundStyle(.secondary)}

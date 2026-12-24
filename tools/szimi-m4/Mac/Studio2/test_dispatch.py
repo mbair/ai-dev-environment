@@ -1,4 +1,4 @@
-import unittest,tempfile,json,fcntl
+import unittest,tempfile,json,fcntl,subprocess,sys
 from pathlib import Path
 import dispatch as d
 import engine as e
@@ -16,6 +16,56 @@ class Dispatch(unittest.TestCase):
   self.assertEqual(d.supervise(self.base,"a"*32),0)
   self.assertEqual(json.loads((job/"status.json").read_text())["phase"],"succeeded")
   data=json.loads((job/"stdout").read_text());self.assertEqual(e.load(e.project(self.base,data["id"]))["title"],"Elkülönített teszt")
+ def test_reconcile_abandoned_no_replay(self):
+  stale=d.directory(self.base,"c"*32);stale.mkdir()
+  e.atomic(stale/"request.json",{"args":["create","Nem indítható újra"]})
+  d.status(stale,"running",pid=999,action="create")
+  queued=d.directory(self.base,"d"*32);queued.mkdir();d.status(queued,"queued",action="create")
+  old=d.directory(self.base,"e"*32);old.mkdir()
+  e.atomic(old/"status.json",{"phase":"queued","updated":"2020-01-01T00:00:00+00:00"})
+  with d.worker_lock(self.base) as lock:
+   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);d.reconcile_dispatch(self.base)
+  self.assertEqual(json.loads((stale/"status.json").read_text())["phase"],"interrupted")
+  self.assertEqual(json.loads((old/"status.json").read_text())["phase"],"interrupted")
+  self.assertEqual(json.loads((queued/"status.json").read_text())["phase"],"queued")
+  self.assertEqual(d.supervise(self.base,"c"*32),1)
+  self.assertFalse(any(self.base.glob("20*")))
+ def test_killed_worker_recovery(self):
+  project=e.create(self.base,"Megszakítási teszt");p=e.project(self.base,project["id"])
+  job=d.directory(self.base,"f"*32);job.mkdir()
+  e.atomic(job/"request.json",{"args":["recover",project["id"]]})
+  d.status(job,"running",action="draft")
+  code="""import sys,fcntl,time
+from pathlib import Path
+import dispatch as d
+import engine as e
+base=Path(sys.argv[1]);p=e.project(base,sys.argv[2])
+with d.worker_lock(base) as lock:
+ fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ with e.lock(p):
+  s=e.load(p);s["jobs"].append(dict(id="crash",kind="draft",inputHash="fake",status="running"));e.save(p,s)
+  print("ready",flush=True);time.sleep(60)
+"""
+  proc=subprocess.Popen([sys.executable,"-c",code,str(self.base),project["id"]],cwd=Path(__file__).parent,stdout=subprocess.PIPE,text=True)
+  try:
+   self.assertEqual(proc.stdout.readline().strip(),"ready")
+   with d.worker_lock(self.base) as lock:
+    with self.assertRaises(BlockingIOError):fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+   proc.kill();proc.wait(timeout=5)
+   recover=d.directory(self.base,"1"*32);recover.mkdir()
+   e.atomic(recover/"request.json",{"args":["recover",project["id"]]});d.status(recover,"queued",action="recover")
+   self.assertEqual(d.supervise(self.base,recover.name),0)
+   self.assertEqual(e.load(p)["jobs"][-1]["status"],"interrupted")
+   self.assertEqual(json.loads((job/"status.json").read_text())["phase"],"interrupted")
+   self.assertEqual(len(e.load(p)["jobs"]),1)
+  finally:
+   if proc.poll() is None:proc.kill();proc.wait()
+   proc.stdout.close()
+ def test_symlink_lock_rejected(self):
+  victim=self.base/"victim";victim.write_text("unchanged")
+  (self.base/".studio-worker.lock").symlink_to(victim)
+  with self.assertRaises(OSError):d.worker_lock(self.base)
+  self.assertEqual(victim.read_text(),"unchanged")
  def test_busy(self):
   job=d.directory(self.base,"b"*32);job.mkdir()
   e.atomic(job/"request.json",{"args":["create","Nem futhat"]})

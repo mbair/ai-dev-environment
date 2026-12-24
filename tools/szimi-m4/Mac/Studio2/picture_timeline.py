@@ -82,7 +82,7 @@ def video_filter(width,height,fps,ratio):
     return (f"setpts={ratio:.12f}*(PTS-STARTPTS),scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p")
 
-def audio_graph(spans):
+def audio_graph(spans,frames=None):
     split="".join(f"[as{i}]" for i in range(len(spans)))
     if len(spans)>1:
         graph=f"[1:a:0]asplit={len(spans)}{split};"
@@ -90,7 +90,11 @@ def audio_graph(spans):
         graph+="".join(f"[a{i}]" for i in range(len(spans)))+f"concat=n={len(spans)}:v=0:a=1,"
     else:
         a,b=spans[0];graph=f"[1:a:0]atrim=start={a/1000}:end={b/1000},asetpts=PTS-STARTPTS,"
-    return graph+"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+    if frames is None:frames=round(sum(b-a for a,b in spans)*60/1000)
+    if type(frames) is not int or frames<=0:raise ValueError("Érvénytelen hang idővonal.")
+    # Dynamic loudnorm can emit excess tail samples. Bound the existing audio,
+    # never pad missing source audio, and keep samples on a uniform clock.
+    return graph+f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,atrim=end_sample={frames*800},asetpts=N/SR/TB[a]"
 
 def preview(p,s,plan,out,audio_source=None,prior_audio=None):
     """Hardware-only 720p preview, one separate continuous audio render."""
@@ -119,10 +123,10 @@ def preview(p,s,plan,out,audio_source=None,prior_audio=None):
         audio_input=prior_audio;audio_args=["-map","1:a:0","-c:a","copy"]
     else:
         audio_input=audio_source or e.child(p,reference["path"])
-        audio_args=["-filter_complex",audio_graph(plan["spans"]),"-map","[a]","-c:a","aac","-b:a","192k","-ar","48000","-ac","2"]
+        audio_args=["-filter_complex",audio_graph(plan["spans"],sum(x[2] for x in chunks)),"-map","[a]","-c:a","aac","-b:a","192k","-ar","48000","-ac","2"]
     e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","concat","-safe","1","-i",playlist,"-i",audio_input,"-map","0:v:0","-c:v","copy","-bsf:v","setts=pts=N*256:dts=N*256:duration=256:time_base=1/15360","-video_track_timescale","15360",*audio_args,"-movflags","+faststart",out],capture_output=True)
     info=e.probe(out);v=next(x for x in info["streams"] if x["codec_type"]=="video");a=next(x for x in info["streams"] if x["codec_type"]=="audio")
-    if int(v.get("nb_frames",0))!=sum(x[2] for x in chunks) or abs(float(v["duration"])-float(a["duration"]))>.05:raise ValueError("A kameraváltás után a kép/hang időzítés eltér.")
+    if int(v.get("nb_frames",0))!=sum(x[2] for x in chunks) or abs(float(v["duration"])-float(a["duration"]))>.05:raise ValueError(f"A kép/hang időzítés eltér: {v.get('duration')} / {a.get('duration')} mp.")
     from export_trial import packet_grid
     if v["avg_frame_rate"]!="60/1":raise ValueError("A technikai előzetes nem pontos 60 fps.")
     packet_grid(out,sum(x[2] for x in chunks))

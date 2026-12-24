@@ -34,6 +34,21 @@ class StudioTest(unittest.TestCase):
   src.write_bytes(png([0,255,0]))
   e.import_one(self.p,self.s,src);self.assertEqual(len(self.s["assets"]),2)
   self.assertEqual(len(list((self.p/"sources").iterdir())),2)
+ def test_duplicate_import_damaged_copy(self):
+  src=self.base/"source.png";orig=png([1,2,3]);src.write_bytes(orig)
+  e.import_one(self.p,self.s,src)
+  dst=e.child(self.p,self.s["assets"][0]["path"]);dst.write_bytes(b"damaged")
+  with self.assertRaisesRegex(ValueError,"hiányzik vagy sérült"):e.import_one(self.p,self.s,src)
+  self.assertEqual(src.read_bytes(),orig);self.assertEqual(dst.read_bytes(),b"damaged")
+  self.assertEqual(len(self.s["assets"]),1)
+ def test_recover_before_cached_task(self):
+  e.task(self.p,self.s,"demo",{},lambda j:"ok")
+  stale=dict(id="orphan",kind="other",inputHash="x",status="running")
+  self.s["jobs"].append(stale);e.save(self.p,self.s)
+  e.task(self.p,self.s,"demo",{},lambda j:self.fail("duplicate"))
+  self.assertEqual(e.load(self.p)["jobs"][-1]["status"],"interrupted")
+  self.assertEqual(len(self.s["jobs"]),2)
+  self.assertFalse(e.recover_jobs(self.p,self.s))
  def test_path(self):
   (self.p/"work"/"bad").symlink_to(self.base)
   with self.assertRaises(ValueError):e.child(self.p,"work/bad/test")

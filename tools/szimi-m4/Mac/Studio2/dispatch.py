@@ -1,7 +1,7 @@
 """Local durable native dispatch; app close does not cancel the detached supervisor.
 Only engine actions are accepted. No shell, no network, no automatic retry.
 """
-import argparse,fcntl,json,os,re,subprocess,sys,time,uuid
+import argparse,datetime,fcntl,json,os,re,stat,subprocess,sys,time,uuid
 from pathlib import Path
 import engine as e
 
@@ -24,15 +24,49 @@ def directory(base,key):
 def status(job,phase,**values):
     e.atomic(job/"status.json",dict(phase=phase,updated=e.now(),**values))
 
+def worker_lock(base):
+    """Never follow a substituted lock file; all workers use the same inode."""
+    fd=os.open(base/".studio-worker.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd);raise ValueError("Hibás munkaszár.")
+    return os.fdopen(fd,"a")
+
+def reconcile_dispatch(base,exclude=None,queued_grace=60):
+    """Exclusive global lock required. No retries, no inferred success.
+    Fresh queued requests may be waiting for their supervisor to acquire the lock.
+    """
+    root=base/".dispatch"
+    if root.is_symlink():raise ValueError("Hibás munkasorútvonal.")
+    if not root.is_dir():return
+    now=datetime.datetime.now(datetime.timezone.utc)
+    for job in root.iterdir():
+        if job.name==exclude or not re.fullmatch(r"[a-f0-9]{32}",job.name) or job.is_symlink() or not job.is_dir():continue
+        state_file=job/"status.json"
+        if state_file.is_symlink():continue
+        try:
+            old=json.loads(state_file.read_text())
+            phase=old["phase"]
+            if phase=="queued":
+                age=(now-datetime.datetime.fromisoformat(old["updated"])).total_seconds()
+                if age<queued_grace:continue
+            elif phase!="running":continue
+            status(job,"interrupted",returncode=1,action=old.get("action"),previousPhase=phase)
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):continue
+
 def supervise(base,key):
     job=directory(base,key);args=check(json.loads((job/"request.json").read_text())["args"])
     # The lock lives across the detached supervisor and all media operations.
-    with (base/".studio-worker.lock").open("a") as lock:
+    with worker_lock(base) as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             status(job,"failed",returncode=75)
             (job/"stderr").write_text("Másik Studio-feladat fut. Az előző munka nem szakadt meg.")
             return 75
+        state_file=job/"status.json"
+        if state_file.exists() and json.loads(state_file.read_text()).get("phase")!="queued":
+            # A delayed/restarted supervisor may not replay a completed/abandoned request.
+            return 1
+        reconcile_dispatch(base,exclude=key)
         status(job,"running",pid=os.getpid(),action=args[0])
         with (job/"stdout").open("wb") as out,(job/"stderr").open("wb") as err:
             try:
