@@ -29,4 +29,7 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/test_ai_usage.py
 .local/tools/venv/bin/python Mac/test_ai_direct.py
 .local/tools/venv/bin/python Mac/test_youtube.py
-echo "Offline tesztek sikeresek. A natív média-, ImageCaptureCore-, élő eszköz- és UI-teszteket külön kell futtatni."
+scene_tmp="$(mktemp -d "${TMPDIR:-/tmp}/studio-scenes-XXXXXX")"
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Scenes.swift Mac/test-scenes-model.swift -o "$scene_tmp/test"
+"$scene_tmp/test"
+echo "Offline tesztek sikeresek. Külön natív próbák: test_worker.py (MLX/VideoToolbox/Vision/Chromium, izolált projekt), test-scenes.sh (régi AVPlayer/UI), ImageCaptureCore és élő eszközök."

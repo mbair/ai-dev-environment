@@ -53,3 +53,24 @@ A fenti ellenőrzött 4K masterrel három eredeti képkocka és három 1280×720
 - Az első 720p próba az utolsó 54 ms különálló seek-jénél videósáv nélküli kimenetet és üres hibajelzést kapott. Az azonos folytonos forráson belüli <500 ms maradék az előző képszakaszhoz kerül, külön kameraváltást/kivágást nem von össze. Üres kivétel értelmes magyar hibajelzést kap. Sikertelen kimenetek megmaradtak, aktív revízió nem jött létre.
 - Ismételt natív futás: 4503 képkocka, 75,050 s 720p60 VideoToolbox, 75,017 s AAC, 33 ms A/V eltérés, 42,23 s render és ellenőrzés; teljes dekódolás és packet-grid sikeres; külön SRT. Szöveges korrektúra, termékár és arculat még nincs jóváhagyva.
 - Az állapotfelület külön mutatja a forrást, az átiratot, a blokk beolvasását, az arculati előzetest és az arculati 4K próbát. Már importált egykamerás új projektnél közvetlen feldolgozás indítható. Új külön aláírt arm64 build és teljes offline verify sikeres; az új UI tényleges bejárása még külön próba.
+
+## G9 A–I elfogadási mátrix (2026-12-24)
+A „részpróba” nem lezárt kiadási kapu; a felsorolt fizikai vagy tartalmi feltételeket nem lehet tesztfixture-rel kiváltani.
+
+| Eset | Ellenőrzött bizonyíték | Kiadáshoz fennmaradó |
+|---|---|---|
+| A | Valós egyetlen magyar kamera, helyi fájlimport és natív 75 s eredeti 4K forrásból ellenőrzött hangos 720p/SRT; nincs második kamera kényszer. | Teljesen új epizód egy indítással, tartalmi és arculati jóváhagyás, USB. |
+| B | Valódi kétkamera-részlet gyenge harmadik egyezéssel helyesen bizonytalan; mesterséges 450 ms eltolásból A/B és képi váltás, AAC/SRT megőrzése natív renderben. | Két tényleges frontkamera végponttól végpontig, fordított mikrofon-kiosztás; nincs igazolatlan kamera- vagy mikrofonfelismerés. |
+| C | Felsőnézet nélküli valós próbákon nem jelent meg Camera02; validátor tiltja a nem igazolt felsőnézetet. | Igazi felsőnézet külön felvételből, időzített keret és mindkét hanghatás. |
+| D | Natív HEIC Vision OCR és ellenőrző űrlap; helyi unit: átfedő blokkfotó, kupon/betétdíj és bolt-eltérés kizárása, óvatos beszéd–ár javaslat. | Két tényleges bolt és releváns termékek végponttól végpontig, kártyával és felhasználói ellenőrzéssel. |
+| E | Natív kijelölt mondat és kamerabeállítás-kivágás, új revízió, SRT/időzítés, eredeti megőrzése; feliratkorrekciónál videó byte-egyezés. | Ismétlődő montázs összes előfordulása, visszavonás teljes tartalmi regressziója. |
+| F | Valós külön tesztprocessz leállítása, zárolás és recover; leválasztott worker beküldő elvesztése után kész; sérült cache/import, elégtelen GPU és rossz revízió elutasítása. | Fizikai USB lekapcsolás, kevés hely valódi következmények nélkül, alkalmazásbezárás/rendszerrestart teljes mátrixa és AI-kiesés integrációja. |
+| G | Helyi exact-package mock, idempotens privát video/thumbnail/caption, külön public, adapter offline hibateszt. | Valódi Studio-adapter integrációs dry-run még hiányzik; valódi feltöltés kizárva ebből a célból. |
+| H | Korábbi v5: eredeti 64950 képkocka, 1082,5 s, 3840×2160/60, 378 SRT blokk; read-only jelenetkeresés és verzió regresszió. | Kiadás előtti ismételt SHA és hidegindítás. |
+| I | Ugyanazon epizódból izolált 66,917 s arculatos valódi beszéd, 3 CTA és meglévő helyi arculati elemek, egyező előzetes/4K, helyi adatlap és mock; külön 75 s eredeti forrás regresszió. | Teljesen új 60–90 s felvétel, tartalmilag igazolt blokk és árak, zene/hang/tartalmi vágás, teljes együttes út. |
+
+A használati próba Szimivel, fizikai eszközök és a végső rollback/telepítés kapuja nyitott. Az eredeti telepítést nem cseréljük le.
+
+### Eredeti 4K forrás, hideg technikai export és modellteszt
+- A fenti 75,050 s technikai előzeteshez natív HEVC 4K60 próba: 4503 képkocka, 138,134 s, 32,6 fps, 0/15 cache-találat, szoftveres fallback tiltva; AAC 75,017 s és 33 ms A/V eltérés. Teljes dekódolás, pontos packet-grid, AAC csomaghash és SRT SHA egyezik az előzetessel. A haladó technikai export jóváhagyott masterként nem regisztrálódott, nem publikálható. Eredeti 4K forrás, de csak egy rövid, grafika nélküli részlet.
+- A közös Scenes.swift modell önálló, szintetikus és izolált Swift tesztje az offline verifier része. Pontos és kivágott forrásjelenet, montázs ismétlődő képkocka, hibás méret és hibás span ellenőrzése sikeres. A régi Desktop AVPlayer-integráció és külön hardveres test_worker nem része az offline sikernek; a verifier ezt explicit jelzi.
