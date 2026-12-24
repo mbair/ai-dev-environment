@@ -20,3 +20,11 @@ struct DeviceSession: Identifiable {
  }
  func accepts(_ active:String?) -> Bool { active == projectID }
 }
+
+enum ExportRecovery {
+ static func available(kind:String,status:String,revision:Int?,active:Int?,fingerprint:String?) -> Bool {
+  guard let revision, revision==active, let fingerprint, !fingerprint.isEmpty else{return false}
+  return ["failed","interrupted"].contains(status) &&
+   ["approved-export-trial","export-trial","brand-master-trial"].contains(kind)
+ }
+}

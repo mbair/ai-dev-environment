@@ -168,6 +168,10 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  var simulationStale:Bool{guard let prior=currentSimulation else{return false};return prior.binding==nil || prior.binding != deliveryBinding}
  var currentTrial:TrialExport? {project?.trialExports?.last(where:{$0.revision==project?.activeRevision && $0.technicalOnly})}
  var currentJob:Job? {project?.jobs.last}
+ var resumableExport:Job? {
+  guard let j=currentJob,ExportRecovery.available(kind:j.kind,status:j.status,revision:j.exportRevision,active:activeRevision?.id,fingerprint:j.exportFingerprint) else{return nil}
+  return j
+ }
  var canResumeDraft:Bool {currentJob?.kind=="draft" && ["interrupted","failed"].contains(currentJob?.status ?? "") && activeRevision==nil && project?.assets.filter{$0.role=="video"}.count==1}
  var isWorking:Bool {busy || workerBusy || currentJob?.status=="running" || currentJob?.status=="queued"}
  var legacyProjects:[URL] {(try? fm.contentsOfDirectory(at:reference,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.filter{exists($0.appendingPathComponent("04-Elozetes"))}.sorted{$0.lastPathComponent>$1.lastPathComponent} ?? []}
@@ -204,7 +208,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
     else if let name=prior?["legacy"],let p=self.legacyProjects.first(where:{$0.lastPathComponent==name}){self.openLegacy(p)}
     else if let p=self.legacyProjects.first{self.openLegacy(p)}
     else if let first=rows.first{self.openProject(first.id)}
-    if let raw=prior?["stage"],let n=Int(raw),let stage=Stage(rawValue:n),!self.isWorking,self.legacyURL==nil{self.stage=stage}
+    if let raw=prior?["stage"],let n=Int(raw),let stage=Stage(rawValue:n),!self.isWorking,self.resumableExport==nil,self.legacyURL==nil{self.stage=stage}
    }
    if self.legacyURL==nil,let p=self.project,let j=self.currentJob,["running","queued"].contains(j.status),!self.busy,!self.workerBusy,!dispatchLockHeld(b),!projectLockHeld(b.appendingPathComponent(p.id)) {
     let key=p.id+":"+j.id
@@ -247,8 +251,8 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func openProject(_ id:String){
   guard !busy else{return};stop();legacyURL=nil;cut=nil;selected=id;selections=[];error="";stage = .sources;refresh()
-  if project?.activeRevision != nil {stage = .review}
-  else if project?.jobs.last?.status=="running" {stage = .processing}
+  if isWorking || resumableExport != nil {stage = .processing}
+  else if project?.activeRevision != nil {stage = .review}
   persistSelection()
  }
  static func mapPosition(_ seconds:Double,from old:EditPlan,to new:EditPlan)->(Double,Bool){
@@ -608,14 +612,11 @@ struct StudioView:View {
  var processing:some View{
   VStack(alignment:.leading,spacing:18){
    heading(m.isWorking ? "Dolgozom a felvételeiden" : "Feldolgozás","A helyi feladatokhoz nincs szükség iCloudra vagy külső AI-ra.")
-   if let j=m.currentJob,let p=m.project,let revision=j.exportRevision,
-      revision==m.activeRevision?.id,j.exportFingerprint != nil,
-      ["failed","interrupted"].contains(j.status),["approved-export-trial","export-trial","brand-master-trial"].contains(j.kind){
+   if let j=m.resumableExport,!m.isWorking{
     Card{VStack(alignment:.leading,spacing:8){
      Text("A 4K-próba félbemaradt").font(.headline)
      let branded = j.kind=="brand-master-trial"
-     Text(branded ? "Ellenőrizzük az arculatot, a képet és a hangot. A befejezett kódolást újra felhasználjuk, a félbeszakadt kódolást újraindítjuk." : "Ellenőrizzük a vágást és a forrásokat. Csak a hiányzó vagy sérült képszakaszokat számoljuk újra.").foregroundStyle(.secondary)
-     Button(branded ? "Arculatos 4K-próba folytatása" : "4K-próba folytatása"){m.launch([j.kind,p.id,String(revision)]+(branded ? ["resume"] : [])+["--resume-job",j.id]){_ in}}.disabled(m.isWorking)
+     Text(branded ? "Ellenőrizzük az arculatot, a képet és a hangot. A már ellenőrzött képszakaszokat megtartjuk. Csak a hiányzó vagy sérült részeket kódoljuk újra." : "Ellenőrizzük a vágást és a forrásokat. Csak a hiányzó vagy sérült képszakaszokat számoljuk újra.").foregroundStyle(.secondary)
     }}
    }
    if m.awaitingJobStart{Card{VStack(alignment:.leading,spacing:12){Text("A feladat indítása").font(.headline);ProgressView();Text("A munkás visszajelzésére várok.").foregroundStyle(.secondary)}}}
@@ -811,6 +812,7 @@ struct StudioView:View {
  var footerTitle:String{
   if m.busy || m.workerBusy{return "A Mac dolgozik"}
   if m.legacyURL != nil{return "Korábbi projekt · csak olvasható"}
+  if m.resumableExport != nil{return "A legutóbbi 4K-próba félbemaradt"}
   if m.currentBrandMaster != nil{return "Arculatos 4K próba elkészült"}
   if m.currentBrandReview != nil{return "Arculatos előzetes elkészült"}
   if m.activeRevision != nil{return "Technikai próba elkészült"}
@@ -819,6 +821,7 @@ struct StudioView:View {
  var footerDetail:String{
   if m.busy || m.workerBusy{return "A háttérfolyamat az ablak bezárásakor is folytatódhat."}
   if m.legacyURL != nil{return "Az eredeti videó és korábbi változatai megmaradnak."}
+  if m.resumableExport != nil{return "A korábbi fájlok megmaradtak. A Feldolgozás lépésben folytathatod a próbát."}
   return "Az eredetiket nem módosítjuk. Éles feltöltés nem indul."
  }
  @ViewBuilder var primary:some View{
@@ -833,6 +836,12 @@ struct StudioView:View {
     else if (m.project?.assets.filter({$0.role=="video"}).count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}
     else{Button("Tovább a blokkfotókhoz"){m.stage = .processing}.disabled(m.isWorking)}
    }else{Button("Importálás és technikai próba"){m.importSelected()}.disabled(m.selections.isEmpty || m.isWorking)}
+  }
+  else if m.stage == .processing,let j=m.resumableExport,let p=m.project,let revision=j.exportRevision{
+   let branded=j.kind=="brand-master-trial"
+   Button(branded ? "Arculatos 4K-próba folytatása" : "4K-próba folytatása"){
+    m.launch([j.kind,p.id,String(revision)]+(branded ? ["resume"] : [])+["--resume-job",j.id]){_ in}
+   }.disabled(m.isWorking)
   }
   else if m.stage == .processing{if m.activeRevision != nil{Button("Technikai próba megtekintése"){m.stage = .review}.disabled(m.isWorking)}else if (m.project?.assets.filter{$0.role=="video"}.count ?? 0)>1{Button("Kamerák összehasonlítása"){m.analyze()}.disabled(m.isWorking)}else{Button(m.canResumeDraft ? "Feldolgozás folytatása":"Technikai vágási próba"){m.draft()}.disabled(m.isWorking || m.project?.assets.filter{$0.role=="video"}.count != 1)}}
   else if m.stage == .review,let r=m.activeRevision{

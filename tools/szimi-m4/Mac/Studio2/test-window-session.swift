@@ -12,6 +12,14 @@ import Foundation
   precondition(session.folder(in:base)==folder)
   precondition(DeviceSession(projectID:"A").folder(in:base) != folder)
   precondition(session.accepts("A") && !session.accepts("B") && !session.accepts(nil))
+  for status in ["failed","interrupted","running","succeeded"] {
+   for kind in ["brand-master-trial","approved-export-trial","export-trial","draft"] {
+    let ok=ExportRecovery.available(kind:kind,status:status,revision:2,active:2,fingerprint:"abc")
+    precondition(ok == (kind != "draft" && ["failed","interrupted"].contains(status)))
+    precondition(!ExportRecovery.available(kind:kind,status:status,revision:2,active:3,fingerprint:"abc"))
+    precondition(!ExportRecovery.available(kind:kind,status:status,revision:2,active:2,fingerprint:nil))
+   }
+  }
   print("Window session OK")
  }
 }

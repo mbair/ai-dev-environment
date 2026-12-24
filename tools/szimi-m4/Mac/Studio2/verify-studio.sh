@@ -24,6 +24,7 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_trial_approval.py
 "$py" Mac/Studio2/test_review_brand.py
 "$py" Mac/Studio2/test_master_plan.py
+"$py" Mac/Studio2/test_brand_sections.py
 "$py" Mac/Studio2/test_dispatch.py
 "$py" Mac/Studio2/test_metadata_suggest.py
 "$py" Mac/test_cta.py

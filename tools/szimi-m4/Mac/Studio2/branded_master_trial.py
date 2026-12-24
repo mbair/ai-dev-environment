@@ -184,11 +184,13 @@ def run(p,s,revision,confirmation,resume_job=None):
             suffix=f" · kb. {eta//60} perc {eta%60} mp" if eta is not None else ""
             e.progress(p,s,j,f"4K60 kódolás: {n}/{plan['frames']} képkocka"+suffix,graphics+n,total)
         prior=verified_checkpoint(p,previous,plan["frames"]) if previous else None
+        section_metrics={}
         if prior:
             shutil.copyfile(prior,target)
             if e.digest(target)!=previous["encodedCheckpoint"]["sha256"]:raise ValueError("A másolt videó eltér.")
         else:
-            run_logged([*args,target],folder/"compose.log",plan["frames"],encoding,ffmpeg_count)
+            from brand_sections import encode
+            section_metrics=encode(p,folder,request,args,audio,target,encoding,run_logged,ffmpeg_count)
         e.progress(p,s,j,"4K és hang ellenőrzése",total-1,total)
         data=frame_info(target,plan["frames"]);packet_grid(target,plan["frames"])
         v=next(x for x in data["streams"] if x["codec_type"]=="video");a=next(x for x in data["streams"] if x["codec_type"]=="audio")
@@ -205,7 +207,7 @@ def run(p,s,revision,confirmation,resume_job=None):
         subtitle=folder/"4K60-ARCULATI-TECHNICAL.hu.srt";shutil.copyfile(e.child(p,review["subtitle"]),subtitle)
         count=validate_subtitle(subtitle,review["subtitleHash"],plan["frames"])
         seconds=max(.001,round(time.monotonic()-start,3))
-        metrics=dict(reusedEncoding=prior is not None,bytes=target.stat().st_size,subtitleCount=count,processingFps=round(plan["frames"]/seconds,2),audioAudit=audio_audit,technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
+        metrics=dict(**section_metrics,reusedEncoding=prior is not None,bytes=target.stat().st_size,subtitleCount=count,processingFps=round(plan["frames"]/seconds,2),audioAudit=audio_audit,technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
         s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,audioAudit=audio_audit,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))
