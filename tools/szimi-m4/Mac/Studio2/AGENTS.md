@@ -7,3 +7,7 @@ Balázs 2026-12-24-i jóváhagyott preferenciája: őrizd meg a korábbi Szimi S
 - A világos megjelenés alapértelmezett a rendszerbeállítástól függetlenül. Sötét téma csak külön felhasználói kérésre vagy kifejezett, opcionális választásként, a világos alapértelmezés megtartásával.
 - A színválasztás nem módosíthat projektadatot, videót, jóváhagyást, feltöltési logikát vagy a meglévő éles alkalmazást. Kiadás előtt ellenőrizd a kontrasztot, natív ablakot, párbeszédablakokat és aktív/inaktív/letiltott állapotokat.
 - A bal felső márkafejlécben jelenjen meg a jóváhagyott bordó-arany S alkalmazáslogó, a csomag meglévő SzimiStudio.icns erőforrásából (azonos az alkalmazás ikonjával), a Beauty by Szimi felirat mellett. Ne generálj új logót.
+
+## Fejlesztői példányok kezelése
+
+Balázs 2026-12-24-i kérése: egyszerre csak a ténylegesen használt Studio-ablak maradjon nyitva. Új build indítása előtt ellenőrizd a korábbi fejlesztői példányokat; a mentett, tétlen példányokat szabályosan léptesd ki, szükség esetén előbb zárd be a beragadt modális ablakot. Az új build megnyitása után ellenőrizd, hogy egyetlen fejlesztői példány fut. Ne szakíts meg futó render/import/feltöltési feladatot, ne törölj adatot vagy korábbi buildet; a háttérfeldolgozó maradjon működőképes. Az eredeti Studio telepítését őrizd meg, inaktív ablakát ne hagyd feleslegesen nyitva.
