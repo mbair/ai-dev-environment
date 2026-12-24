@@ -130,6 +130,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var brandMasterApproval=false
  @Published var playbackReview:PlaybackReview?
  @Published var selections:[URL]=[]
+ @Published var haul:HaulProgress?
  @Published var finalReady=false
  @Published var showFinal=false
  @Published var subtitle=""
@@ -191,7 +192,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  }
  func refresh(){
   let generation=refreshOrder.begin()
-  let b=base, target=selected
+  let b=base, target=selected, currentCut=cut, priorHaul=haul
   Task.detached {
    let dirs=(try? fm.contentsOfDirectory(at:b,includingPropertiesForKeys:[.isSymbolicLinkKey],options:.skipsHiddenFiles)) ?? []
    let rows=dirs.compactMap{u -> Project? in
@@ -200,10 +201,14 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
           let p=try? JSONDecoder().decode(Project.self,from:data),p.schema==1,p.id==u.lastPathComponent else{return nil}
     return p
    }.sorted{$0.id>$1.id}
-   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}),Self.listLegacy())
+   return (rows,dispatchLockHeld(b),Self.readReceipts(rows.first{$0.id==target}),Self.listLegacy(),await HaulProgress.read(currentCut,previous:priorHaul))
   }.valueOnMain { [weak self] result in
-   let (rows,workerBusy,docs,legacy)=result
+   let (rows,workerBusy,docs,legacy,snapshot)=result
    guard let self,self.refreshOrder.accept(generation) else{return}
+   if self.cut==currentCut,self.haul != snapshot {
+    self.haul=snapshot
+    if let snapshot{self.finalReady=snapshot.final}
+   }
    if self.selected==target {if self.receiptOwner != target || self.receiptDocs != docs {self.receiptOwner=target;self.receiptDocs=docs}}
    if self.legacyProjects != legacy {self.legacyProjects=legacy}
    let previousJob=self.currentJob
@@ -445,8 +450,9 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  func select(_ new:LegacyCut){
   let old=cut, oldTime=player.currentTime().seconds, rate=player.rate
   let oldMap=old.flatMap{maps[$0.id]};let oldSeconds=oldTime.isFinite ? oldTime : 0
-  cut=new;showFinal=false;finalReady=false;setSubtitle(read(new.subtitle))
+  haul=nil;cut=new;showFinal=false;finalReady=false;setSubtitle(read(new.subtitle))
   install(new.url)
+  refresh()
   let token=mediaToken
   Task {
    let asset=AVURLAsset(url:new.url)
@@ -581,7 +587,7 @@ struct StudioView:View {
      if !m.error.isEmpty {Label(m.error,systemImage:"exclamationmark.triangle").padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:10))}
      switch m.stage{
      case .sources:sources
-     case .processing:processing
+     case .processing:processingPage
      case .review:review(viewport.size.height)
      case .details:details
      case .publish:publish
@@ -626,7 +632,16 @@ struct StudioView:View {
    .sheet(isPresented:$m.technical){VStack(alignment:.leading,spacing:14){Text("Részletek és eszközök").font(.title2.bold());Label("Elkülönített fejlesztői változat",systemImage:"hammer");Text("Az eredeti Studio, a meglévő videók és YouTube-hitelesítés változatlan. Az új technikai vágási motor még nem publikálható produkciós rendszer.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))};Button("Teljes rövid arculati TESZT (49–79 mp előzetes)"){m.technical=false;m.brandTrial()}.disabled(m.busy || !(49...79).contains(m.activeRevision?.duration ?? 0));Button("23 mp-es arculati próba"){m.technical=false;m.brandSample()}.disabled(m.busy || m.project==nil);Button("4K technikai export (max. 90 mp)"){m.technical=false;m.exportTrial()}.disabled(m.busy || m.activeRevision==nil || (m.activeRevision?.duration ?? 100)>90);Button("5 mp-es 4K60 hardverpróba"){m.technical=false;m.benchmark()}.disabled(m.busy || m.project?.assets.filter{$0.role=="video"}.count != 1);Button("Tesztprojektek mappája"){NSWorkspace.shared.open(base)};Button("Bezárás"){m.technical=false}}.padding(28).frame(width:510).background(StudioPalette.canvas)}
  }
  func completed(_ stage:Stage)->Bool {
-  if m.legacyURL != nil {return stage == .review && m.cut != nil}
+  if m.legacyURL != nil {
+   guard let h=m.haul,h.cut==m.cut else{return false}
+   switch stage{
+   case .sources:return h.videos>0
+   case .processing:return h.final && h.finalSubtitles
+   case .review:return h.preview
+   case .details:return h.image && h.metadata
+   case .publish:return false
+   }
+  }
   switch stage{case .sources:return !(m.project?.assets.isEmpty ?? true);case .processing:return m.activeRevision != nil;default:return false}
  }
  private var stageHelp:String {
@@ -663,6 +678,21 @@ struct StudioView:View {
     }
    }else{Card{Text("Hozz létre egy új videót a kezdéshez.")}}
   }
+ }
+ @ViewBuilder var processingPage:some View{
+  if m.legacyURL==nil{processing}
+  else if let c=m.cut{
+   HStack{
+    Picker("Változat",selection:Binding(get:{c.id},set:{id in if let next=m.cuts.first(where:{$0.id==id}){m.select(next)}})){
+     ForEach(m.cuts){v in Text("v\(v.id)"+(v==m.cuts.first ? " · legfrissebb":"")).tag(v.id)}
+    }.frame(width:220)
+    Spacer()
+    Button("Projektfájlok"){m.stage = .sources}
+    Button("Újraellenőrzés"){m.haul=nil;m.refresh()}
+   }
+   if let h=m.haul,h.cut==c{HaulProgressView(current:h)}
+   else{ProgressView("Helyi fájlok ellenőrzése…")}
+  }else{Text("Ehhez a projekthez nincs kiválasztható előzetes.")}
  }
  var processing:some View{
   VStack(alignment:.leading,spacing:18){

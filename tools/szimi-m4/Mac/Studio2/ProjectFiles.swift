@@ -124,3 +124,81 @@ struct ProjectFiles:View {
   }
  }
 }
+
+import AVFoundation
+
+struct HaulProgress:Equatable,Sendable {
+ let cut:LegacyCut
+ let videos:Int
+ let photos:Int
+ let preview:Bool
+ let subtitles:Bool
+ let final:Bool
+ let seconds:Double
+ let finalSubtitles:Bool
+ let image:Bool
+ let metadata:Bool
+ let stamp:[String]
+ var packagePresent:Bool{final && finalSubtitles && image && metadata}
+
+ static func read(_ c:LegacyCut?,previous:Self?) async -> Self? {
+  guard let c else{return nil}
+  let inventory=ProjectInventory.scan(c.project,c)
+  let files=inventory.sources.flatMap{$0.files}.filter{($0.bytes ?? 0)>0}
+  let videos=files.filter{$0.icon=="film"}.count
+  let urls=[c.url,c.subtitle,c.final,c.finalSrt,c.thumbnail,c.metadata]
+  let dir=c.project.resolvingSymlinksInPath().path+"/"
+  let stamp=urls.map{url -> String in
+   guard url.resolvingSymlinksInPath().path.hasPrefix(dir),
+         let a=try? FileManager.default.attributesOfItem(atPath:url.path),
+         a[.type] as? FileAttributeType == .typeRegular,
+         let n=a[.size] as? NSNumber,n.int64Value>0,
+         let modified=a[.modificationDate] as? Date else{return ""}
+   return "\(n)-\(modified.timeIntervalSince1970)"
+  }
+  if let old=previous,old.cut==c,old.stamp==stamp,old.videos==videos,old.photos==files.count-videos{return old}
+  var valid=false,seconds=0.0
+  if !stamp[2].isEmpty{
+   let movie=AVURLAsset(url:c.final)
+   if let video=try? await movie.loadTracks(withMediaType:.video).first,
+      let size=try? await video.load(.naturalSize),let fps=try? await video.load(.nominalFrameRate),
+      let audio=try? await movie.loadTracks(withMediaType:.audio),!audio.isEmpty,
+      let d=try? await movie.load(.duration).seconds,d.isFinite,d>0{
+    valid=size==CGSize(width:3840,height:2160) && abs(fps-60)<0.1
+    seconds=d
+   }
+  }
+  return Self(cut:c,videos:videos,photos:files.count-videos,preview:!stamp[0].isEmpty,subtitles:!stamp[1].isEmpty,final:valid,seconds:seconds,finalSubtitles:!stamp[3].isEmpty,image:!stamp[4].isEmpty,metadata:!stamp[5].isEmpty,stamp:stamp)
+ }
+}
+
+struct HaulProgressView:View {
+ let current:HaulProgress
+ private func row(_ label:String,_ ok:Bool)->some View {
+  HStack{Status(title:label,good:ok);Spacer();Text(ok ? "Megvan":"Nem elérhető").font(.callout).foregroundStyle(.secondary)}
+ }
+ var body:some View {
+  VStack(alignment:.leading,spacing:12){
+   Card{HStack{
+    Label("v\(current.cut.id) · "+(current.final ? "A végleges 4K60 videó elkészült":"Nincs igazolt 4K60 videó"),systemImage:current.final ? "film":"info.circle").font(.headline)
+    Spacer()
+    if current.final{Text(String(format:"3840 × 2160 · 60 fps · hanggal · %d:%04.1f",Int(current.seconds)/60,current.seconds.truncatingRemainder(dividingBy:60))).monospacedDigit()}
+   }}
+   HStack(alignment:.top,spacing:12){
+    Card{VStack(alignment:.leading,spacing:10){
+     Text("Források és előzetes").font(.headline)
+     Text("\(current.videos) eredeti videó · \(current.photos) blokkfotó és képernyőkép")
+     row("Előzetes",current.preview)
+     row("Az előzetes magyar felirata",current.subtitles)
+    }}
+    Card{VStack(alignment:.leading,spacing:10){
+     Text("Helyi YouTube-csomag").font(.headline)
+     row("Végleges magyar SRT",current.finalSubtitles)
+     row("Indexkép",current.image)
+     row("Cím és leírás fájlja",current.metadata)
+    }}
+   }
+   Text("A korábbi projekt állapotát a helyi fájlok alapján mutatjuk. A csomag ellenőrzését és a YouTube-állapotot a Közzététel lapon találod.").font(.callout).foregroundStyle(.secondary)
+  }
+ }
+}

@@ -214,3 +214,7 @@ A szimulált API teszteli a csatornaváltást, csomagváltozást, hiányzó vál
 ### G2 – korábbi Haul projekt fájlnézete
 
 Felvételek → Projektfájlok. Közös források és verzióhoz kötött kimenetek külön oszlopban. Natív ellenőrzés v5 → v4 → v5. Az öt videó, öt blokkfotó és három dm-kép megjelent. A v4 hiányzó adatlapja és indexképe letiltott, a v5 megfelelő fájljai ismét elérhetők. A teljes mappa Finderben nyitható, a lista csak az ismert médiamappákat és kimeneteket jeleníti meg.
+
+### G2 – korábbi projekt állapota
+
+A Feldolgozás és a navigáció a kiválasztott korábbi verzió helyi fájljai alapján jelez. AVFoundation ellenőrzi a végleges kép méretét, névleges képfrekvenciáját, időtartamát és a hangsáv meglétét. A többi fájlnál a Megvan nem üres helyi fájlt jelent. Teljes csomagvizsgálat külön, a Közzététel oldalon. Natív próba v5 → v3 → v4 → v5. A v3 csak előzetes, v4 4K60 és SRT, v5 ezenfelül kép és adatlap. A távoli publikálás helyi fájlból nem következik.
