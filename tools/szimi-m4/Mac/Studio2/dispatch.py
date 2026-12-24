@@ -59,8 +59,13 @@ def supervise(base,key):
     with worker_lock(base) as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
-            status(job,"failed",returncode=75)
-            (job/"stderr").write_text("Másik Studio-feladat fut. Az előző munka nem szakadt meg.")
+            # A duplicate supervisor for the same key must not overwrite an
+            # already-running worker's journal. Only this untouched request
+            # may receive a busy result.
+            state_file=job/"status.json"
+            if not state_file.exists() or json.loads(state_file.read_text()).get("phase")=="queued":
+                status(job,"failed",returncode=75)
+                (job/"stderr").write_text("Másik Studio-feladat fut. Az előző munka nem szakadt meg.")
             return 75
         state_file=job/"status.json"
         if state_file.exists() and json.loads(state_file.read_text()).get("phase")!="queued":

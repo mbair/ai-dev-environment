@@ -66,6 +66,15 @@ with d.worker_lock(base) as lock:
   (self.base/".studio-worker.lock").symlink_to(victim)
   with self.assertRaises(OSError):d.worker_lock(self.base)
   self.assertEqual(victim.read_text(),"unchanged")
+ def test_running_duplicate_preserves_journal(self):
+  job=d.directory(self.base,"9"*32);job.mkdir()
+  e.atomic(job/"request.json",{"args":["create","Duplicate"]})
+  d.status(job,"running",action="create",pid=123)
+  old=(job/"status.json").read_bytes()
+  with d.worker_lock(self.base) as lock:
+   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+   self.assertEqual(d.supervise(self.base,job.name),75)
+  self.assertEqual((job/"status.json").read_bytes(),old)
  def test_busy(self):
   job=d.directory(self.base,"b"*32);job.mkdir()
   e.atomic(job/"request.json",{"args":["create","Nem futhat"]})

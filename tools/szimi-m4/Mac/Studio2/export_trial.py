@@ -2,7 +2,7 @@
 Cache identity includes original content, precise source intervals, profile and engine.
 """
 from pathlib import Path
-import math, time, uuid, shutil
+import math, time, uuid, shutil, subprocess
 import engine as e
 
 PROFILE={"schema":1,"width":3840,"height":2160,"fps":60,"video":"hevc_videotoolbox","bitrate":"45M","softwareFallback":False,"color":"bt709","audio":"aac-48000-stereo"}
@@ -45,6 +45,7 @@ def cached(folder,key,frames):
     import json
     manifest=folder/"manifest.json"
     try:
+        if manifest.is_symlink():return None
         m=json.loads(manifest.read_text())
         if m["key"]!=key or m["frames"]!=frames:return None
         file=folder/m["file"]
@@ -52,7 +53,7 @@ def cached(folder,key,frames):
         frame_info(file,frames)
         packet_grid(file,frames,strict=False)
         return file
-    except (OSError,ValueError,KeyError,StopIteration,TypeError):return None
+    except (OSError,ValueError,KeyError,StopIteration,TypeError,subprocess.CalledProcessError):return None
 
 def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
     from picture_timeline import mapped_seconds,video_filter

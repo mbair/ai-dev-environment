@@ -18,6 +18,12 @@ class ExportTrial(unittest.TestCase):
     self.assertEqual(m.cached(folder,"a",3),f)
     self.assertIsNone(m.cached(folder,"b",3));self.assertIsNone(m.cached(folder,"a",2))
     f.write_bytes(b"same");self.assertIsNone(m.cached(folder,"a",3))
+ def test_invalid_media_with_matching_hash(self):
+  with tempfile.TemporaryDirectory() as d:
+   folder=Path(d);f=folder/"bad.mp4";f.write_bytes(b"not media")
+   e.atomic(folder/"manifest.json",{"key":"a","file":f.name,"frames":3,"sha256":e.digest(f)})
+   self.assertIsNone(m.cached(folder,"a",3))
+   self.assertEqual(f.read_bytes(),b"not media")
  def test_packet_grid_boundary_repair(self):
   packets=[{"pts":246+i*256,"dts":246+i*256,"duration":256 if i<2 else 10} for i in range(3)]
   def fake(*args,**kw):return SimpleNamespace(stdout=json.dumps({"packets":packets}).encode())
