@@ -5,8 +5,12 @@ from pathlib import Path
 import math, time, uuid, shutil, subprocess
 import engine as e
 
-PROFILE={"schema":1,"width":3840,"height":2160,"fps":60,"video":"hevc_videotoolbox","bitrate":"45M","softwareFallback":False,"color":"bt709","audio":"aac-48000-stereo"}
+PROFILE={"schema":2,"width":3840,"height":2160,"fps":60,"video":"hevc_videotoolbox","bitrate":"45M","softwareFallback":False,"color":"bt709","audio":"aac-48000-stereo"}
 CHUNK=5000
+
+def current_export(record):
+    """Previous exports are historical files, never proof of current cut precision."""
+    return type(record.get("exportSchema")) is int and record["exportSchema"]==PROFILE["schema"]
 
 def chunks(spans):
     """Integer milliseconds -> exact frame boundaries on final 60 fps timeline."""
@@ -57,14 +61,15 @@ def cached(folder,key,frames):
 
 def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.):
     from picture_timeline import mapped_seconds,video_filter
-    key=e.fingerprint({"source":source_hash,"range":[a,b],"frames":n,"profile":PROFILE})
-    if ratio!=1. or offset!=0.:key=e.fingerprint({"originalKey":key,"ratio":ratio,"offset":offset})
+    vf=video_filter(3840,2160,60,ratio,b-a)
+    key=e.fingerprint({"source":source_hash,"range":[a,b],"frames":n,"profile":PROFILE,
+                       "ratio":ratio,"offset":offset,"filter":vf})
     folder=e.child(p,"work/cache4k/"+key);folder.mkdir(parents=True,exist_ok=True)
     found=cached(folder,key,n)
     if found:return found,True
     file=folder/("part-"+uuid.uuid4().hex+".mp4")
     e.command([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-ss",f"{mapped_seconds(a,ratio,offset):.9f}","-i",source,"-map","0:v:0","-an","-vf",
-       video_filter(3840,2160,60,ratio),
+       vf,
        "-frames:v",str(n),"-c:v","hevc_videotoolbox","-allow_sw","0","-b:v","45M","-bf","0","-tag:v","hvc1","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart",file],capture_output=True)
     frame_info(file,n)
     packet_grid(file,n,strict=False)
@@ -137,7 +142,7 @@ def render(p,s,revision,approved=False,resume_job=None):
         e.atomic(folder/"measure.json",measure)
         j["outputs"]=[{"path":str(f.relative_to(p)),"sha256":e.digest(f)} for f in (out,target,folder/"measure.json")]
         if approval:
-            s.setdefault("trialExports",[]).append(dict(revision=revision,approval=approval,video=str(out.relative_to(p)),subtitle=str(target.relative_to(p)),videoHash=e.digest(out),subtitleHash=e.digest(target),seconds=sec,technicalOnly=True))
+            s.setdefault("trialExports",[]).append(dict(revision=revision,exportSchema=PROFILE["schema"],approval=approval,video=str(out.relative_to(p)),subtitle=str(target.relative_to(p)),videoHash=e.digest(out),subtitleHash=e.digest(target),seconds=sec,technicalOnly=True))
         e.progress(p,s,j,"4K technikai próba ellenőrizve",len(parts)+2,len(parts)+2)
         return f"4K technikai próba: {sec} mp, {n} képkocka, {hits}/{len(parts)} gyorsítótárazott szakasz. Nem publikálható."
     # Explicit repeat is useful for cache recovery tests. Each output gets a unique directory.

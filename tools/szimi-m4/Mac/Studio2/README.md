@@ -148,3 +148,29 @@ A próba csak olvas. A legújabb dátumozott Dock-archívummal összehasonlítja
 - 2 esetén a csomag ellenőrzött, de külön vizsgáld meg a rögzített ikonokat. Az eredeti Studio mellett végzett párhuzamos próba is ezt az eredményt adja. A teljes kiadás előtt ezt rendezni kell.
 
 Ezután külön indítsd el a Dockról a megőrizni kívánt változatot. A beállítások bal alsó sarkában ellenőrizd a készítési időt. Az offline teszt az ikonhibákat elkülönített tesztadatokkal vizsgálja, a Mac tényleges beállításait nem módosítja.
+
+### Válogatás és visszavonás
+
+A korábbi alkalmazás megmarad külön tartalékként. A Studio 2 Haladó lapjáról kikerült az indítógomb. A korábbi epizódot a Studio 2 saját Felvételek lapján lehet áttekinteni. A nyersanyag és a kiválasztott változat eredményei külön jelennek meg. A fájlok hozzáadására a Finderből történő behúzás és a fájlválasztó is használható.
+
+A SourceSelection a nyersanyag útvonalát azonosítja, így két azonos fájlnév külön kamerán kijelölhető. A keresés és a szűrés nem módosítja a kijelölést. A csoportos művelet a látható sorokon dolgozik. Az utolsó 24 változtatás projektenként, az alkalmazás futása alatt visszavonható. A kész Haul módosított vagy teljes anyagából, illetve már importált fájlok kihagyásakor új projekt indul. A kiválasztott forrásokat veszi át, a korábbi vágást, jóváhagyást és kiadási állapotot nem. Az üres videóválogatásból nem indul új vágás.
+
+A bélyegképek korlátozott méretű memóriatárban maradnak. A videóból az AVFoundation, sikertelen képkockaolvasás esetén a helyi FFmpeg emel ki egy állóképet. A forrásfájlt egyik sem módosítja. Importáláskor a munkás ellenőrzi a fájlok tartalmát és a szabad helyet. A saját, azonos köteten levő forrásoknál lehetőség szerint önálló APFS-klónt készít. A helybecslés továbbra is egy teljes másolattal számol. A korábbi USB-másolatot a helyi beérkezési adatokhoz ellenőrzi, és új projekthez csak a kifejezetten kiválasztott tételeket viszi tovább.
+
+### Előzetes és vágás
+
+A nézet figyeli a megnyitott projekt mappáit, az eseményeket összevonja. Háttérfeladat közben két, üresjáratban húsz másodpercenként ismételt ellenőrzés is fut. A kiválasztott változat megmarad, ha új változat érkezik. A fájl cseréje érvényteleníti a korábbi lejátszót és a hullámformát. Ha a 4K már nem olvasható, a megfelelő előzetesre tér vissza. A régi epizód jelenetei a saját vágási tervből és az aktuális adatlapból származnak. A még csak tervezett árak külön jelölést kapnak.
+
+A helyi vágáspróba az ismétlődő forrástartományokat is kivonja. Az eredeti és a rövidített minta memóriában áll össze azonos kép- és hanghatárokkal. Mentéskor a kód újra ellenőrzi a projektet, a változatot és a kijelölt anyagot. A 720p és a 4K képszakaszok időalapváltás előtt lezárják a forrásidőt. Az új exportprofil száma 2. A korábbi próba megnyitható, új munkához ismételt jóváhagyás szükséges.
+
+### Ismételhető ellenőrzés
+
+Az alap ellenőrzés önálló Swift- és Python-próbákat, csendes helyi képmintát és a Swiftből a Python-importba vezető USB-másolási próbát is futtatja. A fizikai készüléket ez nem helyettesíti. A G9 H ellenőrzéshez külön add meg a korábbi projektet és az eredeti, változatlan helyi JSON-referenciát. A parancsot az alkalmazás forrásmappájából indítsd, abszolút útvonalakkal.
+
+```sh
+bash Mac/verify-studio.sh --legacy-v5 "$reference_project" "$reference_manifest"
+```
+
+A próba csak olvas. Mind a négy fájlt a megőrzött mérettel és SHA-256 lenyomattal ellenőrzi. Ezen túl megvizsgálja a hangsávot, a képsávot, a 4K formátumot és mindkét magyar feliratot. Nem állít elő új viszonyítási alapot.
+
+A közös ellenőrzés a natív válogatás teljes útját is futtatja. Külön is indítható a `bash Mac/Studio2/test-source-workflow.sh` paranccsal. A teszt ugyanazt a Swift-forráslistát és munkást használja, mint az alkalmazás. A tesztindító saját ideiglenes mappát, saját beállításokat és hangtalan tesztvideókat készít. A próba nem olvassa a használatban lévő projektsort.

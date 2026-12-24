@@ -255,3 +255,19 @@ A korábbi kiadási állapothoz képest külön, állandó azonosítójú Studio
 - A G9 H referencia négy fájljának mérete és SHA-256 lenyomata egyezik a korábbi helyi naplóval. A végleges HEVC videó 64 950 képkocka, 3840 × 2160, 60 fps, a hang és a kép hossza egyaránt 1082,5 másodperc. A magyar SRT 378 egymást nem átfedő, a videóba beleférő bejegyzést tartalmaz. A próba nem végzett új teljes dekódolást vagy feltöltést.
 - A verify-studio.sh 168 Python-tesztje, az SRT-ellenőrzés és a Swift-próbák sikerültek. A kilenc új teszt az archívum, az aláírás és a Dock eltéréseit ellenőrzi.
 - Nyitott maradt a két indítóikon és a Dockról végzett hidegindítás próbája. Az új rögzített indító célja helyes, az eredeti ikon is rögzítve maradt. A helyi ellenőrző ezt 2-es kóddal jelzi. A fizikai USB-próba és a Szimivel végzett használati próba továbbra is nyitott. Ez a fejlesztői telepítés nem zárja le a G9-et.
+
+### Forrásválogatás és kivágás, 2026-12-24
+
+| Terület | Ellenőrzés és eredmény | Még ellenőrizendő |
+|---|---|---|
+| G0–G2 | A régi indítógomb kikerült, a tartalék program és beállítások lenyomata változatlan. Az új arm64 csomag külön készül, a visszacsomagolt állomány kódaláírása érvényes. A fájlfigyelő felismerte az atomi cserét és a mappaváltást. | A telepített példány, az ablak és a Dock helyszíni próbája |
+| G3 | Az öt valódi klip és nyolc kép előnézete 1,74 másodperc alatt elkészült az M4-en. A nyolc kép kihagyása és a visszavonás után az eredeti tizenhárom tétel visszaállt. Izolált tesztben a natív fájlklón módosítása nem érintette a forrást. | Fizikai telefon és SD-kártya |
+| G3, G9 F | Megszakított másolás, ismételt kijelölés, idegen projekt, azonos méretű sérült fájl és ismételt import ellenőrizve. A Swift által rögzített átvételt a Python a kijelölés és a másolás közötti változásra is ellenőrzi. | Kábel tényleges leválasztása |
+| G5, G9 D | Külön boltok, ismételt bizonylatsor, régi jóváhagyás, hibás egységár és két igazolt külön vásárlás szimulációja. A bizonytalan ár nem kerülhet a grafikai javaslatba. | Új epizód blokkjainak tartalmi ellenőrzése |
+| G6–G7 | Valódi előzetes és 4K videó öt másodperces részéből a helyi próba egy másodpercet kivett. A négymásodperces minta két tartományának kép- és hanghatára azonos. Nem készült új epizód. Szintetikus képsor igazolta a kizárt első képkocka elleni védelmet. | Új videó teljes vágása és ismételt 4K-próbája |
+| G8 | A szimulált feliratküldés előtt a Studio tartósan jelöli a műveletet. Bizonytalan kimenetelnél új indítás után sem küldi be ismét. | Az első valódi feltöltés külön döntés marad |
+| G9 H | Mind a négy eredeti fájl SHA-256 lenyomata, 64 950 képkocka, 1082,5 másodperc, 3840 × 2160, 60 fps és mindkét változat 378 feliratblokkja egyezik. | Ez az ellenőrzés a referenciára korlátozódik |
+
+Az offline ellenőrző 225 Python-tesztet és 14 Swift-tesztprogramot futtatott. A natív importpróbával és a G9 H ellenőrzésével együtt a teljes futás 89,63 másodpercig tartott. Minden ellenőrzés sikerült. A natív, eszközös, új epizóddal végzett és felhasználói teszt külön kapu marad. A fejlesztői próba sem privát feltöltést, sem közzétételt nem végzett.
+
+A natív modell külön integrációs tesztje először megállt az új projekt létrehozása után. A befejezett létrehozási feladat foglaltsága átmenetileg megmaradt a nézetben. A javítás a tényleges zárat újra ellenőrzi a következő lépés indítása előtt. Az ismétlés három egymást követő futásban sikerült. A valódi StudioModel, a leválasztott munkás és az importáló motor futott három helyi, hang nélküli tesztklippel. Két külön projekt jött létre a várt tartalommal, az előző projekt és mindhárom forrás változatlan maradt. Ez az ellenőrzés a grafikus ablak nélkül fut.

@@ -1,4 +1,4 @@
-import tempfile,unittest
+import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch,MagicMock
 import channel_delivery as c
@@ -16,7 +16,7 @@ class ChannelDelivery(unittest.TestCase):
   api.videos().insert.return_value.next_chunk.return_value=None,dict(id='abc')
   api.captions().insert.return_value.execute.return_value=dict(id='hu')
   self.status=dict(privacyStatus='private',uploadStatus='processed')
-  api.videos().list.return_value.execute.return_value=dict(items=[dict(snippet=dict(channelId='ch'),status=self.status)])
+  api.videos().list.return_value.execute.return_value=dict(items=[dict(id='abc',snippet=dict(channelId='ch'),status=self.status)])
   api.captions().list.return_value.execute.return_value=dict(items=[dict(id='hu',snippet=dict(language='hu',status='serving'))])
   api.videos().update.return_value.execute.return_value=dict(status=dict(privacyStatus='public'))
   mock=patch.multiple(c.yt,home=root/'home',root=root,account=MagicMock(return_value=(api,'ch','demo')),check=MagicMock(return_value=(video,srt,img,{})))
@@ -136,15 +136,102 @@ class ChannelDelivery(unittest.TestCase):
  def test_unknown(self):
   self.api.videos().insert.return_value.next_chunk.side_effect=TimeoutError
   with self.assertRaises(TimeoutError):c.run(self.d)
+  self.assertEqual(c.run(dict(self.d,action='inspect')),dict(message=c.UNKNOWN_VIDEO))
   with self.assertRaises(c.yt.Problem):c.run(self.d)
   self.api.videos().insert.assert_called_once()
+  c.yt.account.assert_called_once()
+ def test_caption_lost_response_never_replayed(self):
+  def lost():
+   receipt=json.loads(next(c.yt.home.glob('*.json')).read_text())
+   self.assertTrue(receipt['studioCaptionAttempt'])
+   self.assertEqual(receipt['id'],'abc')
+   self.assertNotIn('caption',receipt)
+   raise TimeoutError
+  self.api.captions().insert.return_value.execute.side_effect=lost
+  with self.assertRaises(TimeoutError):c.run(self.d)
+  c.yt.account.reset_mock()
+  for tracks in ([],[dict(id='hu',snippet=dict(language='hu',name='Magyar',status='serving'))]):
+   self.api.captions().list.return_value.execute.return_value=dict(items=tracks)
+   self.assertEqual(c.run(dict(self.d,action='inspect')),dict(message=c.UNKNOWN_CAPTION))
+   for action in ('upload','status','publish'):
+    with self.assertRaisesRegex(c.yt.Problem,'felirat feltöltése bizonytalan'):c.run(dict(self.d,action=action))
+  c.yt.account.assert_not_called()
+  self.api.videos().insert.assert_called_once()
+  self.api.captions().insert.assert_called_once()
+  self.api.videos().update.assert_not_called()
+ def test_interrupted_caption_commit(self):
+  original=c.yt.write
+  def interrupted(path,state):
+   if state.get('caption'):raise OSError('simulated disk failure')
+   original(path,state)
+  with patch.object(c.yt,'write',side_effect=interrupted):
+   with self.assertRaises(OSError):c.run(self.d)
+  self.assertEqual(c.run(dict(self.d,action='inspect')),dict(message=c.UNKNOWN_CAPTION))
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  self.api.captions().insert.return_value.execute.assert_called_once()
+  self.api.videos().insert.assert_called_once()
+ def test_caption_guard_must_be_saved_before_execute(self):
+  original=c.yt.write
+  def interrupted(path,state):
+   if state.get('studioCaptionAttempt'):raise OSError('simulated disk failure')
+   original(path,state)
+  with patch.object(c.yt,'write',side_effect=interrupted):
+   with self.assertRaises(OSError):c.run(self.d)
+  self.api.captions().insert.return_value.execute.assert_not_called()
+  self.api.captions().list.return_value.execute.return_value=dict(items=[])
+  self.assertEqual(c.run(self.d)['video'],'abc')
+  self.api.captions().insert.return_value.execute.assert_called_once()
+  self.api.videos().insert.assert_called_once()
+ def test_empty_video_id_blocks_subsequent_writes(self):
+  self.api.videos().insert.return_value.next_chunk.return_value=None,dict(id='')
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  self.api.videos().insert.assert_called_once()
+  self.api.thumbnails().set.assert_not_called()
+  self.api.captions().insert.assert_not_called()
+ def test_damaged_and_legacy_receipts(self):
+  c.run(self.d)
+  store=next(c.yt.home.glob('*.json'))
+  complete=json.loads(store.read_text())
+  complete.pop('studioCaptionAttempt')
+  store.write_text(json.dumps(complete))
+  self.assertEqual(c.run(dict(self.d,action='inspect'))['video'],'abc')
+  self.assertTrue(c.run(dict(self.d,action='status'))['ready'])
+  c.yt.account.reset_mock()
+  del complete['caption']
+  store.write_text(json.dumps(complete))
+  self.assertEqual(c.run(dict(self.d,action='inspect')),dict(message=c.UNKNOWN_CAPTION))
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  for broken in ('{}','null','[','[]',json.dumps(dict(complete,started=False)),json.dumps(dict(complete,id=''))):
+   store.write_text(broken)
+   for action in ('inspect','upload'):
+    with self.assertRaisesRegex(c.yt.Problem,'előzmény sérült'):c.run(dict(self.d,action=action))
+   self.assertEqual(store.read_text(),broken)
+  c.yt.account.assert_not_called()
+  self.api.videos().insert.assert_called_once()
+ def test_resume_before_thumbnail_checks_video_and_tracks(self):
+  self.api.thumbnails().set.return_value.execute.side_effect=[TimeoutError(),{}]
+  with self.assertRaises(TimeoutError):c.run(self.d)
+  remote=self.api.videos().list.return_value.execute.return_value['items'][0]
+  remote['id']='other'
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  remote['id']='abc'
+  with self.assertRaises(c.yt.Problem):c.run(self.d)
+  self.api.captions().insert.assert_not_called()
+  self.api.captions().list.return_value.execute.return_value=dict(items=[])
+  self.assertEqual(c.run(self.d)['video'],'abc')
+  self.api.videos().insert.assert_called_once()
+  self.api.captions().insert.assert_called_once()
  def test_resume_and_publish(self):
-  self.api.captions().insert.return_value.execute.side_effect=[OSError(),dict(id='hu')]
+  # Building an SDK request failed before execute(). No remote caption yet.
+  insert=self.api.captions().insert
+  insert.side_effect=[OSError(),insert.return_value]
   with self.assertRaises(OSError):c.run(self.d)
   with self.assertRaises(c.yt.Problem):c.run(self.d)
   tracks=self.api.captions().list.return_value.execute.return_value
   self.api.captions().list.return_value.execute.return_value=dict(items=[])
   self.assertEqual(c.run(self.d)['video'],'abc')
+  insert.return_value.execute.assert_called_once()
   self.api.captions().list.return_value.execute.return_value=tracks
   self.api.videos().insert.assert_called_once()
   self.api.thumbnails().set.assert_called_once()

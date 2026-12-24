@@ -1,4 +1,4 @@
-import unittest,tempfile
+import subprocess,unittest,tempfile
 from pathlib import Path
 import engine as e
 from unittest.mock import patch
@@ -16,6 +16,30 @@ class TimelineTest(unittest.TestCase):
   restored=t.make_switch(None,None,plan,"a",4500,5500)
   self.assertEqual([x["range"] for x in restored["pictureSwitches"]],[[4000,4500],[7500,8000]])
   self.assertEqual(restored["spans"],self.plan["spans"])
+ def test_repeat_switch_exclusion_on_both_cameras(self):
+  montage={**self.plan,"spans":[[0,3000],[0,3000],[1000,3000]]}
+  with patch.object(t,"select_pair",return_value=({"sha256":"hash"},1.,0.,(0,10000))):
+   switched=t.make_switch(None,None,montage,"b",1000,8000)
+  self.assertEqual([x["range"] for x in switched["pictureSwitches"]],[[0,3000]])
+  split=t.make_switch(None,None,switched,"a",0,1500)
+  self.assertEqual([x["range"] for x in split["pictureSwitches"]],[[1500,3000]])
+  kept,excluded=e.exclusion(split["spans"],1200,1800)
+  self.assertEqual(excluded,[[1200,1800]])
+  edited={**split,"spans":kept,"excluded":excluded,"pictureSwitches":t.retained_switches(split,kept)}
+  self.assertEqual([x["range"] for x in edited["pictureSwitches"]],[[1800,3000]])
+  self.assertEqual([(a,b,c) for a,b,c,*_ in t.segments(edited)],[(0,1200,"a"),(1800,3000,"b")]*2+[(1000,1200,"a"),(1800,3000,"b")])
+  self.assertEqual(sum(f for a,b,f,*_ in t.frame_chunks(edited,60)),372)
+  with self.assertRaisesRegex(ValueError,"kizárt"):
+   t.validate(None,None,{**edited,"spans":kept+[[1500,1700]]})
+  self.assertEqual(montage["spans"],[[0,3000],[0,3000],[1000,3000]])
+ def test_exclusion_bounds_and_malformed_ranges(self):
+  self.assertEqual(t.validate(None,None,{**self.plan,"excluded":[[5000,7000],[10000,11000]]}),{})
+  for excluded in ([[4999,5001]],[[6999,7001]],[[8000,9000]],[[1,1]],[[True,12]],None,["ab"]):
+   with self.subTest(excluded=excluded),self.assertRaises(ValueError):
+    t.validate(None,None,{**self.plan,"excluded":excluded})
+  for spans in ([],[[100,101],[900,100]],[[1,3.5]],[[1,2,3]]):
+   with self.subTest(spans=spans),self.assertRaises(ValueError):
+    t.validate(None,None,{**self.plan,"spans":spans})
  def test_outside_overlap(self):
   with patch.object(t,"select_pair",return_value=({"sha256":"hash"},1.,.45,(450,10000))):
    with self.assertRaises(ValueError):t.make_switch(None,None,self.plan,"b",0,2000)
@@ -62,6 +86,42 @@ class TimelineTest(unittest.TestCase):
   self.assertEqual(sum(r[2] for r in t.frame_chunks(plan,60)),480)
   self.assertEqual(sum(r[2] for r in t.frame_chunks(plan,30)),240)
   self.assertAlmostEqual(t.mapped_seconds(2001,1.002,-.45),2.451/1.002)
+class SilentBoundaryTest(unittest.TestCase):
+ def pixels(self,inputs,vf,count):
+  # Decode only a tiny synthetic raw stream. No hardware encoder or audio.
+  cmd=[e.BIN/"ffmpeg","-nostdin","-v","error",*inputs,"-map","0:v:0","-an","-vf",vf,
+       "-frames:v",str(count),"-pix_fmt","gray","-f","rawvideo","-"]
+  data=subprocess.run(cmd,capture_output=True,check=True,timeout=10).stdout
+  self.assertEqual(len(data),64*64*count)
+  return list(data[::64*64])
+ def test_fractional_seek_and_source_drift(self):
+  inputs=["-f","lavfi","-i","color=black:size=64x64:r=30:duration=0.4"]
+  prefix="drawbox=color=white:t=fill:enable='gte(n,2)',settb=AVTB,setpts=PTS+32500,"
+  for ratio in (1.,1.005):
+   self.assertEqual(self.pixels(inputs,prefix+t.video_filter(64,64,60,ratio,99),6),[0]*6)
+  # With a slower mapped clock the 99.167 ms frame is inside the cut.
+  self.assertEqual(self.pixels(inputs,prefix+t.video_filter(64,64,60,.995,99),6),[0]*4+[255]*2)
+ def test_tiny_tail_keeps_only_last_valid_sample(self):
+  inputs=["-f","lavfi","-i","color=black:size=64x64:r=30:duration=0.4"]
+  prefix="drawbox=color=white:t=fill:enable='gte(n,1)',settb=AVTB,setpts=PTS+9000,"
+  self.assertEqual(self.pixels(inputs,prefix+t.video_filter(64,64,60,1.,11),1),[0])
+ def test_real_input_seek_exact_end(self):
+  with tempfile.TemporaryDirectory() as d:
+   source=Path(d)/"raw.mov"
+   # Stream-copy literal RGB samples into a container with a precise seek clock.
+   samples=b"".join(bytes([pixel])*(64*64*3) for pixel in [255,64,0]+[255]*9)
+   subprocess.run([e.BIN/"ffmpeg","-nostdin","-v","error","-n","-f","rawvideo","-framerate","30",
+                   "-pixel_format","rgb24","-video_size","64x64","-i","pipe:0","-an","-c:v","copy",
+                   "-video_track_timescale","90000",source],input=samples,capture_output=True,check=True,timeout=10)
+   pixels=self.pixels(["-ss","0.001","-i",source],t.video_filter(64,64,60,1.,99),6)
+   # The two whites at t=0 and t=100ms are both outside [1,100).
+   self.assertTrue(all(62<=x<=66 for x in pixels[:2]),pixels)
+   self.assertEqual(pixels[2:],[0]*4)
+ def test_preview_chunk_uses_exact_filter(self):
+  with tempfile.TemporaryDirectory() as d,patch.object(t,"cached_preview",return_value=Path("hit")),patch.object(t,"video_filter",wraps=t.video_filter) as vf:
+   t.render_preview_chunk(Path(d),None,"source",101,200,6,1.003,.012,"ffmpeg")
+   vf.assert_called_once_with(1280,720,60,1.003,99)
+
 class PreviewCacheTest(unittest.TestCase):
  def test_invalid_cache_preserved(self):
   with tempfile.TemporaryDirectory() as d:

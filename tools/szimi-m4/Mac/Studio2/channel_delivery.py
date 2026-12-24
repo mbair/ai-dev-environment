@@ -6,6 +6,54 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import youtube_studio as yt
 from youtube_studio import require
 
+UNKNOWN_VIDEO='Nem érkezett biztos videóazonosító. Az ismétlés letiltva. Ellenőrizd a YouTube Studióban a feltöltéseket.'
+UNKNOWN_CAPTION='A magyar felirat feltöltése bizonytalan. Az ismétlés letiltva. Ellenőrizd a videó feliratait a YouTube Studióban.'
+BAD_RECEIPT='A helyi feltöltési előzmény sérült. Ellenőrizd a feltöltést a YouTube Studióban.'
+
+def receipt(store):
+    # An empty or damaged file is not proof that no video was created.
+    try:
+        fd=os.open(store,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as file:
+            info=os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size<=65536,BAD_RECEIPT)
+            state=json.loads(file.read(65537))
+    except FileNotFoundError:
+        return {}
+    except (OSError,ValueError) as exc:
+        raise yt.Problem(BAD_RECEIPT) from exc
+    require(isinstance(state,dict) and state.get('started') is True
+            and isinstance(state.get('signature'),str) and re.fullmatch('[a-f0-9]{64}',state['signature']),BAD_RECEIPT)
+    for field in ('id','caption'):
+        if field in state:
+            require(isinstance(state[field],str) and state[field].strip(),BAD_RECEIPT)
+    require(('thumbnail' not in state or (state['thumbnail'] is True and 'id' in state))
+            and ('caption' not in state or 'thumbnail' in state)
+            and type(state.get('studioCaptionAttempt',False)) is bool
+            and (not state.get('studioCaptionAttempt') or 'thumbnail' in state),BAD_RECEIPT)
+    return state
+
+class GuardedUpload:
+    """Keep the original delivery helper and its lock, payload and receipt.
+
+    The SDK builds a caption request in insert() but sends it in execute().
+    Save the warning before returning that request to the shared helper.
+    Only its saved caption ID proves completion after a restart.
+    """
+    def __init__(self,api,store,state):
+        self.api,self.store,self.state=api,store,state
+    def videos(self):return self.api.videos()
+    def thumbnails(self):
+        require(isinstance(self.state.get('id'),str) and self.state['id'].strip(),UNKNOWN_VIDEO)
+        return self.api.thumbnails()
+    def captions(self):return self
+    def insert(self,**kwargs):
+        require(self.state.get('studioCaptionAttempt') is False,UNKNOWN_CAPTION)
+        request=self.api.captions().insert(**kwargs)
+        self.state['studioCaptionAttempt']=True
+        yt.write(self.store,self.state)
+        return request
+
 def digest(file):
     with file.open('rb') as f:
         return hashlib.file_digest(f,'sha256').hexdigest() if hasattr(hashlib,'file_digest') else stream_hash(f)
@@ -73,7 +121,17 @@ def perform(d):
     if op!='inspect':require(key==d.get('key'),'Változott a csomag. Ellenőrizd újra.')
     ch=d['channel']
     store=yt.home/(hashlib.sha256((ch+str(p)+'/v'+str(n)).encode()).hexdigest()+'.json')
-    state=json.loads(store.read_text()) if store.exists() else {}
+    state=receipt(store)
+    # Track listings can lag a successful insert. Even an empty list cannot
+    # clear a lost response. Older thumbnail-only receipts have no such marker.
+    if state and state.get('studioKey')==key:
+        uncertain=None
+        if not state.get('id'):uncertain=UNKNOWN_VIDEO
+        elif state.get('thumbnail') and not state.get('caption') and state.get('studioCaptionAttempt') is not False:
+            uncertain=UNKNOWN_CAPTION
+        if uncertain:
+            if op=='inspect':return dict(message=uncertain)
+            raise yt.Problem(uncertain)
     if op=='inspect':
         # A local receipt helps resume a review. Only a separate remote status
         # check can confirm that the video is private and ready.
@@ -89,21 +147,22 @@ def perform(d):
             data[k]=d[k]
         require(not state.get('caption'),'Már feltöltve. Kérj állapotfrissítést.')
         require(state.get('studioKey',key)==key,'Másik csomaghoz tartozó feltöltés.')
-        require(not state.get('started') or state.get('studioKey')==key,'Korábbi feltöltés. Ellenőrizd az eredeti Studióban.')
+        require(not state.get('started') or state.get('studioKey')==key,'Korábbi feltöltés. Ellenőrizd a YouTube Studióban.')
         state['studioKey']=key
         api,actual,_=yt.account()
         require(ch==actual,'A csatorna megváltozott.')
         if state.get('id'):
             remote=api.videos().list(part='snippet,status',id=state['id']).execute()['items']
-            require(len(remote)==1 and remote[0]['snippet']['channelId']==ch
+            require(len(remote)==1 and remote[0].get('id')==state['id'] and remote[0]['snippet']['channelId']==ch
                     and remote[0]['status']['privacyStatus']=='private' and 'publishAt' not in remote[0]['status'],
                     'A folytatáshoz az eredeti privát videó szükséges.')
-            if state.get('thumbnail'):
-                tracks=api.captions().list(part='snippet',videoId=state['id']).execute()['items']
-                require(not any(t['snippet'].get('language')=='hu' and t['snippet'].get('trackKind')!='ASR' for t in tracks),
-                        'Már van magyar felirat. Az ismétlés előtt ellenőrizd a YouTube Studióban.')
+            tracks=api.captions().list(part='snippet',videoId=state['id']).execute()['items']
+            require(not any(t['snippet'].get('language')=='hu' and t['snippet'].get('trackKind')!='ASR' for t in tracks),
+                    'Már van magyar felirat. Az ismétlés előtt ellenőrizd a YouTube Studióban.')
         require(active_metadata(day,n)==raw,'Az adatlap időközben változott. Ellenőrizd újra.')
-        vid=yt.deliver(api,store,state,data,files)
+        state['studioCaptionAttempt']=False
+        vid=yt.deliver(GuardedUpload(api,store,state),store,state,data,files)
+        require(isinstance(state.get('caption'),str) and state['caption'].strip(),UNKNOWN_CAPTION)
         return dict(video=vid,message='Privát feltöltés kész. Ellenőrizd a feldolgozást.')
     vid=state.get('id')
     require(vid and state.get('caption') and state.get('thumbnail') and state.get('studioKey')==key,'Még nincs teljes Studio 2 feltöltés ehhez a csomaghoz.')

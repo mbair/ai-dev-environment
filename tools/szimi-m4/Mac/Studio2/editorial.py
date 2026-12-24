@@ -1,39 +1,149 @@
 """Pure validation of reviewable editorial decisions; does not invent prices or schedule effects."""
 from __future__ import annotations
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, localcontext
 import re
 
 def overlap(a,b): return a[0]<b[1] and b[0]<a[1]
+def _text(value):
+    return isinstance(value, str) and bool(value.strip()) and "\0" not in value
+
+def _identifier(value):
+    return _text(value) and value == value.strip()
+
+def _source(row):
+    """The compact trial fixture uses a label. OCR records identify a photo and line."""
+    evidence = row.get("evidence")
+    if _identifier(evidence):
+        return ("label", evidence)
+    if not isinstance(evidence, dict):
+        return None
+    asset, index, y = evidence.get("asset"), evidence.get("index"), evidence.get("y")
+    if not (_identifier(asset) and type(index) is int and index >= 0 and _text(evidence.get("raw"))
+            and _identifier(evidence.get("scan")) and type(y) in (int,float) and 0 <= y <= 1):
+        return None
+    source = evidence.get("sourceKind")
+    store = row.get("store")
+    if not _text(store) or not _text(row.get("name")) or ("sourceKind" in evidence and not _identifier(source)):
+        return None
+    if ((source == "printedTesco" and store.strip().casefold() != "tesco")
+            or (source == "dmAppScreenshot" and store.strip().casefold() != "dm")):
+        return None
+    return ("line", asset, index)
+
+def _amount(raw):
+    # Stored receipt values are ungrouped decimals, with at most three places.
+    if type(raw) not in (str,int) or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,3})?", str(raw)):
+        raise ValueError()
+    n = Decimal(raw)
+    if n > 100_000_000:
+        raise ValueError()
+    return n
+
+def _price_matches(product, row):
+    try:
+        paid, qty, shown = _amount(row["paid"]), _amount(row["quantity"]), _amount(product["unitPrice"])
+        # Exact multiplication avoids rounding a non-terminating division to an
+        # apparently matching price. The renderer supports two decimal places.
+        with localcontext() as ctx:
+            ctx.prec = 30
+            return qty > 0 and shown * qty == paid and shown == shown.quantize(Decimal("0.01"))
+    except (ValueError, KeyError, ArithmeticError):
+        return False
+
+def _unresolved(value):
+    return (value.get("ambiguous",False) is not False
+            or value.get("requiresConfirmation",False) is not False
+            or "matches" in value)
+
+def _matches_row(product, row):
+    if product.get("rowID",row["id"]) != row["id"]:
+        return False
+    if "rowHash" in product:
+        from engine import fingerprint
+        try:
+            if product["rowHash"] != fingerprint(row):
+                return False
+        except (ValueError,TypeError,RecursionError):
+            return False
+    return True
+
 def validate(data):
     errors=[]
     if not isinstance(data,dict): return ["Hiányzó szerkesztési terv."]
     total=data.get("durationMs")
     if type(total) is not int or total<1000: return ["Hibás időtartam."]
+    kind=data.get("format")
+    if kind not in ("longHaul","long","short"):
+        return ["Hiányzó vagy ismeretlen videótípus."]
     def interval(x):
         return isinstance(x,list) and len(x)==2 and all(type(y) is int for y in x) and 0<=x[0]<x[1]<=total
+    for field in ("products","receiptRows","distinctSpokenAppealsMs","overhead"):
+        if not isinstance(data.get(field,[]),list):
+            return ["A szerkesztési terv egyik listája hibás."]
     products=data.get("products",[])
-    receipts=data.get("receiptRows",[])
-    rows={r.get("id"):r for r in receipts if isinstance(r,dict)}
-    if len(rows)!=len(receipts): errors.append("Nem egyedi bizonylatsor-azonosító.")
-    if data.get("format")=="longHaul" and not products and not data.get("noProductsConfirmed"):
+    no_products=data.get("noProductsConfirmed",False)
+    if type(no_products) is not bool or (no_products and data.get("products") != []):
+        errors.append("Az áruk nélküli videóhoz üres terméklista és egyértelmű jóváhagyás szükséges.")
+    if kind=="longHaul" and not products and no_products is not True:
         errors.append("Hiányzik az ellenőrzött bemutatási lista.")
+
+    rows, sources, purchases = {}, set(), {}
+    for row in data.get("receiptRows",[]):
+        if not isinstance(row,dict) or not _identifier(row.get("id")) or row["id"] in rows:
+            errors.append("Hiányzó vagy ismételt bizonylatsor-azonosító.")
+            continue
+        rows[row["id"]] = row
+        if row.get("kind") == "product" and row.get("verified") is True:
+            source = _source(row)
+            if source is None or source in sources:
+                errors.append("Hiányzó vagy kétszer felhasznált bizonylatforrás.")
+                continue
+            sources.add(source)
+            if source[0] == "line":
+                # A rescan may change the line index without changing the source.
+                ev=row["evidence"]
+                original=("original",ev["asset"]," ".join(ev["raw"].split()),round(ev["y"],5))
+                if original in sources:
+                    errors.append("Az újraolvasott bizonylatsor már szerepel a listában.")
+                sources.add(original)
+                # Same entry photographed twice needs a distinct-purchase decision.
+                # Two separate lines on the same photo stay distinct.
+                try:
+                    if not _text(row.get("unit")):
+                        raise ValueError()
+                    terms=tuple(" ".join(row[k].casefold().split()) for k in ("name","store","unit"))
+                    key=terms+(_amount(row["quantity"]),_amount(row["paid"]))
+                except (KeyError,ValueError):
+                    errors.append("Hibás bizonylatsor.")
+                    continue
+                if row.get("separatePurchaseConfirmed") is not True:
+                    if purchases.setdefault(key,ev["asset"]) != ev["asset"]:
+                        errors.append("A tétel több fotón szerepel. Erősítsd meg, hogy külön vásárlás.")
+
+
     price_intervals=[]
     for p in products:
-        name=p.get("name","").strip()
-        id=p.get("receiptID"); row=rows.get(id)
-        show=p.get("show")
-        card=p.get("card")
-        if not name or not interval(show):
-            errors.append("Hiányos termékbemutatás.");continue
-        exception=p.get("exception")
-        if exception and p.get("exceptionConfirmed") is True: continue
-        if not row or row.get("verified") is not True or row.get("store")!=p.get("store") or row.get("kind")!="product" or not row.get("evidence") or not row.get("unit"):
-            errors.append(f"{name}: ellenőrzött, azonos üzletből származó termékár szükséges.");continue
-        try:
-            paid=Decimal(str(row["paid"])); quantity=Decimal(str(row["quantity"])); display=Decimal(str(p["unitPrice"]))
-            if not all(x.is_finite() for x in (paid,quantity,display)) or quantity<=0 or paid<0 or display<0 or display!=paid/quantity: raise ValueError()
-        except (InvalidOperation,KeyError,ValueError,ArithmeticError):
-            errors.append(f"{name}: hibás mennyiség vagy ár.");continue
+        if not isinstance(p,dict) or not _text(p.get("name")) or not interval(p.get("show")):
+            errors.append("Hiányos termékbemutatás.")
+            continue
+        name, show, card = p["name"].strip(), p["show"], p.get("card")
+        if p.get("exception") is not None or p.get("exceptionConfirmed",False) is not False:
+            if (not _text(p.get("exception")) or p.get("exceptionConfirmed") is not True
+                    or any(p.get(key) is not None for key in ("card","unitPrice","price","receiptID","rowID","rowHash"))):
+                errors.append(f"{name}: az ár kihagyásához indok és megerősítés kell, ár és kártya nélkül.")
+            continue
+        receipt_id=p.get("receiptID")
+        row=rows.get(receipt_id) if _identifier(receipt_id) else None
+        if (not row or row.get("verified") is not True or row.get("kind")!="product"
+                or not _identifier(p.get("store")) or row.get("store")!=p["store"]
+                or not _identifier(row.get("unit")) or p.get("unit",row["unit"])!=row["unit"]
+                or ("name" in row and (not _text(row["name"]) or row["name"].strip().casefold()!=name.casefold()))
+                or _unresolved(p) or _unresolved(row) or not _matches_row(p,row)):
+            errors.append(f"{name}: ellenőrzött, azonos üzletből származó termékár szükséges.")
+            continue
+        if not _price_matches(p,row):
+            errors.append(f"{name}: hibás mennyiség vagy ár.")
+            continue
         if not interval(card) or card[1]-card[0]<5000 or card[0]<show[0] or card[1]>show[1]:
             errors.append(f"{name}: nincs megfelelő, legalább öt másodperces árkártya.");continue
         if any(overlap(card,x) for x in price_intervals): errors.append(f"{name}: ütköző árkártya.")
@@ -45,15 +155,14 @@ def validate(data):
         if not interval([t,t+6000]):errors.append("Csonka feliratkozási animáció.")
         if any(overlap([t,t+6000],x) for x in price_intervals):errors.append("A feliratkozás nem takarhat árkártyát.")
     if any(b-a<12000 for a,b in zip(ctas,ctas[1:])):errors.append("Egymást követő, ismételt feliratkozás.")
-    kind=data.get("format")
     if kind=="longHaul":
-        for lo,hi in [(0,1/3),(1/3,2/3),(2/3,1)]:
-            if not any(total*lo<=t<total*hi for t in ctas): errors.append("Hiányzó eleji, középső vagy záró feliratkozási animáció.")
+        for third in range(3):
+            if not any(total*third<=3*t<total*(third+1) for t in ctas): errors.append("Hiányzó eleji, középső vagy záró feliratkozási animáció.")
     elif kind=="long" and len(ctas)<(3 if total>=1800000 else 2):errors.append("Kevés feliratkozási animáció.")
     for t in data.get("distinctSpokenAppealsMs",[]):
         if type(t) is not int or not any(450<=t-s<=5500 for s in ctas):errors.append("Fedetlen szóbeli feliratkozási felhívás.")
     for shot in data.get("overhead",[]):
-        if shot.get("confirmed") is not True or shot.get("angle")!="overhead" or not interval(shot.get("interval")):errors.append("Nem igazolt felülnézet.")
+        if not isinstance(shot,dict) or shot.get("confirmed") is not True or shot.get("angle")!="overhead" or not interval(shot.get("interval")):errors.append("Nem igazolt felülnézet.")
     if data.get("speechReviewed") is not True:errors.append("A magyar beszéd és a kivágások még nincsenek ellenőrizve.")
     if data.get("musicReviewed") is not True:errors.append("A beszéd és háttérzene aránya még nincs ellenőrizve.")
     return errors

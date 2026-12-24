@@ -14,7 +14,8 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  private(set) var visible:[Item]=[]
  private(set) var visibleIDs=Set<UUID>()
  private var query:String { search.trimmingCharacters(in:.whitespacesAndNewlines) }
- init(initialKind:String) {
+ init(initialKind:String,folder:URL) {
+  self.staging=USBStaging(session:folder)
   self.kind=initialKind
   super.init()
  }
@@ -36,7 +37,21 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  @Published var status="Csatlakoztasd és oldd fel a telefont."
  @Published var downloading=false
  @Published var fraction=0.0
- @Published private(set) var recoverableCount=0
+ private let staging:USBStaging
+ private var request=USBRequestToken()
+ private var catalogGeneration=UUID()
+ @Published private(set) var batches:[USBStaging.Batch]=[]
+ @Published private(set) var recovering=false
+ var busy:Bool {downloading || recovering}
+ private func reloadBatches(){
+  let generation=UUID();catalogGeneration=generation
+  let storage=staging
+  Task { @MainActor [weak self] in
+   let list=await Task.detached(priority:.utility){storage.list()}.value
+   guard let self,self.catalogGeneration==generation else{return}
+   self.batches=list
+  }
+ }
  @Published var camera:ICCameraDevice?
  private let browser=ICDeviceBrowser()
  private var queue:[Item]=[]
@@ -44,13 +59,13 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  private var destination:URL?
  private var copied:[URL]=[]
  private var completion:(([URL])->Void)?
- func start(){browser.delegate=self;browser.browsedDeviceTypeMask=ICDeviceTypeMask(rawValue:ICDeviceTypeMask.camera.rawValue | ICDeviceLocationTypeMask.local.rawValue)!;browser.start()}
- func stop(){guard !downloading else{return};let c=camera;camera=nil;c?.requestCloseSession();items=[];selection=[];browser.stop();devices=[]}
- func connect(_ device:ICCameraDevice){if camera === device{return};camera?.requestCloseSession();items=[];selection=[];camera=device;device.delegate=self;status="A telefon tartalmának beolvasása. Oldd fel, és ha kéri, engedélyezd a hozzáférést.";device.requestOpenSession()}
+ func start(){reloadBatches();browser.delegate=self;browser.browsedDeviceTypeMask=ICDeviceTypeMask(rawValue:ICDeviceTypeMask.camera.rawValue | ICDeviceLocationTypeMask.local.rawValue)!;browser.start()}
+ func stop(){guard !busy else{return};request.cancel();catalogGeneration=UUID();let c=camera;camera=nil;c?.requestCloseSession();items=[];selection=[];browser.stop();devices=[]}
+ func connect(_ device:ICCameraDevice){if busy || camera === device{return};let prior=camera;camera=nil;prior?.requestCloseSession();items=[];selection=[];camera=device;device.delegate=self;status="A telefon tartalmának beolvasása. Oldd fel, és ha kéri, engedélyezd a hozzáférést.";device.requestOpenSession()}
  func deviceBrowser(_ browser:ICDeviceBrowser,didAdd device:ICDevice,moreComing:Bool){if let c=device as? ICCameraDevice, !devices.contains(where:{$0===c}){devices.append(c);status="Válaszd ki az eszközt."}}
  func deviceBrowser(_ browser:ICDeviceBrowser,didRemove device:ICDevice,moreGoing:Bool){devices.removeAll{$0===device};didRemove(device)}
  func didRemove(_ device:ICDevice){if camera===device{camera=nil;items=[];selection=[];fail("Az eszközt leválasztották. A már letöltött fájlok a helyi mappában megmaradtak.")}}
- func device(_ device:ICDevice,didOpenSessionWithError error:Error?){if let error,camera===device{status="Nem nyitható meg: "+error.localizedDescription}}
+ func device(_ device:ICDevice,didOpenSessionWithError error:Error?){if let error,camera===device{camera=nil;items=[];fail("Nem nyitható meg: "+error.localizedDescription)}}
  func device(_ device:ICDevice,didCloseSessionWithError error:Error?){if camera===device{camera=nil;items=[];selection=[];fail("Az eszközkapcsolat lezárult.")}}
  func deviceDidBecomeReady(withCompleteContentCatalog device:ICCameraDevice){update(device)}
  func cameraDevice(_ camera:ICCameraDevice,didAdd items:[ICCameraItem]){update(camera)}
@@ -61,7 +76,7 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
  func cameraDeviceDidChangeCapability(_ camera:ICCameraDevice){}
  func cameraDevice(_ camera:ICCameraDevice,didReceivePTPEvent eventData:Data){}
  func cameraDeviceDidRemoveAccessRestriction(_ device:ICDevice){if let c=device as? ICCameraDevice{update(c)}}
- func cameraDeviceDidEnableAccessRestriction(_ device:ICDevice){if camera===device{status="A telefon zárolva van. Oldd fel a folytatáshoz."}}
+ func cameraDeviceDidEnableAccessRestriction(_ device:ICDevice){if camera===device{items=[];fail("A telefon zárolva van. Oldd fel a folytatáshoz.")}}
  private func update(_ c:ICCameraDevice){
   guard camera===c,!downloading else{return}
   let old=Dictionary(items.map{(ObjectIdentifier($0.file),$0.id)},uniquingKeysWith:{first,_ in first})
@@ -71,8 +86,8 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
   }.sorted{($0.date ?? .distantPast)>($1.date ?? .distantPast)}
   status=items.isEmpty ? "Még nincs elérhető fájl. Ellenőrizd a feloldást és a kábelt.":"Jelöld ki a projekthez tartozó felvételeket és blokkfotókat."
  }
- func transfer(to folder:URL,onComplete:@escaping([URL])->Void){
-  guard !downloading,camera != nil else{return}
+ func transfer(onComplete:@escaping([URL])->Void){
+  guard !busy,camera != nil else{return}
   // Recheck the live catalog immediately before transfer. A button from an
   // earlier filter or a refreshed device list must never import hidden files.
   let term=query
@@ -85,56 +100,79 @@ final class DeviceImport:NSObject,ObservableObject,ICDeviceBrowserDelegate,ICCam
    status="A fájlméret nem ellenőrizhető. Válassz kevesebb fájlt.";queue=[];return
   }
   do{
-   try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-   let free=(try folder.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])).volumeAvailableCapacityForImportantUsage ?? 0
+   let project=staging.session.deletingLastPathComponent().deletingLastPathComponent()
+   let free=(try project.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])).volumeAvailableCapacityForImportantUsage ?? 0
    guard free>budget else{status="Nincs elég szabad hely a letöltéshez és ellenőrzött másolathoz.";return}
-  }catch{status=error.localizedDescription;return}
-  // Every attempt has its own staging tree, even when the device item IDs
-  // are reused. Earlier verified downloads remain intact after disconnect.
-  let attempt=folder.appendingPathComponent("attempt-"+UUID().uuidString,isDirectory:true)
-  do{try FileManager.default.createDirectory(at:attempt,withIntermediateDirectories:false)}catch{status=error.localizedDescription;return}
-  destination=attempt;completion=onComplete;copied=[];recoverableCount=0;downloading=true;next()
+   destination=try staging.begin()
+  }catch{status="Az USB-másolatok mappája nem érhető el. Ellenőrizd a tárhelyet és a hozzáférést.";return}
+  completion=onComplete;copied=[];downloading=true;next()
  }
  private func next(){
   guard let c=camera,let folder=destination else{fail("Nincs kapcsolat.");return}
-  guard !queue.isEmpty else{downloading=false;fraction=1;status="Letöltés kész. Az eredeti fájlok a telefonon maradtak.";let done=completion;completion=nil;recoverableCount=0;done?(copied);return}
+  guard !queue.isEmpty else{downloading=false;fraction=1;status="Letöltés kész. Az eredeti fájlok a telefonon maradtak.";let done=completion;completion=nil;destination=nil;done?(copied);return}
   let item=queue.removeFirst();active=item;fraction=0
   let safe=URL(fileURLWithPath:item.name).lastPathComponent
   let dir=folder.appendingPathComponent(item.id.uuidString,isDirectory:true)
   do{try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)}catch{fail(error.localizedDescription);return}
-  status="Letöltés: "+safe
-  c.requestDownloadFile(item.file,options:[.downloadsDirectoryURL:dir,.saveAsFilename:safe,.overwrite:false,.deleteAfterSuccessfulDownload:false],downloadDelegate:self,didDownloadSelector:#selector(downloaded(_:error:options:contextInfo:)),contextInfo:nil)
+  status="Másolás · \(copied.count + 1)/\(copied.count + 1 + queue.count) · "+safe
+  c.requestDownloadFile(item.file,options:[.downloadsDirectoryURL:dir,.saveAsFilename:safe,.overwrite:false,.deleteAfterSuccessfulDownload:false],downloadDelegate:self,didDownloadSelector:#selector(downloaded(_:error:options:contextInfo:)),contextInfo:request.begin())
  }
  @objc private func downloaded(_ file:ICCameraFile,error:Error?,options:[String:Any],contextInfo:UnsafeMutableRawPointer?){
-  guard downloading,let item=active,item.file===file,let folder=destination else{return}
+  guard downloading,let item=active,item.file===file,let folder=destination,request.consume(contextInfo) else{return}
   if let error{fail(error.localizedDescription);return}
   let dir=folder.appendingPathComponent(item.id.uuidString,isDirectory:true)
-  let name=(options["ICSavedFilename"] as? String) ?? URL(fileURLWithPath:item.name).lastPathComponent
-  guard name==URL(fileURLWithPath:name).lastPathComponent else{fail("Érvénytelen fájlnév.");return}
+  let name=(options["ICSavedFilename"] as? String) ?? item.name
+  guard name==item.name,MediaFilter.category(name)==item.category else{fail("Eltérő fájlnév érkezett. Ellenőrizd a kiválasztást.");return}
   let url=dir.appendingPathComponent(name)
-  guard let v=try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey]),v.isRegularFile==true,v.isSymbolicLink != true,Int64(v.fileSize ?? -1)==item.bytes else{fail("A letöltött fájl mérete eltér. Újrapróbálás szükséges.");return}
-  copied.append(url);active=nil;next()
+  let storage=staging,position=copied.count+1,total=position+queue.count,bytes=item.bytes
+  active=nil
+  status="Helyi másolat ellenőrzése · "+name
+  Task { @MainActor [weak self] in
+   let success=await Task.detached(priority:.userInitiated){
+    do{try storage.record(url,bytes:bytes,position:position,total:total);return true}catch{return false}
+   }.value
+   guard let self else{return}
+   // Disconnection can race the off-main checksum. A finished receipt is
+   // recoverable but cannot complete or advance a newer transfer.
+   guard self.downloading,self.destination==folder else{self.reloadBatches();return}
+   guard success else{self.fail("Nem sikerült ellenőrizni a másolatot. Az eredeti megmaradt. Próbáld újra.");return}
+   self.copied.append(url);self.next()
+  }
  }
- func didReceiveDownloadProgress(for file:ICCameraFile,downloadedBytes:off_t,maxBytes:off_t){if maxBytes>0{fraction=min(1,max(0,Double(downloadedBytes)/Double(maxBytes)))}}
- func recoverDownloaded(_ handler:([URL])->Void){
-  guard !downloading,!copied.isEmpty else{return}
-  let local=copied;copied=[];recoverableCount=0
-  handler(local)
+ func didReceiveDownloadProgress(for file:ICCameraFile,downloadedBytes:off_t,maxBytes:off_t){
+  if downloading,active?.file===file,maxBytes>0{fraction=min(1,max(0,Double(downloadedBytes)/Double(maxBytes)))}
  }
- private func fail(_ message:String){downloading=false;active=nil;queue=[];completion=nil;recoverableCount=copied.count;status=message}
+ func recoverDownloaded(_ batch:USBStaging.Batch,_ handler:@escaping([URL])->Void){
+  guard !busy else{return}
+  recovering=true
+  let storage=staging
+  Task { @MainActor [weak self] in
+   let local=await Task.detached(priority:.userInitiated){try? storage.recover(batch)}.value
+   guard let self else{return}
+   self.recovering=false
+   guard let local else{
+    self.status="A mentett másolat hiányzik vagy megváltozott. Nem jelöltem ki fájlt. Másold át újra az eszközről."
+    self.reloadBatches()
+    return
+   }
+   handler(local)
+  }
+ }
+ private func fail(_ message:String){
+  request.cancel();downloading=false;destination=nil;active=nil;queue=[];completion=nil;status=message
+  reloadBatches()
+ }
 }
 
 struct DeviceImportView: View {
     @StateObject private var model: DeviceImport
-    let folder: URL
     let onImport: ([URL]) -> Void
     let onClose: () -> Void
 
     init(folder: URL, initialKind: String = "all", onImport: @escaping ([URL]) -> Void, onClose: @escaping () -> Void) {
-        self.folder = folder
         self.onImport = onImport
         self.onClose = onClose
-        _model = StateObject(wrappedValue: DeviceImport(initialKind: initialKind))
+        _model = StateObject(wrappedValue: DeviceImport(initialKind: initialKind, folder: folder))
     }
 
     private var filters: some View {
@@ -154,7 +192,7 @@ struct DeviceImportView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(StudioPalette.paper, in: RoundedRectangle(cornerRadius: 8))
-        }.disabled(model.downloading)
+        }.disabled(model.busy)
     }
 
     private func row(_ item: DeviceImport.Item) -> some View {
@@ -200,14 +238,14 @@ struct DeviceImportView: View {
                 Spacer()
                 Text("A szűrésből kieső fájlok kijelölése megszűnik.").font(.caption).foregroundStyle(.secondary)
             }
-        }.disabled(model.downloading)
+        }.disabled(model.busy)
     }
 
     var body: some View {
         let ids = model.visibleIDs
         VStack(alignment: .leading, spacing: 12) {
             Label("Importálás USB-kábelen", systemImage: "cable.connector").font(.title2.bold())
-            Text("Közvetlen másolás a Macre, iCloud nélkül. Az eredetik az eszközön maradnak.")
+            Text("Az eredeti a telefonon marad. A fájlméretet és a helyi másolat lenyomatát ellenőrizzük.")
                 .font(.callout).foregroundStyle(.secondary)
             if !model.devices.isEmpty {
                 ScrollView(.horizontal) {
@@ -215,7 +253,7 @@ struct DeviceImportView: View {
                         ForEach(model.devices, id: \.self) { camera in
                             Button((model.camera === camera ? "✓ " : "") + (camera.name ?? "Csatlakoztatott kamera")) {
                                 model.connect(camera)
-                            }.disabled(model.downloading)
+                            }.disabled(model.busy)
                         }
                     }
                 }.fixedSize(horizontal: false, vertical: true)
@@ -224,25 +262,35 @@ struct DeviceImportView: View {
             filters
             if !model.items.isEmpty { catalog(model.visible, ids: ids) }
             if model.downloading { ProgressView(value: model.fraction) }
-            if !model.downloading && model.recoverableCount > 0 {
-                Text("\(model.recoverableCount) fájl a megszakítás előtt megérkezett. Ezeket külön is importálhatod.")
-                    .foregroundStyle(.secondary)
-                Button("Már letöltött fájlok importálása") {
-                    model.recoverDownloaded { urls in model.stop(); onImport(urls) }
+            if model.recovering {
+                ProgressView("Helyi másolatok ellenőrzése…").controlSize(.small)
+            } else if !model.downloading && !model.batches.isEmpty {
+                HStack {
+                    Menu("Korábbi USB-másolatok") {
+                        ForEach(model.batches) { batch in
+                            let date = batch.date.formatted(date: .numeric, time: .standard)
+                            let label = batch.receipts.first.map { "\(date) · \(batch.receipts.count)/\($0.total) fájl · \($0.name)" } ?? date
+                            Button(label) {
+                                model.recoverDownloaded(batch) { urls in model.stop(); onImport(urls) }
+                            }
+                        }
+                    }.fixedSize()
+                    Text("Az ellenőrzött fájlokat a kijelöléshez adhatod, telefon nélkül is.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Divider()
             HStack {
-                Button("Bezárás") { model.stop(); onClose() }.keyboardShortcut(.cancelAction).disabled(model.downloading)
+                Button("Bezárás") { model.stop(); onClose() }.keyboardShortcut(.cancelAction).disabled(model.busy)
                 Spacer()
                 Button("Kijelölt fájlok átmásolása") {
-                    model.transfer(to: folder) { urls in model.stop(); onImport(urls) }
+                    model.transfer { urls in model.stop(); onImport(urls) }
                 }.buttonStyle(.borderedProminent)
-                    .disabled(model.downloading || model.selection.isEmpty || !model.selection.isSubset(of: ids))
+                    .disabled(model.busy || model.selection.isEmpty || !model.selection.isSubset(of: ids))
             }
         }
         .padding(20).frame(width: 660).background(StudioPalette.canvas).tint(StudioPalette.rose)
         .onAppear { model.start() }.onDisappear { model.stop() }
-        .interactiveDismissDisabled(model.downloading)
+        .interactiveDismissDisabled(model.busy)
     }
 }

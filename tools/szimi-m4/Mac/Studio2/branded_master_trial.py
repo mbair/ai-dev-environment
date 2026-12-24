@@ -5,7 +5,7 @@ Reuse the exact reviewed audio and SRT, no additional music generation.
 import json,os,shutil,time,uuid
 import engine as e
 import master_plan as m
-from export_trial import PROFILE,frame_info,packet_grid
+from export_trial import PROFILE,current_export,frame_info,packet_grid
 from trial_approval import require
 from price_timeline import current
 
@@ -17,7 +17,7 @@ def exact_review(p,s,revision):
     review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==revision and x["key"]==proposal["key"]),None)
     if not review or review.get("alphaAuditPassed") is not True:raise ValueError("Előbb az ellenőrzött grafikai rétegekkel készült arculati előzetes szükséges.")
     approval=require(p,s,revision,PROFILE)
-    body=next((x for x in reversed(s.get("trialExports",[])) if x["revision"]==revision and x["approval"]==approval),None)
+    body=next((x for x in reversed(s.get("trialExports",[])) if x["revision"]==revision and x["approval"]==approval and current_export(x)),None)
     if not body:raise ValueError("Előbb az eredeti forrásokból készült rövid 4K-próba szükséges.")
     for x in (review,body):
         for kind in ("video","subtitle"):
@@ -210,7 +210,7 @@ def run(p,s,revision,confirmation,resume_job=None):
         metrics=dict(**section_metrics,reusedEncoding=prior is not None,bytes=target.stat().st_size,subtitleCount=count,processingFps=round(plan["frames"]/seconds,2),audioAudit=audio_audit,technicalOnly=True,revision=revision,frames=plan["frames"],seconds=seconds,uniqueClips=plan["uniqueClips"],cachedClips=hits,avDifference=diff,bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"])
         e.atomic(folder/"measure.json",metrics)
         j["outputs"]=[dict(path=str(x.relative_to(p)),sha256=e.digest(x)) for x in (target,subtitle,folder/"measure.json")]
-        s.setdefault("brandMasters",[]).append(dict(revision=revision,key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,audioAudit=audio_audit,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))
+        s.setdefault("brandMasters",[]).append(dict(revision=revision,exportSchema=PROFILE["schema"],key=review["key"],video=str(target.relative_to(p)),subtitle=str(subtitle.relative_to(p)),videoHash=e.digest(target),subtitleHash=e.digest(subtitle),bodyHash=body["videoHash"],reviewVideoHash=review["videoHash"],seconds=seconds,technicalOnly=True,audioAudit=audio_audit,alphaAuditPassed=True,alphaProfile=ALPHA_PROFILE,graphicHashes=graphic_hashes(files)))
         e.progress(p,s,j,"Arculatos 4K technikai próba ellenőrizve",total,total)
         return "Arculatos 4K próba elkészült. Fejlesztői vízjel, nem publikálható."
     e.task(p,s,"brand-master-trial",dict(request=request,attempt=uuid.uuid4().hex),work)

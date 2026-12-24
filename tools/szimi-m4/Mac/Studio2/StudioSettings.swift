@@ -433,8 +433,9 @@ struct StudioSettings: View {
             if status != true {
                 Text(status == nil ? "Nem ismert":failure).font(.caption).foregroundStyle(rose)
             }
-        }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
-         .accessibilityValue(status == true ? "Elérhető":"")
+        }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.ignore)
+         .accessibilityLabel(title)
+         .accessibilityValue(status == true ? "Elérhető" : (status == nil ? "Nem ismert" : failure))
     }
     private func bytes(_ value:Int64) -> String {
         ByteCountFormatter.string(fromByteCount:value,countStyle:.file)
@@ -476,7 +477,7 @@ struct StudioSettings: View {
                         check("Remotion és Node",h.remotion)
                         check("Chrome",h.chromium)
                         check("Projektmappa",h.projectsReady,failure:"Nem írható")
-                    }
+                    }.accessibilityElement(children:.contain)
                 }
                 note("A beszéd és a blokkfotók feldolgozása a Macen történik. Ezen a lapon nincs felhős AI-hívás.","lock")
             } else {
@@ -535,14 +536,8 @@ struct StudioSettings: View {
                 let logs = projects.deletingLastPathComponent().appendingPathComponent("logs")
                 if FileManager.default.fileExists(atPath:logs.path) { folder("Naplók","doc.text",logs) }
                 Spacer()
-                Button("Eredeti Studio megnyitása") {
-                    let app = root.appendingPathComponent("Szimi Studio.app")
-                    if !NSWorkspace.shared.open(app) { form.problem = "Az eredeti Studio nem található a telepítési mappában." }
-                }
             }
-            Text("Az eredeti alkalmazás külön nyílik meg. A tesztprojektek és a beállításaik itt maradnak.")
-                .font(.system(size:13)).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
         }
-        note("A helyi munkás feldolgozás közben védi a Macet az üresjárati elalvástól. A fedelet hagyd nyitva.","moon.zzz")
+        note("Feldolgozás közben a kijelző elsötétülhet, a Mac ébren marad. Hagyd nyitva a fedelet.","moon.zzz")
     }
 }

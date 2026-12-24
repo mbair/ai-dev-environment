@@ -6,8 +6,17 @@ class Metadata(unittest.TestCase):
   p=m.propose({"title":"Teszt"}, {"id":1,"duration":60})
   self.assertEqual(p["title"],"Teszt");self.assertEqual(p["description"],"");self.assertEqual(p["chapters"],"")
  def test_evidence(self):
-  r={"id":1,"duration":65};rows=[dict(id=str(i),name=n,store="Teszt",verified=True) for i,n in enumerate(("Tej","Kenyér"))]
-  s={"title":"Haul","receiptRows":rows,"priceEvents":[dict(revision=1,rowID=x["id"],rowHash=e.fingerprint(x),verified=True,name=x["name"],store=x["store"],startMs=(i+1)*20000) for i,x in enumerate(rows)]}
+  r={"id":1,"duration":65}
+  rows=[dict(id=str(i),name=n,store="Teszt",verified=True,kind="product",paid="100",quantity="1",unit="db",
+             evidence=dict(asset="photo",index=i,y=.2+i*.1,raw=n,scan="scan")) for i,n in enumerate(("Tej","Kenyér"))]
+  s=dict(title="Haul",receiptRows=rows,priceEvents=[],decisions=[],activeRevision=1,revisions=[r])
+  for i,row in enumerate(rows):
+   start=(i+1)*20000
+   event=dict(id=e.fingerprint(dict(revision=1,row=row["id"],start=start,end=start+5000)),
+              revision=1,rowID=row["id"],rowHash=e.fingerprint(row),verified=True,name=row["name"],
+              store=row["store"],unit=row["unit"],unitPrice="100",startMs=start,endMs=start+5000)
+   s["priceEvents"].append(event)
+   s["decisions"].append(dict(kind="priceLink",event=event.copy()))
   p=m.propose(s,r);self.assertEqual(p["chapters"],"0:00 Bevezetés\n0:20 Tej\n0:40 Kenyér")
   self.assertEqual(len(p["titleAlternatives"]),3)
   b=dict(duration=4500,introFrames=300,hookFrames=300,teaser=True)

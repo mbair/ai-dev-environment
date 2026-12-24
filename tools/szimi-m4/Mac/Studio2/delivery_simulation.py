@@ -3,6 +3,7 @@ No real channel, credentials, Google client, media upload or network.
 """
 import engine as e
 import delivery_trial as d
+from export_trial import current_export
 
 TARGET="STUDIO2-LOCAL-MOCK"
 CHECKS={"quality4K":True,"rights":True,"monetization":True,"adSuitability":True}
@@ -42,6 +43,14 @@ class LocalMock:
         remote=self.status(video)
         return remote.get("captionID") if remote["key"]==key else None
 
+def matching_master(s,r,proposal):
+    if not proposal:return None
+    matching=[x for x in reversed(s.get("brandMasters",[])) if x["revision"]==r["id"] and x["key"]==proposal["key"]]
+    if not matching:return None
+    for master in matching:
+        if current_export(master):return master
+    raise ValueError("A korábbi 4K-próba másik exportprofillal készült. Készíts új 4K-próbát.")
+
 def exact_package(s,r,p=None):
     # Synthetic manifest: hashes bind the rehearsal to the local draft version and metadata,
     # never mark a technical preview as an actual uploadable master.
@@ -49,7 +58,7 @@ def exact_package(s,r,p=None):
     # A rehearsal with an available master is bound to the exact files, even though
     # the mock still never receives their bytes. Older rehearsal-only projects are supported.
     proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),None)
-    master=next((x for x in reversed(s.get("brandMasters",[])) if x["revision"]==r["id"] and proposal and x["key"]==proposal["key"]),None)
+    master=matching_master(s,r,proposal)
     if proposal:
         review=next((x for x in reversed(s.get("brandReviews",[])) if x["revision"]==r["id"] and x["key"]==proposal["key"]),None)
         if not review or review.get("alphaAuditPassed") is not True or not master or master.get("alphaAuditPassed") is not True or not review.get("videoHash") or master.get("reviewVideoHash")!=review["videoHash"]:
@@ -90,7 +99,7 @@ def selection_binding(s,r):
     """Cheap UI identity only; exact_package still rehashes the real files."""
     package=next((x for x in reversed(s.get("packages",[])) if x["revision"]==r["id"]),{})
     proposal=next((x for x in reversed(s.get("brandProposals",[])) if x["revision"]==r["id"] and not x.get("stale")),{})
-    master=next((x for x in reversed(s.get("brandMasters",[])) if x["revision"]==r["id"] and proposal and x["key"]==proposal["key"]),{})
+    master=matching_master(s,r,proposal) or {}
     return dict(project=s["id"],revision=r["id"],inputHash=r.get("inputHash"),packageID=package.get("id"),brandKey=proposal.get("key"),
                 masterVideoHash=master.get("videoHash"),masterSubtitleHash=master.get("subtitleHash"),reviewVideoHash=master.get("reviewVideoHash"))
 

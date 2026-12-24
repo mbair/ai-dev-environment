@@ -18,12 +18,21 @@ class ReviewBrand(unittest.TestCase):
   self.assertEqual(p["priceCount"],0);self.assertEqual(p["props"]["overhead"],[])
   self.assertTrue(p["technicalOnly"]);self.assertEqual(p["ctaCount"],3)
  def test_verified_price_mapping(self):
-  row={"id":"a","verified":True,"name":"Teszt","store":"TESZT","paid":"101","quantity":"2","unit":"db","kind":"product"}
+  row={"id":"a","verified":True,"name":"Teszt","store":"TESZT","paid":"101","quantity":"2","unit":"db","kind":"product","evidence":dict(asset="photo",index=0,raw="Teszt",y=.2,scan="scan")}
   self.s["receiptRows"]=[row]
-  self.s["priceEvents"]=[dict(revision=1,rowID="a",rowHash=e.fingerprint(row),name="Teszt",store="TESZT",unit="db",unitPrice="50.50",verified=True,startMs=20000,endMs=26000)]
+  self.s.update(revisions=[self.r],activeRevision=1)
+  self.s["priceEvents"]=[dict(id=e.fingerprint(dict(revision=1,row="a",start=20000,end=26000)),revision=1,rowID="a",rowHash=e.fingerprint(row),name="Teszt",store="TESZT",unit="db",unitPrice="50.50",verified=True,startMs=20000,endMs=26000)]
+  self.s["decisions"]=[dict(kind="priceLink",event=self.s["priceEvents"][0].copy())]
   p=plan(self.s,self.r,self.text)["props"];c=p["prices"][0]
   self.assertEqual(c["from"],1500);self.assertEqual(c["price"],"50,50 Ft")
   self.assertFalse(any(intersects((f,f+360),(c["from"],c["from"]+c["duration"])) for f in p["ctas"]))
+  event=self.s["priceEvents"][0]
+  for key,bad in (("unit","kg"),("name","Másik"),("store","Másik"),("unitPrice","100")):
+   self.s["priceEvents"]=[dict(event,**{key:bad})]
+   result=plan(self.s,self.r,self.text)
+   self.assertEqual(result["props"]["prices"],[])
+   self.assertTrue(any("Ellenőrizd a blokkot" in x for x in result["warnings"]))
+  self.s["priceEvents"]=[event]
   row["paid"]="102";self.assertEqual(plan(self.s,self.r,self.text)["priceCount"],0)
  def test_real_teaser_from_evidence(self):
   from brand_trial import teaser_srt

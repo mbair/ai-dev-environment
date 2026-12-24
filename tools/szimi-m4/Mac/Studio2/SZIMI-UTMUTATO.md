@@ -38,13 +38,22 @@ Jobbra fent kattints a fogaskerékre, vagy nyomd meg a ⌘ és a vessző billent
 | Feliratok | A mondatok követése, az időkód és a betűméret. Az előzetes mellett szóra és időpontra is kereshetsz. |
 | YouTube | Csatorna ellenőrzése külön kérésre. A Haul-adatlap mezőkben vagy egyben nyitható meg. A saját elköszönést és hashtageket a szerkesztőben külön gomb illeszti a meglévő szöveg után. |
 | Mac és tárhely | A szabad tárhely és a helyi eszközök elérhetősége. A zöld jelzés nem teljesítménymérés. |
-| Haladó | Fejlesztői próbák tesztprojekten, a naplók és a korábbi Studio elérése. |
+| Haladó | Helyi próbák indítása tesztprojekten, tesztmappák és naplók megnyitása. |
 
 Ha két kamerával dolgozol, a főhangot mindig a felvétel alapján válaszd ki. A nyilatkozatok, a jogok és az éles műveletek jóváhagyása nem menthető alapértékként. A csatornaellenőrzés önmagában nem igazolja a feltöltési csomagot vagy a bevételszerzést.
 
-Az USB-listában névre is kereshetsz. A szűrőváltáskor elrejtett tételek kikerülnek a kijelölésből. Ellenőrizd a darabszámot és a méretet a másolás előtt. Ha a helyi fájloknál más szűrőt választasz, az csak a következő hozzáadásra vonatkozik. A már kiválasztott fájlok külön látszanak, a mínusz gombbal veheted ki őket a listából.
+### Így válogathatsz a felvételekből
 
-Ha két bordó S ikont látsz a Dockon, vidd föléjük a mutatót. A **Szimi Studio 2** nevűt nyisd meg. Az új változatban a felső sorban öt lépés van. A fogaskerékkel vagy a ⌘ és a vessző együttes lenyomásával nyithatod meg a Beállításokat. A beállítások bal alsó sarkában látható a verzió készítési ideje. Az első Szimi Studiót a **Haladó** lapon találod.
+- Húzd a **Felvételek** lapra a fájlokat vagy a mappát, vagy kattints a **Hozzáadás** gombra. A szem ikonnal gyorsan belenézhetsz egy fájlba.
+- Kattints a fájl sorára, hogy kihagyd. Egy újabb kattintással visszakerül. A csoport gombja csak a szűrőben látható tételeket érinti. A **Kihagyva** szűrővel nézheted át a kimaradókat. A **Visszavonás** az utolsó módosítást vonja vissza.
+- Régi Haul esetén az **Új projekt a kijelöltekből** gomb a kiválasztott nyersanyaggal indít külön munkát. A korábbi vágás, a kész 4K videó és az adatlap az eredeti projektben marad. A kijelölés önmagában semmit sem töröl. Kilépés előtt indítsd el az importot, ha meg szeretnéd őrizni a válogatást.
+- Az új projektnél az **USB** gombbal olvashatod be a telefont. Régi Haulnál a hárompontos menüben indíthatsz hozzá új projektet. Ha a kábel kicsúszott, a **Korábbi USB-másolatok** menüben keresd a teljesen átmásolt fájlokat.
+
+### Jelenet és vágás
+
+A **Jelenetek** menü az adott változatban elérhető fejezetekre, vágásokra és grafikákra ugrik. Az idővonalon kattintással vagy húzással is kereshetsz. Új próbaprojektben jelölj ki egy mondatot, vagy állj a kivágás kezdetére. Állítsd be a két szélt, nézd meg az **Eredeti rész** és a **Vágás után** mintát. Az érintett feliratokat, ismétléseket és árkártyákat is ellenőrizd. Csak a **Kivágás új változatba** gomb indítja a vágást.
+
+Ha két bordó S ikont látsz a Dockon, vidd föléjük a mutatót. A **Szimi Studio 2** nevűt nyisd meg. Az új változatban a felső sorban öt lépés van. A fogaskerékkel vagy a ⌘ és a vessző együttes lenyomásával nyithatod meg a Beállításokat. A beállítások bal alsó sarkában látható a verzió készítési ideje.
 
 ### A használati próba célja
 Egy új felvétellel, magyarázat nélkül járd végig a felvételektől az előzetesig. Külön mérjük az aktív kezelési időt, a segítségkéréseket és a félreértéseket. Mondd el saját szavaiddal, melyik fájl van a Macen, mit jelent a privát és mit a nyilvános állapot. Adj 1–5 értékelést és egy konkrét javítási ötletet. Nem kell az éles feltöltést kipróbálnod.

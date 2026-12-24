@@ -73,6 +73,7 @@ private final class FileListState:ObservableObject{
  @Published var error=""
 }
 struct ProjectFiles:View {
+ @ObservedObject var model:StudioModel
  let project:URL
  let cut:LegacyCut?
  let versions:[LegacyCut]
@@ -87,7 +88,7 @@ struct ProjectFiles:View {
      if !file.label.isEmpty{Text(file.label).font(.caption).foregroundStyle(.secondary)}
      Button(file.url.lastPathComponent){
       if !NSWorkspace.shared.open(file.url){state.error="Nem sikerült megnyitni a fájlt."}
-     }.buttonStyle(.link).lineLimit(1).truncationMode(.middle).help(file.url.lastPathComponent).disabled(file.bytes==nil)
+     }.buttonStyle(.plain).foregroundStyle(StudioPalette.rose).lineLimit(1).truncationMode(.middle).help(file.url.lastPathComponent).disabled(file.bytes==nil)
      Spacer(minLength:2)
      if let n=file.bytes{
       Text(ByteCountFormatter.string(fromByteCount:Int64(n),countStyle:.file)).font(.caption).foregroundStyle(.secondary)
@@ -100,7 +101,7 @@ struct ProjectFiles:View {
  var body:some View {
   VStack(alignment:.leading,spacing:10){
    HStack{
-    Label("Projektfájlok",systemImage:"folder").font(.headline)
+    Label("Felvételek és képek",systemImage:"photo.stack").font(.headline)
     if let c=cut{
      Picker("Változat",selection:Binding(get:{c.id},set:{id in if let next=versions.first(where:{$0.id==id}){select(next)}})){
       ForEach(versions){v in Text("v\(v.id)"+(v==versions.first ? " · legfrissebb":"")).tag(v.id)}
@@ -115,21 +116,25 @@ struct ProjectFiles:View {
     if !data.warnings.isEmpty{Text("Nem olvasható: "+data.warnings.joined(separator:", "))}
     HStack(alignment:.top,spacing:12){
      VStack(alignment:.leading,spacing:8){
-      Text("Eredeti felvételek és képek").font(.subheadline.bold())
-      if data.sources.isEmpty{Text("Nem találtam forrásfájlt a szokásos mappákban.")}
-      ForEach(data.sources){g in group(g)}
+      SourceBoard(model:model)
      }.frame(maxWidth:.infinity,alignment:.leading)
      VStack(alignment:.leading,spacing:8){
-      Text(cut.map{"v\($0.id) · Videók és kísérőfájlok"} ?? "Nincs előzetes").font(.subheadline.bold())
+      Text(cut.map{"v\($0.id) · Elkészült fájlok"} ?? "Nincs előzetes").font(.headline)
       ForEach(data.outputs){g in group(g)}
-     }.frame(maxWidth:.infinity,alignment:.leading)
+     }.frame(minWidth:300,idealWidth:355,maxWidth:420,alignment:.leading)
     }
    }else{ProgressView("Fájlok beolvasása…")}
   }.task(id:state.refresh){
    state.error=""
    let dir=project,version=cut
    let data=await Task.detached{ProjectInventory.scan(dir,version)}.value
-   if !Task.isCancelled{state.inventory=data}
+   if !Task.isCancelled,model.legacyURL==dir,model.cut==version{
+    model.showOriginals(data.sources.flatMap{group in group.files.map{file in
+     SourceMaterial(url:file.url,name:file.url.lastPathComponent,section:group.id,
+                    bytes:file.bytes.map(Int64.init),pending:false)
+    }})
+    state.inventory=data
+   }
   }
  }
 }
@@ -151,6 +156,11 @@ struct HaulProgress:Equatable,Sendable {
  var metadata:Bool{sheet != nil && metadataIssue==nil}
  var metadataFile:URL{sheet?.edited == true ? cut.metadataStore.draft:cut.metadataStore.original}
  let stamp:[String]
+ let planStamp:String
+ func playbackStamp(final:Bool)->[String] {
+  let index=final ? 2:0
+  return [stamp[index],stamp[index+1],planStamp]
+ }
  var packagePresent:Bool{final && finalSubtitles && image && metadata}
 
  static func read(_ c:LegacyCut?,previous:Self?) async -> Self? {
@@ -164,19 +174,21 @@ struct HaulProgress:Equatable,Sendable {
   catch{sheet=nil;readError=error.localizedDescription}
   let urls=[c.url,c.subtitle,c.final,c.finalSrt,c.thumbnail]
   let dir=c.project.resolvingSymlinksInPath().path+"/"
-  var stamp=urls.map{url -> String in
+  func identity(_ url:URL) -> String {
    guard url.resolvingSymlinksInPath().path.hasPrefix(dir),
          let a=try? FileManager.default.attributesOfItem(atPath:url.path),
          a[.type] as? FileAttributeType == .typeRegular,
          let n=a[.size] as? NSNumber,n.int64Value>0,
          let modified=a[.modificationDate] as? Date else{return ""}
-   return "\(n)-\(modified.timeIntervalSince1970)"
+   return "\(a[.systemFileNumber] ?? 0)-\(n)-\(modified.timeIntervalSince1970)"
   }
+  var stamp=urls.map(identity)
+  let planStamp=identity(ReviewMark.planURL(project:c.project,version:c.id))
   // Detect same-size edits as well as a switch from the original to a local copy.
   let savedText=sheet?.text ?? ""
   let digest=SHA256.hash(data:Data(savedText.utf8)).map{String(format:"%02x",$0)}.joined()
   stamp.append(readError ?? ((sheet?.edited == true ? "draft-":"original-")+digest))
-  if let old=previous,old.cut==c,old.stamp==stamp,old.sheet==sheet,old.videos==videos,old.photos==files.count-videos{return old}
+  if let old=previous,old.cut==c,old.stamp==stamp,old.planStamp==planStamp,old.sheet==sheet,old.videos==videos,old.photos==files.count-videos{return old}
   var valid=false,seconds=0.0
   if !stamp[2].isEmpty{
    let movie=AVURLAsset(url:c.final)
@@ -189,7 +201,7 @@ struct HaulProgress:Equatable,Sendable {
    }
   }
   let issue=readError ?? EditMetadata(savedText).issue(duration:seconds>0 ? seconds:nil)
-  return Self(cut:c,videos:videos,photos:files.count-videos,preview:!stamp[0].isEmpty,subtitles:!stamp[1].isEmpty,final:valid,seconds:seconds,finalSubtitles:!stamp[3].isEmpty,image:!stamp[4].isEmpty,sheet:sheet,metadataIssue:issue,stamp:stamp)
+  return Self(cut:c,videos:videos,photos:files.count-videos,preview:!stamp[0].isEmpty,subtitles:!stamp[1].isEmpty,final:valid,seconds:seconds,finalSubtitles:!stamp[3].isEmpty,image:!stamp[4].isEmpty,sheet:sheet,metadataIssue:issue,stamp:stamp,planStamp:planStamp)
  }
 }
 

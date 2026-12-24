@@ -61,7 +61,7 @@ def plan(s,r,text):
     warnings=["Ez szerkesztési javaslat, nem tartalmi jóváhagyás."]
     preroll=preroll_candidate(rows)
     if preroll:warnings.append("A köszöntés előtt kamerabeállításra utaló beszédet találtam. Nézd meg a javasolt kivágást; automatikusan nem alkalmazom.")
-    if len(live)!=len(current):warnings.append("Megváltozott blokkár: az elavult kártyát kihagytam.")
+    if len(live)!=len(current):warnings.append("A hibás, többszörös vagy elavult árkártyákat kihagytam. Ellenőrizd a blokkot és jelöld ki újra a termékek jeleneteit.")
     if not live:warnings.append("Nincs ellenőrzött termék-jelenet kapcsolat; nem jelenik meg kitalált ár.")
     spans=[(frame(x["startMs"]),frame(x["endMs"])) for x in live]
     # Strong, complete sentence with a shopping-specific question/amount is preferred.

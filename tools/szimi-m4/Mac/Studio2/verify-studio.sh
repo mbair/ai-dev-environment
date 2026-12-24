@@ -5,6 +5,7 @@ py="$PWD/.hang/bin/python"
 "$py" Mac/Studio2/test_engine.py
 "$py" Mac/Studio2/test_restore.py
 "$py" Mac/Studio2/test_verify_dock.py
+"$py" Mac/Studio2/test_legacy_reference.py
 "$py" Mac/Studio2/test_source_catalog.py
 "$py" Mac/Studio2/test_asr_checkpoint.py
 "$py" Mac/Studio2/test_editorial.py
@@ -48,12 +49,19 @@ swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-
 "$scene_tmp/edit-metadata"
 swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Studio2/MetadataStore.swift Mac/Studio2/test-metadata-store.swift -o "$scene_tmp/metadata-store"
 "$scene_tmp/metadata-store"
-for suite in studio-preferences studio-options studio-health media-filter legacy-previews; do
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Scenes.swift Mac/Studio2/PublishMetadata.swift Mac/Studio2/ReviewTimeline.swift Mac/Studio2/test-review-timeline.swift -o "$scene_tmp/timeline-test"
+"$scene_tmp/timeline-test"
+swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" Mac/Studio2/CutImpact.swift Mac/Studio2/test-cut-impact.swift -o "$scene_tmp/cut-test"
+# A silent local test pattern exercises AVFoundation without access to user footage.
+.local/bin/ffmpeg -nostdin -loglevel error -n -f lavfi -i color=gray:size=64x64:r=30:duration=6 -an -c:v libx264 -pix_fmt yuv420p "$scene_tmp/chart.mp4"
+"$scene_tmp/cut-test" "$scene_tmp/chart.mp4"
+for suite in studio-preferences studio-options studio-health media-filter source-selection legacy-previews; do
   case "$suite" in
     studio-preferences) sources=(StudioPreferences) ;;
     studio-options) sources=(StudioPreferences StudioOptions) ;;
     studio-health) sources=(StudioHealth) ;;
     media-filter) sources=(MediaFilter) ;;
+    source-selection) sources=(MediaFilter SourceSelection) ;;
     legacy-previews) sources=(LegacyPreviews) ;;
   esac
   files=()
@@ -61,4 +69,14 @@ for suite in studio-preferences studio-options studio-health media-filter legacy
   swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-cache-path "$scene_tmp/modules" "${files[@]}" "Mac/Studio2/test-$suite.swift" -o "$scene_tmp/$suite"
   "$scene_tmp/$suite"
 done
+"$py" Mac/Studio2/test_usb_bridge.py "$scene_tmp/media-filter" "$scene_tmp/chart.mp4"
+bash Mac/Studio2/test-source-workflow.sh
+if [[ "$#" -eq 3 && "$1" == "--legacy-v5" ]]; then
+  "$py" Mac/Studio2/verify_legacy_reference.py "$2" "$3"
+elif [[ "$#" -eq 0 ]]; then
+  echo "G9 H kihagyva. Helyi v5 összehasonlításhoz add meg a --legacy-v5 kapcsolót, a projektet és az eredeti referenciafájlt."
+else
+  echo "Használat: bash Mac/verify-studio.sh [--legacy-v5 PROJEKT REFERENCIA]" >&2
+  exit 2
+fi
 echo "Offline tesztek sikeresek. Külön natív próbák: test_worker.py (MLX/VideoToolbox/Vision/Chromium, izolált projekt), test-scenes.sh (régi AVPlayer/UI), ImageCaptureCore és élő eszközök."

@@ -21,7 +21,9 @@ def interval(spans,start,end):
     return result
 
 def make_switch(p,s,plan,camera,start,end):
-    ranges=interval(plan["spans"],start,end)
+    # Picture decisions are attached to source time. A montage can refer to
+    # a chosen piece more than once, yet its switch must be stored only once.
+    ranges=e.merged_ranges(interval(plan["spans"],start,end))
     old=plan.get("pictureSwitches",[])
     # Replace only the explicitly selected time. Preserve non-overlapping decisions.
     retained=[]
@@ -45,6 +47,21 @@ def retained_switches(plan,spans):
             for a,b in kept if max(lo,a)<min(hi,b)]
 
 def validate(p,s,plan):
+    # Reject an inconsistent edit before looking at either camera. Both are
+    # indexed in reference time; repeated spans are legal, excluded ones never are.
+    spans,excluded=plan.get("spans"),plan.get("excluded",[])
+    for ranges in (spans,excluded):
+        if not isinstance(ranges,(list,tuple)) or any(
+                not isinstance(pair,(list,tuple)) or len(pair)!=2 or
+                any(type(x) is not int for x in pair) or not 0<=pair[0]<pair[1]
+                for pair in ranges):
+            raise ValueError("Érvénytelen forrásidővonal.")
+    if not spans:raise ValueError("Üres forrásidővonal.")
+    removed=e.merged_ranges(excluded);cursor=0
+    for start,end in e.merged_ranges(spans):
+        while cursor<len(removed) and removed[cursor][1]<=start:cursor+=1
+        if cursor<len(removed) and removed[cursor][0]<end:
+            raise ValueError("A vágás kizárt képkockát tartalmaz. Ellenőrizd a kivágott szakaszokat.")
     entries=plan.get("pictureSwitches",[]);assets={}
     previous=-1
     for item in entries:
@@ -93,8 +110,18 @@ def frame_chunks(plan,fps,limit=5000):
             if frames>0:yield a,end,frames,asset,ratio,offset
             elapsed+=end-a;a=end
 
-def video_filter(width,height,fps,ratio):
-    return (f"setpts={ratio:.12f}*(PTS-STARTPTS),scale={width}:{height}:force_original_aspect_ratio=decrease,"
+def video_filter(width,height,fps,ratio,duration_ms):
+    if type(duration_ms) is not int or duration_ms<=0 or not .995<=ratio<=1.005:
+        raise ValueError("Érvénytelen képszakasz.")
+    # -ss keeps the first retained timestamp relative to the requested seek.
+    # Enforce the half-open interval BEFORE rebasing PTS, otherwise the first
+    # excluded frame can fill a rounding gap. Offset cancels in the duration.
+    # Give scale/fps finite lookahead even for one retained frame. A duration
+    # alone is unreliable when the upstream frame rate is unspecified. Both
+    # clone pads operate after trim and -frames:v bounds the output exactly.
+    return (f"settb=AVTB,trim=start=0:end={duration_ms/1000/ratio:.9f},"
+            f"setpts={ratio:.12f}*(PTS-STARTPTS),tpad=stop_mode=clone:stop=3,"
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},tpad=stop_mode=clone:stop_duration=0.1,format=yuv420p")
 
 def audio_graph(spans,frames=None):
@@ -136,7 +163,7 @@ def cached_preview(p,folder,key,n):
     except (OSError,ValueError,TypeError,KeyError,StopIteration,subprocess.CalledProcessError):return None
 
 def render_preview_chunk(p,source,source_hash,a,b,n,ratio,offset,ffmpeg_hash):
-    vf=video_filter(1280,720,60,ratio)
+    vf=video_filter(1280,720,60,ratio,b-a)
     key=e.fingerprint(dict(schema=1,source=source_hash,interval=[a,b],frames=n,ratio=ratio,offset=offset,
         ffmpeg=ffmpeg_hash,filter=vf,codec="h264_videotoolbox",softwareFallback=False,bitrate="5M",bf=0))
     folder=e.child(p,"work/cache720/"+key);folder.mkdir(parents=True,exist_ok=True)

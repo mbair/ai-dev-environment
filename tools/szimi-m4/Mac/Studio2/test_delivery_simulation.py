@@ -2,6 +2,7 @@ import unittest,tempfile
 from pathlib import Path
 import engine as e
 import delivery_simulation as m
+from export_trial import PROFILE
 class Simulation(unittest.TestCase):
  def setUp(self):
   self.temp=tempfile.TemporaryDirectory();self.base=Path(self.temp.name)
@@ -23,9 +24,27 @@ class Simulation(unittest.TestCase):
   self.do("public",["yes"]*4)
   self.assertEqual(r["state"]["phase"],"public");self.assertEqual(r["calls"].count("public"),1)
   with self.assertRaises(ValueError):self.do("public",["yes"]*4)
+ def test_export_schema_guard_and_preserved_history(self):
+  self.s["brandProposals"]=[dict(revision=1,key="k")]
+  prior=dict(revision=1,key="k",videoHash="old")
+  self.s["brandMasters"]=[prior]
+  revision=self.s["revisions"][0]
+  for extra in ({},{"exportSchema":1},{"exportSchema":True},{"exportSchema":"2"},{"exportSchema":2.0},{"exportSchema":3}):
+   with self.subTest(extra=extra):
+    self.s["brandMasters"]=[{**prior,**extra}]
+    with self.assertRaisesRegex(ValueError,"exportprofillal"):self.do("private",["no","no","no","yes"])
+    self.assertIsNone(m.record_for(self.s,1))
+    self.assertEqual(self.s["brandMasters"],[{**prior,**extra}])
+  usable={**prior,"exportSchema":PROFILE["schema"],"videoHash":"current"}
+  for history in ([prior,usable],[usable,prior]):
+   self.s["brandMasters"]=history
+   self.assertEqual(m.selection_binding(self.s,revision)["masterVideoHash"],"current")
+   self.assertEqual(prior,dict(revision=1,key="k",videoHash="old"))
+  self.s["brandMasters"]=[dict(prior,revision=2),dict(prior,key="another")]
+  with self.assertRaisesRegex(ValueError,"közösen ellenőrizve"):self.do("private",["no","no","no","yes"])
  def test_master_hash_binding(self):
   (self.p/"v.mp4").write_bytes(b"mock-file");(self.p/"v.srt").write_bytes(b"mock-srt")
-  self.s["brandProposals"]=[dict(revision=1,key="k",props={"duration":3600})];self.s["brandMasters"]=[dict(revision=1,key="k",video="v.mp4",subtitle="v.srt",videoHash=e.digest(self.p/"v.mp4"),subtitleHash=e.digest(self.p/"v.srt"))]
+  self.s["brandProposals"]=[dict(revision=1,key="k",props={"duration":3600})];self.s["brandMasters"]=[dict(revision=1,key="k",exportSchema=PROFILE["schema"],video="v.mp4",subtitle="v.srt",videoHash=e.digest(self.p/"v.mp4"),subtitleHash=e.digest(self.p/"v.srt"))]
   with self.assertRaisesRegex(ValueError,"közösen ellenőrizve"):self.do("private",["no","no","no","yes"])
   self.assertIsNone(m.record_for(self.s,1))
   self.s["brandReviews"]=[dict(revision=1,key="k",alphaAuditPassed=True,video="v.mp4",subtitle="v.srt",videoHash=e.digest(self.p/"v.mp4"),subtitleHash=e.digest(self.p/"v.srt"),graphicHashes={"a":"hash"},alphaProfile="profile")]

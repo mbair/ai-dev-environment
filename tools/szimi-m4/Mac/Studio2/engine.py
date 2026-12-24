@@ -1,6 +1,6 @@
 """Local Studio 2 worker. No network, no shell commands from project data."""
 from __future__ import annotations
-import argparse, contextlib, datetime, fcntl, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time, uuid
+import argparse, base64, contextlib, datetime, fcntl, hashlib, json, math, os, re, shutil, stat, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,11 +91,77 @@ def source_info(source):
     if size<=0:raise ValueError("Üres forrás")
     return src,ext,size
 
+def _absolute_source(src):
+    # The worker's project root is already resolved. macOS aliases these
+    # two system directories even when all descendants are ordinary files.
+    raw=src.absolute()
+    if sys.platform=="darwin" and raw.parts[1] in ("tmp","var"):
+        raw=Path("/private").joinpath(*raw.parts[1:])
+    return raw
+
+def import_source(p,source):
+    """Verify USBStaging's local receipt both at preflight and before copying.
+    This proves continuity of the Mac copy, not a phone-supplied checksum."""
+    src,ext,size=source_info(source)
+    def staged(path):
+        # Reserve only Studio's project subtree. An ordinary SD card may have
+        # arbitrary directory names, even a dated work/usb-photos folder.
+        if not path.is_relative_to(p.parent):return False
+        parts=path.relative_to(p.parent).parts
+        return (len(parts)>=3 and ID.fullmatch(parts[0]) and parts[1].lower()=="work"
+                and parts[2].lower().startswith("usb-"))
+    raw=_absolute_source(src)
+    if not staged(raw) and not staged(src.resolve()):
+        return src,ext,size,digest(src)
+    try:
+        work,session,attempt,item,name=raw.relative_to(p).parts
+        if work!="work" or name.startswith("."):raise ValueError
+        for component,prefix in ((session,"usb-"),(attempt,"attempt-"),(item,"")):
+            if not component.startswith(prefix):raise ValueError
+            token=component[len(prefix):]
+            if str(uuid.UUID(token))!=token.lower():raise ValueError
+
+        # Open each component relative to its checked parent. Never follow a
+        # replaced folder, hard link, pipe or redirected receipt.
+        flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+        with contextlib.ExitStack() as stack:
+            directory=os.open(p,flags|os.O_DIRECTORY)
+            stack.callback(os.close,directory)
+            for component in (work,session,attempt,item):
+                directory=os.open(component,flags|os.O_DIRECTORY,dir_fd=directory)
+                stack.callback(os.close,directory)
+            def regular(filename,limit):
+                fd=os.open(filename,flags,dir_fd=directory)
+                stack.callback(os.close,fd)
+                info=os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or not 0<info.st_size<=limit:raise ValueError
+                return stack.enter_context(os.fdopen(fd,"rb",closefd=False))
+            def unique_fields(pairs):
+                result=dict(pairs)
+                if len(result)!=len(pairs):raise ValueError
+                return result
+            data=regular(".studio-usb-v1.json",8192).read(8193)
+            if len(data)>8192:raise ValueError
+            receipt=json.loads(data,object_pairs_hook=unique_fields)
+            if not isinstance(receipt,dict):raise ValueError
+            position,total=receipt.get("position"),receipt.get("total")
+            if type(position)!=int or type(total)!=int or not 0<position<=total<=sys.maxsize:raise ValueError
+            identity=dict(project=p.name,session=session,attempt=attempt,item=item,name=name,bytes=size)
+            if type(receipt.get("bytes"))!=int or any(receipt.get(k)!=v for k,v in identity.items()):raise ValueError
+            media=regular(name,size)
+            if os.fstat(media.fileno()).st_size!=size:raise ValueError
+            h=hashlib.file_digest(media,"sha256")
+            # Swift JSONEncoder serializes the 32 digest bytes as base64.
+            if receipt.get("sha256")!=base64.b64encode(h.digest()).decode("ascii"):raise ValueError
+            return src,ext,size,h.hexdigest()
+    except (OSError,ValueError,RecursionError) as exc:
+        raise ValueError("Az USB-másolat vagy az ellenőrző adatai megváltoztak. Másold át újra az eszközről.") from exc
+
 def verified_duplicate(p,s,h,size):
     for a in s["assets"]:
         if a["sha256"]!=h:continue
         existing=child(p,a["path"])
-        if not existing.is_file() or existing.stat().st_size!=size or digest(existing)!=h:
+        if not existing.is_file() or existing.stat().st_nlink!=1 or existing.stat().st_size!=size or digest(existing)!=h:
             raise ValueError("A korábban importált helyi másolat hiányzik vagy sérült. Az eredetit és a hibás másolatot megőrzöm; ellenőrizd a tárhelyet.")
         return True
     return False
@@ -106,7 +172,7 @@ def import_budget(p,s,paths,report=None):
     seen=set();total=0;duration=0.;source_hashes=[]
     for i,source in enumerate(paths):
         if report:report(i,len(paths))
-        src,ext,size=source_info(source);h=digest(src)
+        src,ext,size,h=import_source(p,source)
         source_hashes.append(h)
         if verified_duplicate(p,s,h,size) or h in seen:continue
         seen.add(h);total+=size
@@ -123,33 +189,112 @@ def import_budget(p,s,paths,report=None):
     free=storage_check(p,required) if required else shutil.disk_usage(p).free
     return dict(copyBytes=total,workingBytes=working,reserveBytes=2_000_000_000 if total else 0,requiredBytes=required,availableBytes=free,uniqueNew=len(seen)),source_hashes
 
+def _studio_source(p,src,h,size):
+    """Only original media locations qualify for cloning. A display name is
+    advisory, never part of a path or a substitute for checking the bytes."""
+    path=_absolute_source(src)
+    ordinary=(None,src.name)
+    if path.resolve(strict=True)!=path or path.stat().st_nlink!=1:return ordinary
+    legacy=ROOT/"Videok"
+    if path.is_relative_to(legacy):
+        parts=path.relative_to(legacy).parts
+        if parts[1:-1] in (("01-Szembol",),("01-Olympus",),("02-Felulrol",),("03-Blokkok",),("03-Blokkok","dm")):
+            return path,src.name
+        return ordinary
+    sibling=path.parent.parent
+    if sibling.parent!=p.parent or sibling==p or path.parent.name!="sources":return ordinary
+    try:
+        if project(p.parent,sibling.name)!=sibling:return ordinary
+    except ValueError:return ordinary
+    if path.name!=h+path.suffix.lower():return path,src.name
+    try:
+        manifest=child(sibling,"state.json")
+        if not manifest.is_file() or manifest.stat().st_nlink!=1:return path,src.name
+        matches=[a for a in load(sibling)["assets"] if a.get("path")=="sources/"+path.name]
+        if len(matches)==1:
+            row=matches[0]
+            name=row.get("name")
+            if (row.get("verified") is True and row.get("sha256")==row.get("id")==h
+                    and type(row.get("size")) is int and row["size"]==size
+                    and isinstance(name,str) and name.isprintable() and len(name.encode())<=255
+                    and name==name.strip() and not name.startswith(".") and not any(c in name for c in "/\\:")
+                    and Path(name).suffix.lower()==path.suffix.lower()):
+                return path,name
+    except (OSError,ValueError,TypeError,AttributeError,RecursionError):
+        pass # Keep the actual file name if descriptive metadata cannot be trusted.
+    return path,src.name
+
+def _clonefile(src,dst):
+    """Darwin clonefile creates a new, independent inode or fails exclusively."""
+    if sys.platform!="darwin" or src.stat().st_dev!=dst.parent.stat().st_dev:return False
+    import ctypes
+    try:
+        clone=ctypes.CDLL(None).clonefile
+    except (OSError,AttributeError):
+        return False
+    clone.argtypes=(ctypes.c_char_p,ctypes.c_char_p,ctypes.c_uint32)
+    clone.restype=ctypes.c_int
+    # sys/clonefile.h: CLONE_NOOWNERCOPY | CLONE_NOFOLLOW_ANY.
+    return clone(os.fsencode(src),os.fsencode(dst),0x0002|0x0008)==0
+
+def _copy_for_import(src,clone_source,tmp):
+    if clone_source is not None and _clonefile(clone_source,tmp):
+        # Never chmod, publish or otherwise trust a shared inode.
+        with tmp.open("rb") as out:
+            info=os.fstat(out.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or os.path.samestat(info,src.stat()):
+                raise ValueError("Az importált fájl nem önálló másolat.")
+            os.fchmod(out.fileno(),0o600)
+            os.fsync(out.fileno())
+        return
+    # A failed clone cannot cause a previous file to be truncated.
+    with tmp.open("xb") as out, src.open("rb") as inp:
+        os.fchmod(out.fileno(),0o600)
+        shutil.copyfileobj(inp,out,4*1024*1024); out.flush(); os.fsync(out.fileno())
+
+def _install_copy(tmp,dst):
+    # Atomic, exclusive rename on APFS. A crash cannot leave a second link
+    # to the published file and prevent a later import from resuming.
+    if sys.platform=="darwin":
+        import ctypes,errno
+        rename=ctypes.CDLL(None,use_errno=True).renamex_np
+        rename.argtypes=(ctypes.c_char_p,ctypes.c_char_p,ctypes.c_uint)
+        rename.restype=ctypes.c_int
+        if rename(os.fsencode(tmp),os.fsencode(dst),0x00000004)==0:return # RENAME_EXCL
+        error=ctypes.get_errno()
+        if error not in (errno.ENOTSUP,errno.ENOSYS,errno.EINVAL):
+            raise OSError(error,os.strerror(error),dst)
+    # Portable fallback links only the verified staging copy, never the source.
+    os.link(tmp,dst,follow_symlinks=False)
+    tmp.unlink()
+
 def import_one(p, s, source, expected_hash=None):
-    src,ext,size=source_info(source)
-    h=digest(src)
+    src,ext,size,h=import_source(p,source)
     if expected_hash is not None and h!=expected_hash:raise ValueError("A forrás megváltozott a tárhelyellenőrzés óta.")
     if verified_duplicate(p,s,h,size):return
     storage_check(p,size*2+2_000_000_000)
     local=f"sources/{h}{ext}"; dst=child(p,local)
+    clone_source,display_name=_studio_source(p,src,h,size)
     if not dst.exists():
-        fd,temp=tempfile.mkstemp(dir=dst.parent,prefix=".import-",suffix=ext)
-        with os.fdopen(fd,"wb") as out, src.open("rb") as inp:
-            shutil.copyfileobj(inp,out,4*1024*1024); out.flush(); os.fsync(out.fileno())
-        tmp=Path(temp)
-        if tmp.stat().st_size!=size or digest(tmp)!=h or digest(src)!=h: raise ValueError("Megváltozott forrás vagy másolási hiba")
-        if ext in VIDEO:
-            info=probe(tmp); check_media(tmp,info)
-        else:
-            meta=command(["/usr/bin/sips","-g","pixelWidth","-g","pixelHeight",tmp],capture_output=True).stdout.decode(errors="replace")
-            if not all(re.search(rf"{k}:\s*[1-9]\d*",meta) for k in ("pixelWidth","pixelHeight")): raise ValueError("A kép nem olvasható")
-        os.link(tmp,dst); tmp.unlink()
-    if digest(dst)!=h: raise ValueError("Sérült helyi másolat")
+        # Both copy methods create a new file in this private, empty directory.
+        with tempfile.TemporaryDirectory(dir=dst.parent,prefix=".import-") as stage:
+            tmp=Path(stage)/("source"+ext)
+            _copy_for_import(src,clone_source,tmp)
+            if tmp.stat().st_size!=size or digest(tmp)!=h or digest(src)!=h: raise ValueError("Megváltozott forrás vagy másolási hiba")
+            if ext in VIDEO:
+                info=probe(tmp); check_media(tmp,info)
+            else:
+                meta=command(["/usr/bin/sips","-g","pixelWidth","-g","pixelHeight",tmp],capture_output=True).stdout.decode(errors="replace")
+                if not all(re.search(rf"{k}:\s*[1-9]\d*",meta) for k in ("pixelWidth","pixelHeight")): raise ValueError("A kép nem olvasható")
+            _install_copy(tmp,dst)
+    if not dst.is_file() or dst.stat().st_nlink!=1 or digest(dst)!=h:raise ValueError("Sérült vagy megosztott helyi másolat")
     info=probe(dst) if ext in VIDEO else {}
     duration=check_media(dst,info) if ext in VIDEO else 0
     tags=info.get("format",{}).get("tags",{})
     device=tags.get("com.apple.quicktime.model",tags.get("model","Ismeretlen"))
     from source_catalog import capture_date,groups
     if ext in VIDEO:s["activeRevision"]=None
-    s["assets"].append(dict(id=h,sha256=h,path=local,name=src.name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,captureDate=capture_date(tags),duration=duration,media=info.get("streams",[]),verified=True))
+    s["assets"].append(dict(id=h,sha256=h,path=local,name=display_name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,captureDate=capture_date(tags),duration=duration,media=info.get("streams",[]),verified=True))
     s["sourceGroups"]=groups(s["assets"])
     save(p,s)
 
@@ -180,6 +325,9 @@ def task(p,s,kind,inputs,fn):
     if kind in {"export-trial","approved-export-trial","brand-master-trial"} and "request" in inputs:
         j["exportRevision"]=inputs["request"]["revision"]
         j["exportFingerprint"]=fingerprint(inputs["request"])
+        profile=inputs["request"].get("profile")
+        if isinstance(profile,dict) and type(profile.get("schema")) is int:
+            j["exportSchema"]=profile["schema"]
     s["jobs"].append(j); save(p,s)
     try:
         msg=fn(j)

@@ -1,0 +1,32 @@
+# Shared release and integration-test compilation list, relative to the app root.
+studio_sources=(
+  Mac/Studio2/WindowSession.swift
+  Mac/Studio2/StudioPreferences.swift
+  Mac/Studio2/StudioOptions.swift
+  Mac/Studio2/LegacyPreviews.swift
+  Mac/Studio2/StudioHealth.swift
+  Mac/Studio2/StudioSettings.swift
+  Mac/Studio2/MediaFilter.swift
+  Mac/Studio2/SourceSelection.swift
+  Mac/Studio2/SourceThumbnail.swift
+  Mac/Studio2/SourceBoard.swift
+  Mac/Studio2/ReviewTimeline.swift
+  Mac/Studio2/CutImpact.swift
+  Mac/Studio2/CutReview.swift
+  Mac/Studio2/PreviewControls.swift
+  Mac/Studio2/Studio.swift
+  Mac/Studio2/DeviceImport.swift
+  Mac/Studio2/ReceiptReview.swift
+  Mac/Studio2/PackageReview.swift
+  Mac/Studio2/PriceLinkView.swift
+  Mac/Studio2/CameraReview.swift
+  Mac/Studio2/ProjectFiles.swift
+  Mac/Studio2/PublishMetadata.swift
+  Mac/Studio2/MetadataStore.swift
+  Mac/Studio2/EditMetadata.swift
+  Mac/Studio2/MetadataEditor.swift
+  Mac/Studio2/PublishPreview.swift
+  Mac/Studio2/ChannelDelivery.swift
+  Mac/Studio2/DeliverySimulation.swift
+  Mac/Scenes.swift
+)

@@ -1,4 +1,4 @@
-import json,tempfile,unittest,sys,base64,struct,zlib
+import json,tempfile,unittest,sys,base64,struct,zlib,uuid
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent))
 import engine as e
@@ -34,6 +34,141 @@ class StudioTest(unittest.TestCase):
   src.write_bytes(png([0,255,0]))
   e.import_one(self.p,self.s,src);self.assertEqual(len(self.s["assets"]),2)
   self.assertEqual(len(list((self.p/"sources").iterdir())),2)
+ def sibling_original(self):
+  project=e.create(self.base,"Forrás")
+  folder=e.project(self.base,project["id"])
+  source=self.base/"Őszi vásárlás.PNG"
+  source.write_bytes(png([1,2,3]))
+  e.import_one(folder,project,source)
+  return folder,project,e.child(folder,project["assets"][0]["path"])
+ def test_studio_source_import_separate_and_named(self):
+  from unittest.mock import patch
+  folder,state,path=self.sibling_original()
+  original=path.read_bytes()
+  before=(folder/"state.json").read_bytes()
+  budget,hashes=e.import_budget(self.p,self.s,[path])
+  self.assertEqual(budget["copyBytes"],len(original))
+  self.assertEqual(budget["requiredBytes"],2_000_000_000+len(original)*2)
+  with patch.object(e,"_clonefile",wraps=e._clonefile) as clone:
+   e.import_one(self.p,self.s,path,hashes[0])
+   clone.assert_called_once()
+   self.assertEqual(clone.call_args.args[0],path)
+  item=e.load(self.p)["assets"][0]
+  self.assertEqual(item["name"],"Őszi vásárlás.PNG")
+  copy=e.child(self.p,item["path"])
+  self.assertEqual(copy.read_bytes(),original)
+  self.assertFalse(copy.samefile(path))
+  self.assertEqual((copy.stat().st_nlink,path.stat().st_nlink),(1,1))
+  copy.write_bytes(png([3,2,1]))
+  self.assertEqual(path.read_bytes(),original)
+  self.assertEqual((folder/"state.json").read_bytes(),before)
+ @unittest.skipUnless(sys.platform=="darwin","Darwin clonefile")
+ def test_native_legacy_clone(self):
+  from unittest.mock import patch
+  base=self.base.resolve()
+  path=base/"Videok/2026-01-02/03-Blokkok/dm/IMG_1080.PNG"
+  path.parent.mkdir(parents=True)
+  original=png([1,2,3])
+  path.write_bytes(original)
+  candidate=base/"trial.png"
+  if not e._clonefile(path,candidate):self.skipTest("A tesztkötet nem támogatja a klónozást.")
+  self.assertFalse(candidate.samefile(path))
+  with patch.object(e,"ROOT",base),patch.object(e.shutil,"copyfileobj",side_effect=AssertionError("Nem klónozott")):
+   e.import_files(self.p,self.s,[str(path)])
+  item=e.load(self.p)["assets"][0]
+  copy=e.child(self.p,item["path"])
+  self.assertEqual(item["name"],path.name)
+  self.assertFalse(copy.samefile(path))
+  self.assertEqual(copy.stat().st_mode & 0o777,0o600)
+  path.write_bytes(png([3,2,1]))
+  self.assertEqual(copy.read_bytes(),original)
+ def test_clone_unsupported_copy_fallback(self):
+  from unittest.mock import patch
+  _,_,path=self.sibling_original()
+  with patch.object(e,"_clonefile",return_value=False) as clone,patch.object(e.shutil,"copyfileobj",wraps=e.shutil.copyfileobj) as copy:
+   e.import_one(self.p,self.s,path)
+   clone.assert_called_once();copy.assert_called_once()
+  dst=e.child(self.p,self.s["assets"][0]["path"])
+  self.assertFalse(dst.samefile(path))
+  self.assertEqual(e.digest(dst),e.digest(path))
+ def test_clone_scope(self):
+  from unittest.mock import patch
+  base=self.base.resolve()
+  with patch.object(e,"ROOT",base):
+   for name in ("Videok/2026-01-02/01-Szembol","Videok/2026-01-02/01-Olympus","Videok/2026-01-02/02-Felulrol","Videok/2026-01-02/03-Blokkok"):
+    path=base/name/"a.PNG"
+    path.parent.mkdir(parents=True);path.write_bytes(png([1,2,3]))
+    self.assertEqual(e._studio_source(self.p,path,e.digest(path),path.stat().st_size),(path,path.name))
+   for folder in (base/"DCIM",base/"Videok/2026-01-02/04-Elozetes",self.p/"sources",self.p/"work"):
+    folder.mkdir(parents=True,exist_ok=True)
+    file=folder/"a.PNG";file.write_bytes(png([1,2,3]))
+    self.assertEqual(e._studio_source(self.p,file,e.digest(file),file.stat().st_size),(None,file.name))
+   link=base/"Videok/2026-01-02/03-Blokkok/dm"
+   link.symlink_to(base/"DCIM",target_is_directory=True)
+   self.assertEqual(e._studio_source(self.p,link/"a.PNG",e.digest(path),path.stat().st_size),(None,"a.PNG"))
+ def test_sibling_name_metadata_fails_closed(self):
+  folder,state,path=self.sibling_original()
+  h=e.digest(path);size=path.stat().st_size
+  row=state["assets"][0]
+  for changes in (dict(path="./"+row["path"]),dict(path="sources/other.png"),dict(sha256="wrong"),dict(id="wrong"),
+                  dict(size=size+1),dict(verified=1),dict(name="../other.PNG"),dict(name="dir\\a.PNG"),
+                  dict(name=".hidden.png"),dict(name="a.mov"),dict(name="a\n.png"),dict(name="a\x00.png"),
+                  dict(name="x"*256+".png"),dict(name=1),dict(name="a:b.PNG")):
+   with self.subTest(changes=changes):
+    e.atomic(folder/"state.json",dict(state,assets=[dict(row,**changes)]))
+    self.assertEqual(e._studio_source(self.p,path,h,size),(path,path.name))
+  e.atomic(folder/"state.json",dict(state,assets=[row,row]))
+  self.assertEqual(e._studio_source(self.p,path,h,size),(path,path.name))
+  (folder/"state.json").rename(folder/"moved.json")
+  (folder/"state.json").symlink_to(folder/"moved.json")
+  self.assertEqual(e._studio_source(self.p,path,h,size),(path,path.name))
+ def test_clone_rechecks_bytes_and_refuses_existing_destination(self):
+  from unittest.mock import patch
+  _,_,path=self.sibling_original()
+  original=path.read_bytes()
+  def corrupt(src,tmp):
+   tmp.write_bytes(png([3,2,1]));return True
+  with patch.object(e,"_clonefile",side_effect=corrupt):
+   with self.assertRaisesRegex(ValueError,"másolási hiba"):e.import_one(self.p,self.s,path)
+  self.assertEqual(list((self.p/"sources").iterdir()),[])
+  self.assertFalse(self.s["assets"])
+  dst=self.p/"sources"/path.name
+  dst.write_bytes(b"untouched")
+  with self.assertRaises(ValueError):e.import_one(self.p,self.s,path)
+  self.assertEqual(dst.read_bytes(),b"untouched")
+  self.assertEqual(path.read_bytes(),original)
+ def test_install_copy_exclusive_and_retry_after_interruption(self):
+  from unittest.mock import patch
+  _,_,path=self.sibling_original()
+  target=self.p/"sources"/path.name
+  other=self.p/"work"/"other.png"
+  other.write_bytes(b"untouched")
+  with self.assertRaises(FileExistsError):e._install_copy(other,path)
+  self.assertEqual(other.read_bytes(),b"untouched")
+  install=e._install_copy
+  def interrupted(tmp,dst):
+   install(tmp,dst)
+   raise InterruptedError()
+  with patch.object(e,"_install_copy",side_effect=interrupted):
+   with self.assertRaises(InterruptedError):e.import_one(self.p,self.s,path)
+  self.assertFalse(self.s["assets"])
+  self.assertEqual(target.stat().st_nlink,1)
+  self.assertFalse(target.samefile(path))
+  with patch.object(e,"_copy_for_import",side_effect=AssertionError("Nem kell új másolat")):
+   e.import_one(self.p,self.s,path)
+  self.assertEqual(len(self.s["assets"]),1)
+  self.assertEqual(e.digest(target),e.digest(path))
+ def test_clone_rejects_shared_inode(self):
+  from unittest.mock import patch
+  _,_,path=self.sibling_original()
+  mode=path.stat().st_mode
+  def shared(src,tmp):
+   tmp.hardlink_to(src);return True
+  with patch.object(e,"_clonefile",side_effect=shared):
+   with self.assertRaisesRegex(ValueError,"önálló másolat"):e.import_one(self.p,self.s,path)
+  self.assertEqual(path.stat().st_nlink,1)
+  self.assertEqual(path.stat().st_mode,mode)
+  self.assertFalse(self.s["assets"])
  def test_duplicate_import_damaged_copy(self):
   src=self.base/"source.png";orig=png([1,2,3]);src.write_bytes(orig)
   e.import_one(self.p,self.s,src)
@@ -69,6 +204,76 @@ class StudioTest(unittest.TestCase):
   a.write_bytes(png([2,3,4]))
   with self.assertRaisesRegex(ValueError,"megváltozott"):e.import_one(self.p,self.s,a,hashes[0])
   self.assertFalse(self.s["assets"])
+ def usb_fixture(self):
+  token=lambda:str(uuid.uuid4()).upper()
+  session,attempt,item="usb-"+token(),"attempt-"+token(),token()
+  folder=self.p/"work"/session/attempt/item
+  folder.mkdir(parents=True)
+  source=folder/"IMG_0042.PNG"
+  source.write_bytes(png([1,2,3]))
+  marker=folder/".studio-usb-v1.json"
+  receipt=dict(project=self.p.name,session=session,attempt=attempt,item=item,name=source.name,
+               bytes=source.stat().st_size,sha256=base64.b64encode(bytes.fromhex(e.digest(source))).decode(),
+               position=1,total=2)
+  marker.write_text(json.dumps(receipt))
+  return source,marker,receipt
+ def test_usb_import_with_ordinary_sd_selection(self):
+  usb,marker,_=self.usb_fixture()
+  sd=self.base/"DCIM"/"100OLYMP"/"P1010001.PNG"
+  sd.parent.mkdir(parents=True)
+  sd.write_bytes(png([9,8,7]))
+  originals=[f.read_bytes() for f in (usb,marker,sd)]
+  e.import_files(self.p,self.s,list(map(str,(usb,sd,usb))))
+  self.assertEqual({a["sha256"] for a in self.s["assets"]},{e.digest(usb),e.digest(sd)})
+  self.assertEqual([f.read_bytes() for f in (usb,marker,sd)],originals)
+ def test_usb_same_size_change_blocks_whole_batch_before_copy(self):
+  from unittest.mock import patch
+  usb,marker,receipt=self.usb_fixture()
+  usb.write_bytes(png([3,2,1]))
+  self.assertEqual(usb.stat().st_size,receipt["bytes"])
+  first=self.base/"ordinary.png"
+  first.write_bytes(usb.read_bytes()) # A duplicate must still pass the USB check.
+  with patch.object(e,"import_one") as copy:
+   with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_files(self.p,self.s,[str(first),str(usb)])
+   copy.assert_not_called()
+  self.assertFalse(self.s["assets"])
+  self.assertFalse(list((self.p/"sources").iterdir()))
+  self.assertEqual(e.load(self.p)["jobs"][-1]["status"],"failed")
+  self.assertEqual(json.loads(marker.read_text()),receipt)
+ def test_usb_receipt_identity_and_shape(self):
+  usb,marker,receipt=self.usb_fixture()
+  for field,value in (("project","other"),("session","wrong"),("attempt","wrong"),("item","wrong"),
+                      ("name","other.png"),("bytes",receipt["bytes"]+1),("bytes",float(receipt["bytes"])),
+                      ("sha256","bad"),("sha256",None),("position",True),("position",0),("total",0)):
+   with self.subTest(field=field,value=value):
+    marker.write_text(json.dumps({**receipt,field:value}))
+    with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_budget(self.p,self.s,[usb])
+  encoded=json.dumps(receipt).encode()
+  for raw in (b"{}",b"[",b"null",b" "*8192+encoded,b'{"project":"other",'+encoded[1:]):
+   marker.write_bytes(raw)
+   with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_budget(self.p,self.s,[usb])
+ def test_usb_receipt_isolated_and_rechecked_before_copy(self):
+  usb,marker,receipt=self.usb_fixture()
+  _,hashes=e.import_budget(self.p,self.s,[usb])
+  other=e.create(self.base,"Másik")
+  with self.assertRaisesRegex(ValueError,"USB-másolat"):
+   e.import_budget(e.project(self.base,other["id"]),other,[usb])
+  original=marker.with_suffix(".original")
+  marker.rename(original)
+  with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_one(self.p,self.s,usb,hashes[0])
+  marker.symlink_to(original)
+  with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_one(self.p,self.s,usb,hashes[0])
+  self.assertFalse(self.s["assets"])
+  self.assertFalse(list((self.p/"sources").iterdir()))
+ def test_usb_linked_media_and_redirected_folder(self):
+  usb,_,_=self.usb_fixture()
+  (self.base/"copy.png").hardlink_to(usb)
+  with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_budget(self.p,self.s,[usb])
+  usb,_,_=self.usb_fixture()
+  target=self.base/"redirected"
+  usb.parent.rename(target)
+  usb.parent.symlink_to(target,target_is_directory=True)
+  with self.assertRaisesRegex(ValueError,"USB-másolat"):e.import_budget(self.p,self.s,[usb])
  def test_recover_before_cached_task(self):
   e.task(self.p,self.s,"demo",{},lambda j:"ok")
   stale=dict(id="orphan",kind="other",inputHash="x",status="running")
