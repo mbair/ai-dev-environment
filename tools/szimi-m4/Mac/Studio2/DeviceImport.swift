@@ -108,7 +108,7 @@ struct DeviceImportView:View {
    if !model.items.isEmpty{
     List(model.items){a in Toggle(isOn:Binding(get:{model.selection.contains(a.id)},set:{yes in if yes{model.selection.insert(a.id)}else{model.selection.remove(a.id)}})){
      HStack{Text(a.name);Spacer();if let d=a.date{Text(d,style:.date).foregroundStyle(.secondary)};Text(ByteCountFormatter.string(fromByteCount:a.bytes,countStyle:.file)).foregroundStyle(.secondary)}
-    }}.frame(minHeight:200).disabled(model.downloading)
+    }}.scrollContentBackground(.hidden).background(StudioPalette.paper).frame(minHeight:200).disabled(model.downloading)
     Text("Kijelölve: \(model.selection.count) fájl").font(.callout)
    }
    if model.downloading{ProgressView(value:model.fraction)}
@@ -117,6 +117,6 @@ struct DeviceImportView:View {
     Button("Már letöltött fájlok importálása"){model.recoverDownloaded{urls in model.stop();onImport(urls)}}.buttonStyle(.bordered)
    }
    HStack{Button("Bezárás"){model.stop();onClose()}.disabled(model.downloading);Spacer();Button("Kijelölt fájlok átmásolása"){model.transfer(to:folder){urls in model.stop();onImport(urls)}}.buttonStyle(.borderedProminent).disabled(model.selection.isEmpty || model.downloading)}
-  }.padding(24).frame(width:660).frame(minHeight:320).onAppear{model.start()}.onDisappear{model.stop()}.interactiveDismissDisabled(model.downloading)
+  }.padding(24).frame(width:660).frame(minHeight:320).background(StudioPalette.canvas).onAppear{model.start()}.onDisappear{model.stop()}.interactiveDismissDisabled(model.downloading)
  }
 }

@@ -28,7 +28,7 @@ struct CameraFrameView:View {
  @StateObject private var frame=FrameImageState()
  var body:some View {
   ZStack {
-   RoundedRectangle(cornerRadius:8).fill(Color(nsColor:.windowBackgroundColor))
+   RoundedRectangle(cornerRadius:8).fill(StudioPalette.paper)
    if let image=frame.image{Image(nsImage:image).resizable().scaledToFit().accessibilityLabel("Ellenőrző képkocka")}
    else if frame.failed{Label("A kép nem olvasható",systemImage:"exclamationmark.triangle").foregroundStyle(.secondary)}
    else{ProgressView().accessibilityLabel("Képkocka betöltése")}
@@ -142,7 +142,7 @@ struct CameraReview:View {
     Button("Eredeti kamerakép visszaállítása"){apply(plan.asset)}
     Button("Másik kép alkalmazása"){apply(form.choice)}.buttonStyle(.borderedProminent).disabled(!form.verified || !intervalCovered || alternateTime==nil || !form.leftReady || !form.rightReady)
    }
-  }.padding(24).frame(width:800)
+  }.padding(24).frame(width:800).background(StudioPalette.canvas)
    .onAppear{form.choice=candidates.first?.id ?? ""}
    .onChange(of:form.choice){_,_ in form.verified=false;form.rightReady=false}
    .onChange(of:form.position){_,_ in form.verified=false;form.leftReady=false;form.rightReady=false}

@@ -39,7 +39,7 @@ struct PriceLinkView:View {
    Toggle("A jelenetben ezt a terméket mutatja, és az ellenőrzött ár ehhez tartozik.",isOn:$form.confirmed)
    HStack{Button("Mégsem",action:close);Spacer();Button("Árkapcsolat mentése"){if let a=start,let b=end{save(form.row,a,b)}}.buttonStyle(.borderedProminent).disabled(!valid)}
    Text("A tervben mentjük; a végleges arculati render jóváhagyása külön történik.").font(.caption).foregroundStyle(.secondary)
-  }.padding(24).frame(width:610).onAppear{
+  }.padding(24).frame(width:610).background(StudioPalette.canvas).onAppear{
    if let suggestion{
     form.row=suggestion.preferred ?? ""
     form.from=String(format:"%.3f",Double(suggestion.startMs)/1000);form.until=String(format:"%.3f",Double(suggestion.endMs)/1000)

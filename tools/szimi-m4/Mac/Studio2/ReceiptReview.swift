@@ -64,7 +64,7 @@ struct ReceiptReviewView:View {
    }
    if !verified.isEmpty {Text("Már ellenőrzött tételek: \(verified.count)").font(.callout)}
    HStack{Button("Bezárás",action:onClose);Spacer();Button("Tétel mentése"){if let line=form.line{onSave(form.document,line.index,form.name,form.store,form.paid,form.quantity,form.unit,form.kind,form.separatePurchase)}}.buttonStyle(.borderedProminent).disabled(form.line==nil || !form.confirmed || form.name.trimmingCharacters(in:.whitespaces).isEmpty || form.store.trimmingCharacters(in:.whitespaces).isEmpty || form.paid.isEmpty || form.quantity.isEmpty || form.unit.isEmpty)}
-  }.padding(24).frame(width:830).onAppear{form.document=report.first?.asset ?? "";loadImage()}.onChange(of:form.document){_,_ in form.line=nil;form.confirmed=false;form.separatePurchase=false;form.name="";form.paid="";loadImage()}
+  }.padding(24).frame(width:830).background(StudioPalette.canvas).onAppear{form.document=report.first?.asset ?? "";loadImage()}.onChange(of:form.document){_,_ in form.line=nil;form.confirmed=false;form.separatePurchase=false;form.name="";form.paid="";loadImage()}
  }
  private func choose(_ r:ReceiptLine){
   form.line=r;form.name=r.suggestion?.name ?? "";form.paid=r.suggestion?.printedTotal ?? "";form.quantity=r.suggestion?.quantity ?? "1";form.unit=r.suggestion?.unit ?? "db";form.store=r.suggestedStore ?? "";form.kind="product";form.confirmed=false;form.separatePurchase=false

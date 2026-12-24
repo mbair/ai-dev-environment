@@ -144,3 +144,7 @@ A használati próba Szimivel, fizikai eszközök és a végső rollback/telepí
 ### G9 H – v5 hideg új build, csak olvasás
 - A 10:55:37 új helyi appban a korábbi Haul automatikusan v5 legfrissebbet mutat, „4K60 is elkészült” jelzéssel. A v5 44,2667 s pontjáról v4-re váltás 42,2667 s, vissza v5 pontosan 44,2667 s; lejátszás szüneteltetve maradt. Ugyanott 4K nézet, majd előzetesre vissza. A régi projekt csak olvasható.
 - Read-only ffprobe: 64950 képkocka, 1082,5 s kép és hang, 3840×2160 HEVC 60/1, 378 magyar SRT blokk, az előző dokumentált értékekkel egyezik. Négy meglévő fájl (v5 előzetes és végleges MP4/SRT) SHA256 és mtime mérés az UI regresszió előtt és után: mind egyeznek; helyi baseline napló megőrizve. Ez a jelen mérés alatti azonosságot igazolja, nem állítja, hogy a Goal kezdete előtt rögzített alaplenyomat volt. G9 H tényleges kompatibilitási próba sikeres.
+
+### 2026-12-24 · Meleg, kényelmesebb világos paletta
+- A felhasználó kérésére a nagy fehér felületeket meleg bézs háttérre, eredeti krém kártyákra, púderrózsaszín navigációra és alsó sávra cseréltük. A logó, bordó főkiemelés, videó és képek változatlanok. A bordó kontrasztja a három háttéren 5,43–6,14:1, fehér aktív felirattal 6,67:1 (sRGB/WCAG).
+- A 11:06:39 natív, aláírt arm64 build és a visszaellenőrzött ZIP elkészült. Valós Haul v5 Előzetes és YouTube-adatlap nézet megnyitva és képernyőn ellenőrizve. Offline ellenőrzés sikeres (133 számlált teszt, SRT és verzió-illesztés). Nincs éles feltöltés, az eredeti alkalmazás érintetlen.

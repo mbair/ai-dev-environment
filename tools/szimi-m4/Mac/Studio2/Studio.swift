@@ -6,10 +6,14 @@ import Darwin
 
 // Approved original Studio palette (Desktop.swift). Keep the light brand
 // appearance independent of the macOS system's dark-mode preference.
-private enum StudioPalette {
+enum StudioPalette {
  static let rose = Color(red:0.63,green:0.21,blue:0.32)
  static let cream = Color(red:0.975,green:0.96,blue:0.95)
- static let paper = Color.white
+ // Large surfaces are deliberately warm rather than pure white.
+ static let canvas = Color(red:0.937,green:0.902,blue:0.886) // #EFE6E2
+ static let paper = cream
+ static let secondarySurface = Color(red:0.949,green:0.898,blue:0.902) // #F2E5E6
+ static let outline = rose.opacity(0.13)
  static let quietRose = rose.opacity(0.13)
 }
 private let accent = StudioPalette.rose
@@ -440,14 +444,14 @@ struct BrandedPlayback:View {
     VStack(alignment:.leading,spacing:10){Text("Magyar felirat").font(.headline);if review.captions.isEmpty{Text("Nincs olvasható felirat.").foregroundStyle(.secondary)};ScrollView{LazyVStack(alignment:.leading,spacing:4){ForEach(review.captions){line in Button{player.seek(to:CMTime(seconds:line.start,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)}label:{HStack(alignment:.top){Text(time(line.start)).monospacedDigit().foregroundStyle(.secondary).font(.caption);Text(line.text).font(.callout).frame(maxWidth:.infinity,alignment:.leading)}.padding(9).background(line.start<=position && position<line.end ? accent.opacity(0.15):Color.clear,in:RoundedRectangle(cornerRadius:8))}.buttonStyle(.plain)}}}}
     .frame(width:280)
    }
-  }.padding(24).frame(width:1000,height:620,alignment:.topLeading)
+  }.padding(24).frame(width:1000,height:620,alignment:.topLeading).background(StudioPalette.canvas)
   .onAppear{session.open(review.video)}
   .onDisappear{session.stop()}
  }
 }
 struct Card<Content:View>:View {
  @ViewBuilder var content:Content
- var body:some View{content.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(.primary.opacity(0.08))}}
+ var body:some View{content.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:16)).overlay{RoundedRectangle(cornerRadius:16).strokeBorder(StudioPalette.outline)}}
 }
 struct Status:View{
  let title:String;let good:Bool
@@ -484,7 +488,7 @@ struct StudioView:View {
       Capsule().fill(m.stage==s ? brand : StudioPalette.quietRose).frame(height:3)
      }.padding(.vertical,8).frame(maxWidth:.infinity)
     }.buttonStyle(.plain)
-   }}.padding(.horizontal,26).background(StudioPalette.paper)
+   }}.padding(.horizontal,26).background(StudioPalette.secondarySurface)
    ScrollView{
     VStack(alignment:.leading,spacing:18){
      if !m.error.isEmpty {Label(m.error,systemImage:"exclamationmark.triangle").padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.orange.opacity(0.12),in:RoundedRectangle(cornerRadius:10))}
@@ -502,9 +506,9 @@ struct StudioView:View {
     VStack(alignment:.leading,spacing:3){Text(footerTitle).font(.headline);Text(footerDetail).font(.callout).foregroundStyle(.secondary)}
     Spacer()
     primary.controlSize(.large).buttonStyle(.borderedProminent).tint(accent).font(.body.weight(.semibold))
-   }.padding(20).background(StudioPalette.paper)
+   }.padding(20).background(StudioPalette.secondarySurface)
   }.frame(minWidth:1000,minHeight:660)
-   .background(StudioPalette.cream)
+   .background(StudioPalette.canvas)
    .tint(accent)
    .onReceive(timer){_ in m.refresh()}
 
@@ -518,13 +522,13 @@ struct StudioView:View {
      CameraReview(project:p,plan:plan,line:line,pairs:m.cameraPairs(),folder:base.appendingPathComponent(p.id),decoder:root.appendingPathComponent(".local/bin/ffmpeg")){id in m.comparingCamera=false;m.switchCamera(id,line)}
     }
    }
-   .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500)}
-   .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460)}
+   .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).scrollContentBackground(.hidden).background(StudioPalette.paper).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500).background(StudioPalette.canvas)}
+   .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460).background(StudioPalette.canvas)}
    .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.chosenPriceSuggestion?.caption ?? m.selectedLine?.text ?? "",suggestion:m.chosenPriceSuggestion,save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false;m.chosenPriceSuggestion=nil},close:{m.linkingPrice=false;m.chosenPriceSuggestion=nil})}}
    .sheet(isPresented:$m.editingPackage){if let p=m.project,let draft=m.localPackage{PackageReviewView(folder:base.appendingPathComponent(p.id),draft:draft,onSave:{title,description,chapters,chosen in m.savePackage(title,description,chapters,chosen);m.editingPackage=false},onClose:{m.editingPackage=false})}}
    .sheet(isPresented:$m.reviewingReceipts){if let p=m.project{ReceiptReviewView(projectDir:base.appendingPathComponent(p.id),assets:p.assets,report:m.receiptReport(),verified:p.receiptRows ?? [],onSave:{asset,index,name,store,paid,quantity,unit,kind,separate in m.saveReceipt(asset,index,name,store,paid,quantity,unit,kind,separate);m.reviewingReceipts=false},onClose:{m.reviewingReceipts=false})}}
    .sheet(isPresented:$m.importingDevice){if let p=m.project{DeviceImportView(folder:base.appendingPathComponent(p.id).appendingPathComponent("work/usb-"+UUID().uuidString),onImport:{urls in m.selections.append(contentsOf:urls.filter{!m.selections.contains($0)});m.importingDevice=false},onClose:{m.importingDevice=false})}}
-   .sheet(isPresented:$m.technical){VStack(alignment:.leading,spacing:14){Text("Részletek és eszközök").font(.title2.bold());Label("Elkülönített fejlesztői változat",systemImage:"hammer");Text("Az eredeti Studio, a meglévő videók és YouTube-hitelesítés változatlan. Az új technikai vágási motor még nem publikálható produkciós rendszer.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))};Button("Teljes rövid arculati TESZT (49–79 mp előzetes)"){m.technical=false;m.brandTrial()}.disabled(m.busy || !(49...79).contains(m.activeRevision?.duration ?? 0));Button("23 mp-es arculati próba"){m.technical=false;m.brandSample()}.disabled(m.busy || m.project==nil);Button("4K technikai export (max. 90 mp)"){m.technical=false;m.exportTrial()}.disabled(m.busy || m.activeRevision==nil || (m.activeRevision?.duration ?? 100)>90);Button("5 mp-es 4K60 hardverpróba"){m.technical=false;m.benchmark()}.disabled(m.busy || m.project?.assets.filter{$0.role=="video"}.count != 1);Button("Tesztprojektek mappája"){NSWorkspace.shared.open(base)};Button("Bezárás"){m.technical=false}}.padding(28).frame(width:510)}
+   .sheet(isPresented:$m.technical){VStack(alignment:.leading,spacing:14){Text("Részletek és eszközök").font(.title2.bold());Label("Elkülönített fejlesztői változat",systemImage:"hammer");Text("Az eredeti Studio, a meglévő videók és YouTube-hitelesítés változatlan. Az új technikai vágási motor még nem publikálható produkciós rendszer.");Button("Eredeti Studio megnyitása"){NSWorkspace.shared.open(root.appendingPathComponent("Szimi Studio.app"))};Button("Teljes rövid arculati TESZT (49–79 mp előzetes)"){m.technical=false;m.brandTrial()}.disabled(m.busy || !(49...79).contains(m.activeRevision?.duration ?? 0));Button("23 mp-es arculati próba"){m.technical=false;m.brandSample()}.disabled(m.busy || m.project==nil);Button("4K technikai export (max. 90 mp)"){m.technical=false;m.exportTrial()}.disabled(m.busy || m.activeRevision==nil || (m.activeRevision?.duration ?? 100)>90);Button("5 mp-es 4K60 hardverpróba"){m.technical=false;m.benchmark()}.disabled(m.busy || m.project?.assets.filter{$0.role=="video"}.count != 1);Button("Tesztprojektek mappája"){NSWorkspace.shared.open(base)};Button("Bezárás"){m.technical=false}}.padding(28).frame(width:510).background(StudioPalette.canvas)}
  }
  func completed(_ stage:Stage)->Bool {
   if m.legacyURL != nil {return stage == .review && m.cut != nil}
