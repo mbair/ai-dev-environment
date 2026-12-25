@@ -12,6 +12,15 @@ import Foundation
   precondition(!delay.valid(133,key:key,video:id))
   precondition(!delay.valid(130,key:"other",video:id))
   precondition(!delay.valid(130,key:key,video:"other"))
+  func notice(_ phase:String,_ active:Bool=false,_ lost:Bool=false)->TransferNotice? {
+   TransferNotice(phase:phase,active:active,lost:lost,token:"test",updated:123,message:"test")
+  }
+  precondition(notice("video",true)==nil && notice("paused",true)==nil)
+  precondition(notice("processing",true)?.success==true)
+  precondition(notice("processing",true)?.id != notice("done")?.id)
+  precondition(notice("done")?.success==true && notice("done",true)==nil)
+  precondition(notice("video",true,true)?.success==false)
+  for phase in ["error","pending","stopped"]{precondition(notice(phase)?.success==false)}
   let now=Date()
   let flags=[true,false,true,false,true]
   review.save(flags,in:store,now:now)

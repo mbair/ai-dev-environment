@@ -38,3 +38,23 @@ struct ReleaseDelay:Identifiable {
   now-start >= 30 && now-start < 32 && self.key==key && self.video==video && !video.isEmpty
  }
 }
+
+struct TransferNotice:Equatable {
+ let id,title,detail:String
+ let success:Bool
+ init?(phase:String,active:Bool,lost:Bool,token:String,updated:Double,message:String) {
+  let state=lost ? "interrupted":phase
+  guard lost || (active ? phase=="processing":phase != "processing") else{return nil}
+  switch state {
+  case "processing":title="Feltöltés sikerült";detail="A YouTube még feldolgozza a privát videót és a feliratot."
+  case "done":title="Feltöltés sikerült";detail="A YouTube feldolgozta a videót és a magyar feliratot. A feltöltés privátként történt."
+  case "pending":title="Feltöltve · ellenőrzés szükséges";detail=message
+  case "stopped":title="Feltöltés leállítva";detail=message
+  case "interrupted":title="Az átvitel megszakadt";detail="Ellenőrizd a csomagot a Közzététel lapon."
+  case "error":title="Hiba a feltöltés vagy ellenőrzés közben";detail=message
+  default:return nil
+  }
+  success=state=="done" || state=="processing"
+  id=token+"."+String(updated)+"."+state
+ }
+}

@@ -59,6 +59,7 @@ private final class ChannelForm:ObservableObject {
    d["consent"]="private";d["rights"]=rights
    for (i,k) in ["kids","paid","synthetic"].enumerated(){d[k]=declarations[i]==1}
    rights=false
+   Task { @MainActor in if !UploadMonitor.shared.notifications {UploadMonitor.shared.enable()} }
   }
   if ["account","inspect","status"].contains(op){visibility="";scheduled=""}
   if op=="retract"{
@@ -357,7 +358,7 @@ struct ChannelDelivery:View {
      .font(.callout).fixedSize(horizontal:false,vertical:true)
    }
    checks
-   if !monitor.notifications && f.video.isEmpty {
+   if !monitor.notifications {
     Button("Értesítést kérek a feltöltés végén"){monitor.enable()}.buttonStyle(.plain).foregroundStyle(rose)
     if !monitor.permissionNote.isEmpty {Text(monitor.permissionNote).font(.caption)}
    }
@@ -431,7 +432,39 @@ struct UploadSnapshot:Decodable,Equatable {
  var amounts:String {String(format:"%.2f / %.2f GB",sent/1e9,total/1e9)}
 }
 
-@MainActor final class UploadMonitor:ObservableObject {
+struct TransferBanner:View {
+ @ObservedObject private var monitor=UploadMonitor.shared
+ var body:some View {
+  if let n=monitor.notice,let job=monitor.value {
+   HStack(spacing:10){
+    Image(systemName:n.success ? "checkmark.circle.fill":"exclamationmark.circle.fill")
+     .foregroundStyle(n.success ? Color(red:0.09,green:0.41,blue:0.26):Color.brown).font(.title2)
+    VStack(alignment:.leading,spacing:2){
+     Text(n.title+" · "+job.day+" · v"+String(job.version)).font(.headline)
+     Text(n.detail).font(.callout).fixedSize(horizontal:false,vertical:true)
+    }
+    Spacer()
+    Button("Rendben"){monitor.dismissNotice()}.help("Értesítés bezárása")
+   }.padding(.horizontal,18).padding(.vertical,8)
+    .background((n.success ? Color.green:Color.orange).opacity(0.10))
+   Divider()
+  }
+ }
+}
+
+@MainActor final class UploadMonitor:NSObject,ObservableObject,UNUserNotificationCenterDelegate {
+ @Published private(set) var notice:TransferNotice?
+ private let seen="studio.transfer.dismissed"
+ nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification,withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void){
+  completionHandler([.banner,.sound,.list])
+ }
+ func dismissNotice(){
+  guard let notice else{return}
+  UserDefaults.standard.set(notice.id,forKey:seen)
+  self.notice=nil
+  if !active{NSApp.dockTile.badgeLabel=nil}
+ }
+
  static let shared=UploadMonitor()
  @Published private(set) var value:UploadSnapshot?
  @Published private(set) var interrupted=false
@@ -443,6 +476,7 @@ struct UploadSnapshot:Decodable,Equatable {
  var active:Bool{value?.active==true && !interrupted}
  func start(_ root:URL){
   guard timer==nil else{return}
+  UNUserNotificationCenter.current().delegate=self
   refresh()
   if interrupted {
    let proc=Process()
@@ -479,11 +513,22 @@ struct UploadSnapshot:Decodable,Equatable {
    }else{lost=errno==ENOENT}
   }
   guard value != next || interrupted != lost else{return}
-  let wasActive=active && value?.key==next.key
+  let live=value != nil
   interrupted=lost
   value=next
   let label=next.phase=="video" ? next.percent : (next.phase=="retry" ? "↻":"…")
-  NSApp.dockTile.badgeLabel=active ? label:nil
+  let n=TransferNotice(phase:next.phase,active:next.active,lost:lost,token:next.transferID ?? next.key,updated:next.updated,message:next.message)
+  notice=n?.id==UserDefaults.standard.string(forKey:seen) ? nil:n
+  NSApp.dockTile.badgeLabel=active && notice==nil ? label:notice.map{$0.success ? "✓":"!"}
+  if live,let notice {
+   let c=UNMutableNotificationContent()
+   c.title=notice.title+" · v"+String(next.version)
+   c.body=notice.detail
+   c.sound = .default
+   UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"studio-transfer",content:c,trigger:nil)){error in
+    if error != nil {DispatchQueue.main.async{self.permissionNote="A rendszerértesítés nem sikerült. A Studio jelzése megmarad."}}
+   }
+  }
   if active {
    if item==nil{item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)}
    item?.button?.title=" ↑ "+label
@@ -495,13 +540,7 @@ struct UploadSnapshot:Decodable,Equatable {
    item?.menu=menu
   }else{
    if let current=item{NSStatusBar.system.removeStatusItem(current);item=nil}
-   if wasActive && notifications {
-    let c=UNMutableNotificationContent()
-    c.title="Szimi Studio · YouTube"
-    c.body=lost ? "Az átvitel megszakadt. Ellenőrizd a csomagot.":next.message
-    c.sound = .default
-    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"studio-transfer",content:c,trigger:nil),withCompletionHandler:nil)
-   }
+
   }
  }
 }

@@ -78,3 +78,9 @@ A Studio visszatéréskor frissíti a videó és a magyar felirat állapotát. A
 - Az öt ellenőrzés után választhatsz azonnali vagy időzített közzétételt. Időzítéskor a Mac helyi ideje számít. Válassz legalább két perccel későbbi időpontot.
 - A megerősítés után 30 másodpercig választhatod a **Mégsem** gombot. A lap elhagyása vagy másik alkalmazásra váltás is megszakítja a visszaszámlálást.
 - Az időzítés elfogadása után a YouTube intézi a megjelenést. Frissítsd az állapotot, majd válaszd az **Időzítés visszavonása** vagy a **Visszaállítás privátra** gombot. Ellenőrizd a privát állapotot. Korábbi megtekintést vagy értesítést nem lehet visszavonni.
+
+### Honnan látom, hogy kész a feltöltés?
+
+A fejléc alatti sáv jelzi, amikor az adatátvitel véget ért. A szöveg külön mutatja, ha a YouTube még dolgozik, és ha már elkészült a videó és a magyar felirat. A **Rendben** gomb csak a jelzést zárja be. A legutóbbi eredményt újraindítás után is látod, ha még nem zártad be. A Dockon a pipa sikert, a felkiáltójel ellenőrizendő állapotot jelez.
+
+A futó Studio macOS-értesítést is kérhet. Engedélyezd a Rendszerbeállítások → Értesítések → Szimi Studio 2 alatt. A Studio teljes bezárása után az eredmény a következő megnyitáskor jelenik meg. A 4K lejátszás és a bevételszerzés külön ellenőrzést igényel.

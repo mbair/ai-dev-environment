@@ -924,6 +924,7 @@ struct StudioView:View {
     Button{m.openSettings()}label:{Image(systemName:"gearshape").accessibilityLabel("Beállítások")}.help("Beállítások (⌘,)").accessibilityIdentifier("studio-settings")
    }.padding(.horizontal,18).padding(.vertical,7).background(StudioPalette.paper)
    Divider()
+   TransferBanner()
    HStack(spacing:8){ForEach(Stage.allCases,id:\.rawValue){s in
     Button{m.stage=s;if s != .review{m.player.pause()};if s != .processing{m.auditionPlayer.pause()}}label:{
      VStack(spacing:8){
