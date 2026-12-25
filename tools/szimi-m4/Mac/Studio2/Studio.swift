@@ -903,7 +903,7 @@ private struct StageButtonStyle:ButtonStyle {
  }
 }
 struct StudioView:View {
- private static let logo=Bundle.main.url(forResource:"SzimiStudio",withExtension:"icns").flatMap{NSImage(contentsOf:$0)}
+ static let logo=Bundle.main.url(forResource:"SzimiStudio",withExtension:"icns").flatMap{NSImage(contentsOf:$0)}
  @StateObject private var m=StudioModel()
  let timer=Timer.publish(every:2,on:.main,in:.common).autoconnect()
  var brand:Color {StudioPalette.rose}
@@ -1370,7 +1370,10 @@ struct StudioView:View {
 private extension Notification.Name { static let studioSettings=Notification.Name("Studio2.openSettings") }
 #if !STUDIO_SOURCE_TEST
 @main struct Studio2:App{
- var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView().preferredColorScheme(.light)}.defaultSize(width:1280,height:820)
+ var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView().preferredColorScheme(.light)
+    .onAppear {
+     if let icon = StudioView.logo { NSApplication.shared.applicationIconImage = icon }
+    }}.defaultSize(width:1280,height:820)
   .commands{CommandGroup(replacing:.appSettings){
    Button("Beállítások…"){NotificationCenter.default.post(name:.studioSettings,object:nil)}.keyboardShortcut(",",modifiers:.command)
   }}

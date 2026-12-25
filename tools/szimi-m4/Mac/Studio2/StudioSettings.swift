@@ -150,7 +150,7 @@ struct StudioSettings: View {
     private var sidebar: some View {
         VStack(alignment:.leading,spacing:4) {
             HStack(spacing:10) {
-                Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:36,height:36).accessibilityHidden(true)
+                Image(nsImage:StudioView.logo ?? NSApplication.shared.applicationIconImage).resizable().frame(width:36,height:36).accessibilityHidden(true)
                 Text("Beállítások").font(.system(size:20,weight:.bold,design:.serif)).foregroundStyle(rose)
             }.padding(.horizontal,8).padding(.bottom,19)
             ForEach(SettingsPage.allCases,id:\.self) { item in

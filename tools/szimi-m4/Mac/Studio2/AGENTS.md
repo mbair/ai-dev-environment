@@ -11,3 +11,5 @@ Balázs 2026-12-24-i jóváhagyott preferenciája: őrizd meg a korábbi Szimi S
 ## Fejlesztői példányok kezelése
 
 Balázs 2026-12-24-i kérése: egyszerre csak a ténylegesen használt Studio-ablak maradjon nyitva. Új build indítása előtt ellenőrizd a korábbi fejlesztői példányokat; a mentett, tétlen példányokat szabályosan léptesd ki, szükség esetén előbb zárd be a beragadt modális ablakot. Az új build megnyitása után ellenőrizd, hogy egyetlen fejlesztői példány fut. Ne szakíts meg futó render/import/feltöltési feladatot, ne törölj adatot vagy korábbi buildet; a háttérfeldolgozó maradjon működőképes. Az eredeti Studio telepítését őrizd meg, inaktív ablakát ne hagyd feleslegesen nyitva.
+
+Az eredeti SzimiStudio.icns legyen a közös forrás a fejlécben, a Beállításokban és a futó alkalmazás Dock-ikonján. Indításkor állítsd be közvetlenül az applicationIconImage értékét. Ne adj hozzá keretet, háttérlapot vagy belső margót.

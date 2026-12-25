@@ -315,3 +315,8 @@ A 00a9ed3 forrásból készült 20261224221314 arm64 kiadás telepítése a Find
 - Macen három valódi HEVC-szakasz elkülönített másolatán (300, 54 és 190 kép) mindhárom ellenőrzés sikerült. A második leíró sérülése után csak a második ellenőrzés utasította el a szakaszt.
 - A helyreállítás automatikus tesztjében szimulált kódolóval egyetlen új szakasz készült, a következő menet már mindhármat újrahasználta. A natív megszakítás utáni újrakódolás külön próba marad.
 - A régi Studio biztonsági tartalék. A Dockon csak a Studio 2 maradjon rögzítve. Az ellenőrzéshez futtasd a verify_dock.py programot a fejlesztői archívumok könyvtárával. A két alkalmazás aláírása érvényes, a régi ikon levétele továbbra is nyitott.
+
+### G2 és G9 · Ikon és telepített felület, 2026-12-25
+
+- A 20261225064026 kiadás telepített aláírása és az archívum egyezése ellenőrizve. Az eredeti ikon bájtra azonos. A Beállításokban vizuálisan ellenőrizve, a szürke keret eltűnt. A Dock egyetlen rögzített Studio-hivatkozása a Studio 2 alkalmazásra mutat. A Dock vizuális ellenőrzése időtúllépés miatt nyitott.
+- 273 Python-teszt és a natív offline ellenőrzések sikeresek. A régi v5 négy lenyomata egyezik. Finderből indítva egyetlen példány futott. Mind az öt lap első kattintásra megnyílt, a privát feltöltés tiltva maradt. Visszatérés a v5 előzetesre sikerült.
