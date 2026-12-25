@@ -28,6 +28,13 @@ private struct ShelfReply:Decodable {
  @Published var choice="keep"
  @Published var pending=""
  @Published var search=""
+ @Published var multiple=false
+ @Published var marked=Set<String>()
+ @Published var reviewing=false
+ var filtered:[ShelfRow]{rows.filter{$0.id.hasPrefix("local:") && (search.isEmpty || ($0.title+" "+$0.date).localizedCaseInsensitiveContains(search))}}
+ var chosen:[ShelfRow]{filtered.filter{marked.contains($0.id)}}
+ var total:String{ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+$1.bytes},countStyle:.file)}
+ func exitBatch(){multiple=false;marked=[];search="";reviewing=false}
  var row:ShelfRow?{rows.first{$0.id==selection}}
  func select(_ id:String){
   selection=id;paid=false;verified="";choice="keep";policy="haul";result="";pending=""
@@ -35,8 +42,16 @@ private struct ShelfReply:Decodable {
  func run(_ op:String,_ root:URL,_ base:URL,_ studio:StudioModel){
   guard !busy else{return}
   let old=row
-  var request=["op":op]
-  if op != "list" && op != "probe" {
+  let batch=chosen
+  var request:[String:Any]=["op":op]
+  if op=="batch" {
+   guard multiple,reviewing,!batch.isEmpty,!studio.isWorking,!UploadMonitor.shared.active else{
+    reviewing=false;result="Várd meg a futó feladat végét.";return
+   }
+   reviewing=false
+   request["confirm"]="batch"
+   request["items"]=batch.map{["id":$0.id,"stamp":$0.stamp,"title":$0.title]}
+  }else if op != "list" && op != "probe" {
    guard let old,!old.closed else{return}
    request["id"]=old.id;request["stamp"]=old.stamp
    if op != "check" {
@@ -44,7 +59,7 @@ private struct ShelfReply:Decodable {
     request["title"]=old.title;request["confirm"]=op;request["video"]=verified;request["policy"]=policy
    }
   }
-  guard let payload=try? JSONEncoder().encode(request) else{return}
+  guard let payload=try? JSONSerialization.data(withJSONObject:request) else{return}
   busy=true;pending=""
   if op != "list"{result=""}
   Task {
@@ -66,7 +81,7 @@ private struct ShelfReply:Decodable {
    guard let reply else{result="A tárhelykezelő nem válaszolt. Frissítsd a listát.";return}
    if let error=reply.error{result=error;return}
    if let list=reply.rows{
-    rows=list;online=reply.online==true
+    marked=[];rows=list;online=reply.online==true
     if row==nil{
      let current=studio.legacyURL.map{"haul:"+$0.lastPathComponent} ?? "local:"+(studio.selected ?? "")
      selection=list.first{$0.id==current}?.id ?? list.first?.id ?? ""
@@ -81,7 +96,9 @@ private struct ShelfReply:Decodable {
     if paid{choice="full"}
     return
    }
-   if op=="discard",let old,old.id=="local:"+(studio.selected ?? ""){
+   if op=="batch"{exitBatch()}
+   let currentID="local:"+(studio.selected ?? "")
+   if (op=="discard" && old?.id==currentID) || (op=="batch" && batch.contains{$0.id==currentID}){
     studio.stop();studio.selected=nil;studio.restoreSources();studio.stage = .sources
    }
    if ["close","full","final"].contains(op),studio.legacyURL?.path==old?.folder{
@@ -200,9 +217,15 @@ struct ProjectShelf:View {
    HStack{
     Label("Projektek és tárhely",systemImage:"externaldrive").font(.title2.bold())
     Spacer()
+    Button(s.multiple ? "Vissza a projektekhez":"Több kijelölése"){
+     if s.multiple{s.exitBatch()}else{s.multiple=true;s.result="";s.marked=[]}
+    }.disabled(s.busy)
     Button("Frissítés"){s.result="";send("list")}.disabled(s.busy)
     Button("Bezárás"){studio.managing=false}.disabled(s.busy).keyboardShortcut(.cancelAction)
    }
+   if s.multiple{
+    BatchPicker(s:s).disabled(s.busy)
+   }else{
    HStack(alignment:.top,spacing:16){
     sidebar
     ScrollView{
@@ -211,10 +234,14 @@ struct ProjectShelf:View {
      }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:14))
     }
    }.disabled(s.busy)
+   }
    if s.busy{HStack{ProgressView().controlSize(.small);Text("Ellenőrzés folyamatban…")}}
    else if !s.result.isEmpty{Text(s.result).fontWeight(.medium).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}
   }.padding(20).frame(width:850,height:565).background(StudioPalette.canvas).tint(rose)
    .interactiveDismissDisabled(s.busy).onAppear{send("list")}
+   .sheet(isPresented:$s.reviewing){
+    BatchReview(s:s){send("batch")}
+   }
    .sheet(item:Binding(get:{
     guard !s.pending.isEmpty,let row=s.row else{return nil as ShelfConfirmation?}
     return ShelfConfirmation(row:row,op:s.pending)
@@ -311,5 +338,77 @@ private struct ShelfDialog:View {
      .buttonStyle(.borderedProminent).tint(rose).controlSize(.large)
    }
   }.padding(24).frame(width:490,alignment:.leading).background(StudioPalette.paper).tint(rose).preferredColorScheme(.light)
+ }
+}
+
+private struct BatchPicker:View {
+ @ObservedObject var s:ShelfStore
+ var body:some View {
+  VStack(alignment:.leading,spacing:12){
+   HStack{
+    TextField("Keresés név vagy dátum szerint",text:$s.search).textFieldStyle(.roundedBorder)
+     .onChange(of:s.search){_,_ in s.marked.formIntersection(s.filtered.map{$0.id})}
+    Button("Összes látható kijelölése"){s.marked=Set(s.filtered.map{$0.id})}.disabled(s.filtered.isEmpty)
+    Button("Kijelölés törlése"){s.marked=[]}.disabled(s.marked.isEmpty)
+   }
+   Text("Csak helyi munkaprojektek. A keresésből kieső projektek kijelölése megszűnik.").foregroundStyle(.secondary)
+   ScrollView {
+    LazyVStack(spacing:4){
+     if s.filtered.isEmpty{Text("Nincs ilyen helyi projekt.").padding()}
+     ForEach(s.filtered){r in
+      Button{
+       if s.marked.contains(r.id){s.marked.remove(r.id)}else{s.marked.insert(r.id)}
+      }label:{
+       HStack(spacing:12){
+        Image(systemName:s.marked.contains(r.id) ? "checkmark.square.fill":"square").font(.title3).foregroundStyle(StudioPalette.rose)
+        Text(r.title).fontWeight(.medium).multilineTextAlignment(.leading)
+        Spacer()
+        Text(r.date).foregroundStyle(.secondary)
+        Text(r.size).monospacedDigit().frame(width:96,alignment:.trailing)
+       }.padding(10).background(s.marked.contains(r.id) ? StudioPalette.quietRose:StudioPalette.paper,in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityValue(s.marked.contains(r.id) ? "Kijelölve":"Nincs kijelölve")
+     }
+    }.frame(maxWidth:.infinity)
+   }
+   Divider()
+   HStack{
+    Text(String(s.chosen.count)+" projekt kijelölve · "+s.total).font(.headline)
+    Spacer()
+    Button{ s.reviewing=true }label:{Label("Kijelöltek a Kukába…",systemImage:"trash")}
+     .buttonStyle(.borderedProminent).controlSize(.large).disabled(s.chosen.isEmpty)
+   }
+  }
+ }
+}
+private struct BatchReview:View {
+ @ObservedObject var s:ShelfStore
+ let confirm:()->Void
+ var body:some View {
+  VStack(alignment:.leading,spacing:15){
+   Label("Kukába teszed a kijelölt projekteket?",systemImage:"trash").font(.system(size:20,weight:.bold,design:.serif))
+   Text(String(s.chosen.count)+" helyi projekt · "+s.total).font(.headline).foregroundStyle(StudioPalette.rose)
+   ScrollView{
+    VStack(spacing:8){
+     ForEach(s.chosen){r in
+      HStack{
+       VStack(alignment:.leading,spacing:3){
+        Text(r.title).fontWeight(.semibold)
+        Text(URL(fileURLWithPath:r.folder).lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary)
+       }
+       Spacer()
+       Text(r.size).monospacedDigit()
+      }
+      Divider()
+     }
+    }.padding(12)
+   }.frame(height:min(210,CGFloat(s.chosen.count)*64+24)).background(StudioPalette.canvas,in:RoundedRectangle(cornerRadius:12))
+   Text("A projektek összes helyi felvétele és változata együtt kerül a Kukába. A külső eredetik és a NAS-másolatok megmaradnak.").fixedSize(horizontal:false,vertical:true)
+   Text("A Kuka ürítéséig visszaállítható.").foregroundStyle(StudioPalette.rose)
+   HStack{
+    Spacer()
+    Button("Mégsem",role:.cancel){s.reviewing=false}.keyboardShortcut(.cancelAction)
+    Button(String(s.chosen.count)+" projekt a Kukába",action:confirm).buttonStyle(.borderedProminent)
+   }.controlSize(.large)
+  }.padding(24).frame(width:530).background(StudioPalette.paper).tint(StudioPalette.rose)
  }
 }

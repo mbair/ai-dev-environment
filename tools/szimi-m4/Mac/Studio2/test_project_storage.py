@@ -126,6 +126,38 @@ class Storage(unittest.TestCase):
         self.assertFalse(p.exists())
         self.assertEqual(next(self.trash.rglob('raw.mov')).read_bytes(),b'test-local')
         self.assertTrue(self.source.exists())
+    def batch(self):
+        items=[]
+        for suffix in ('aaaaaaaa','bbbbbbbb'):
+            p=self.base/('2031-02-01-'+suffix)
+            p.mkdir()
+            (p/'state.json').write_text(json.dumps(dict(id=p.name,title=suffix,schema=1,jobs=[])))
+            items.append(g.describe(p,False))
+        return dict(op='batch',confirm='batch',items=items)
+    def test_batch(self):
+        d=self.batch()
+        g.main(self.base,d)
+        self.assertEqual(len(list(self.trash.iterdir())),1)
+        self.assertEqual(len(list(self.trash.rglob('state.json'))),2)
+        self.assertTrue(self.source.exists())
+    def test_invalid_batch(self):
+        d=self.batch()
+        a,b=d['items']
+        for items in ([],[a,a],[a,self.row],[a,dict(b,stamp='stale')],[a,dict(b,title='wrong')]):
+            with self.assertRaises(g.Blocked):g.main(self.base,dict(d,items=items))
+        with self.assertRaises(g.Blocked):g.main(self.base,dict(d,confirm=''))
+        self.assertTrue(all(Path(r['folder']).exists() for r in d['items']))
+        self.assertFalse(list(self.trash.iterdir()))
+    def test_failed_group_move(self):
+        d=self.batch()
+        rename=Path.rename
+        def fail(src,dst):
+            if dst.parent==self.trash:raise PermissionError
+            return rename(src,dst)
+        with patch.object(Path,'rename',fail):
+            with self.assertRaises(PermissionError):g.main(self.base,d)
+        self.assertTrue(all(Path(r['folder']).exists() for r in d['items']))
+        self.assertFalse(list(self.trash.iterdir()))
     def test_local(self):
         p=self.base/'2031-02-01-aaaaaaaa'
         (p/'work/cache4k').mkdir(parents=True)

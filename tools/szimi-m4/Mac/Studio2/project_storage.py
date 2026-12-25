@@ -128,6 +128,49 @@ def archive(p,full,n,raw,token):
     tmp.rename(target)
     return target
 
+def validate_local(p,d,row):
+    state=json.loads((p/'state.json').read_text())
+    check(state['id']==p.name and state.get('schema')==1 and state.get('title')==d.get('title')==row['title'])
+    check(not any((p/k).exists() for k in ('YouTube','04-Elozetes')) and not list(p.glob('Final-v*')))
+    check(trash.resolve()==trash and trash.is_dir() and trash.stat().st_dev==p.stat().st_dev)
+
+def discard_many(base,d,stack):
+    items=d['items']
+    check(d.get('confirm')=='batch' and isinstance(items,list) and items,'Hiányos kijelölés.')
+    plans={}
+    for entry in items:
+        ident=entry['id']
+        check(re.fullmatch('local:'+day+r'(?:-[a-f0-9]{8})?',ident),'Csak helyi munkaprojekteket jelölhetsz ki.')
+        p=base/ident.split(':')[1]
+        check(p not in plans and p.resolve()==p and p.is_dir())
+        if (p/'.lock').exists():
+            fd=os.open(p/'.lock',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+            stack.callback(os.close,fd)
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        row=describe(p,False)
+        validate_local(p,entry,row)
+        check(row['stamp']==entry['stamp'])
+        plans[p]=row['stamp']
+    # Preserve each directory name, then commit the group in one same-volume rename.
+    stage=base/('Szimi-projektek-'+uuid.uuid4().hex)
+    stage.mkdir(mode=0o700)
+    moved=[]
+    try:
+        for p,stamp in plans.items():
+            check(describe(p,False)['stamp']==stamp)
+            p.rename(stage/p.name)
+            moved.append(p)
+        stage.rename(trash/stage.name)
+    except Exception:
+        for p in reversed(moved):
+            try:
+                if not os.path.lexists(p):(stage/p.name).rename(p)
+            except OSError:pass
+        try:stage.rmdir()
+        except OSError:raise Blocked('A visszaállítás félbemaradt. Megőrzött mappa: '+str(stage))
+        raise
+    return dict(message=f'{len(moved)} helyi projekt a Kukába került. A hely a Kuka ürítésekor szabadul fel.')
+
 def execute(base,p,legacy,d,library):
     row=describe(p,legacy)
     op=d['op']
@@ -144,10 +187,7 @@ def execute(base,p,legacy,d,library):
         check(vid==d.get('video'))
     if op=='discard':
         check(not legacy and not n and p.parent==base,'Csak helyi munkaprojektet lehet így eltávolítani.')
-        state=json.loads((p/'state.json').read_text())
-        check(state['id']==p.name and state.get('schema')==1 and state.get('title')==d.get('title')==row['title'])
-        check(not any((p/k).exists() for k in ('YouTube','04-Elozetes')) and not list(p.glob('Final-v*')))
-        check(trash.resolve()==trash and trash.is_dir() and trash.stat().st_dev==p.stat().st_dev)
+        validate_local(p,d,row)
         dest=trash/('Szimi-'+p.name+'-'+token)
         check(describe(p,False)['stamp']==d['stamp'])
         p.rename(dest)
@@ -212,22 +252,23 @@ def main(base,d):
                 rows.append(r)
             except Exception:skipped+=1
         return dict(rows=rows,online=bool(nas()),message=f'{skipped} projektet nem sikerült beolvasni.' if skipped else '')
-    kind,name=d['id'].split(':')
-    legacy=kind=='haul'
-    check(kind in ('local','haul') and re.fullmatch(day if legacy else day+r'(?:-[a-f0-9]{8})?',name))
-    p=(root/'Videok' if legacy else base)/name
-    if op=='check':
-        r=describe(p,legacy)
-        check(legacy and r['stamp']==d['stamp'])
-        video,_,paid=public(p,r['version'])
-        return dict(video=video,paid=paid,message='Nyilvános videó · a változat egyezik.')
+    if op!='batch':
+        kind,name=d['id'].split(':')
+        legacy=kind=='haul'
+        check(kind in ('local','haul') and re.fullmatch(day if legacy else day+r'(?:-[a-f0-9]{8})?',name))
+        p=(root/'Videok' if legacy else base)/name
+        if op=='check':
+            r=describe(p,legacy)
+            check(legacy and r['stamp']==d['stamp'])
+            video,_,paid=public(p,r['version'])
+            return dict(video=video,paid=paid,message='Nyilvános videó · a változat egyezik.')
     with ExitStack() as stack:
         stack.enter_context(jobs.worker_guard(base))
         jobs.check_jobs(base)
         yt.home.mkdir(parents=True,exist_ok=True)
         lock=stack.enter_context((yt.home/'transfer.lock').open('a'))
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if not legacy:
+        if op!='batch' and not legacy:
             check(p.resolve()==p and p.is_dir())
             if (p/'.lock').exists():
                 project_lock=stack.enter_context((p/'.lock').open('rb'))
@@ -236,6 +277,7 @@ def main(base,d):
         fcntl.flock(release,fcntl.LOCK_EX|fcntl.LOCK_NB)
         snap=yt.home/'transfer.json'
         check(not snap.exists() or json.loads(snap.read_text()).get('active') is False,'Feltöltés van folyamatban.')
+        if op=='batch':return discard_many(base,d,stack)
         return dict(message=execute(base,p,legacy,d,library))
 
 if __name__=='__main__':

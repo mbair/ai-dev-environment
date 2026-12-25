@@ -100,3 +100,9 @@ Az archívum a projektmappára és a jelenlegi adatlapra terjed ki. A telepíthe
 ### Felesleges helyi projekt eltávolítása
 
 A **Projektek** ablakban jelöld ki a helyi próbaprojektet. Válaszd a **Projekt áthelyezése a Kukába…** gombot. Ellenőrizd a nevet, dátumot, méretet és mappaazonosítót, majd válaszd a **Kukába helyezés** lehetőséget. A **Mégsem** mindent változatlanul hagy. A projektbe másolt felvételek is a Kukába kerülnek, a külső eredetik és NAS-másolatok megmaradnak. Ha szükséges, előbb készíts teljes másolatot. A helyi projekt visszaállításakor a Szimi- előtagot és a végén lévő 32 karakteres azonosítót hagyd el, és az eredeti dátum-azonosító nevű mappát helyezd vissza a Tesztprojektek mappába.
+
+### Több helyi projekt eltávolítása
+
+A **Projektek → Több kijelölése** nézetben kattints a kívánt sorokra, vagy keress névre, dátumra és használd az **Összes látható kijelölése** gombot. A keresésből kieső sorok kijelölése megszűnik. A lista minden helyi munkaprojektet mutat, ezért ellenőrizd a darabszámot és a neveket. A Haul-archívumok és a lezárt adatlapok itt nem választhatók.
+
+A **Kijelöltek a Kukába…** gomb után ellenőrizd az összesített méretet és az érintett projektmappákat. A **Mégsem** megszakítja a műveletet. Megerősítés után a projektek egy közös Szimi-projektek- kezdetű mappában lesznek a Kukában. Visszaállításhoz a mappán belüli eredeti projektkönyvtárakat helyezd vissza a Tesztprojektek mappába. A Studio nem üríti a Kukát.
