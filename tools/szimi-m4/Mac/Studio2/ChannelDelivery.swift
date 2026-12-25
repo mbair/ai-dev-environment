@@ -256,7 +256,7 @@ struct ChannelDelivery:View {
     .fixedSize(horizontal:false,vertical:true)
   }
  }
- private var dateLabel:String{f.date.formatted(date:.abbreviated,time:.shortened)+" · "+TimeZone.current.identifier}
+ private var dateLabel:String{StudioDate.display(f.date)+" · "+TimeZone.current.identifier}
  private func begin(_ later:Bool){
   guard f.ticket==nil,f.ready,!monitor.active,!f.busy else{return}
   f.seconds=30
@@ -303,7 +303,7 @@ struct ChannelDelivery:View {
     Button("Projekt lezárása…"){NotificationCenter.default.post(name:Notification.Name("Studio2.finishProject"),object:nil)}
    }
    if f.withdrawable {
-    if let target=ISO8601DateFormatter().date(from:f.scheduled){Text("Időzítve · "+target.formatted())}
+    if let target=ISO8601DateFormatter().date(from:f.scheduled){Text("Időzítve · "+StudioDate.display(target))}
     Button(f.scheduled.isEmpty ? "Visszaállítás privátra…":"Időzítés visszavonása…"){f.confirm="retract"}
    }else{
    if let review=f.review {
@@ -329,7 +329,7 @@ struct ChannelDelivery:View {
    }
    Toggle("Időzített közzététel",isOn:$f.timed)
    if f.timed {
-    DatePicker("Közzététel",selection:$f.date,in:Date().addingTimeInterval(120)...,displayedComponents:[.date,.hourAndMinute])
+    DatePicker("Közzététel",selection:$f.date,in:Date().addingTimeInterval(120)...,displayedComponents:[.date,.hourAndMinute]).environment(\.locale,StudioDate.locale)
     Text(TimeZone.current.identifier+" · Legalább 2 perccel későbbi időpontot válassz.").font(.caption)
    }
    action(f.timed ? "Időzítés…":"Nyilvános közzététel…","paperplane"){f.confirm=f.timed ? "schedule":"publish"}
@@ -445,7 +445,7 @@ struct TransferBanner:View {
     Image(systemName:n.success ? "checkmark.circle.fill":"exclamationmark.circle.fill")
      .foregroundStyle(n.success ? Color(red:0.09,green:0.41,blue:0.26):Color.brown).font(.title2)
     VStack(alignment:.leading,spacing:2){
-     Text(n.title+" · "+job.day+" · v"+String(job.version)).font(.headline)
+     Text(n.title+" · "+StudioDate.day(job.day)+" · v"+String(job.version)).font(.headline)
      Text(n.detail).font(.callout).fixedSize(horizontal:false,vertical:true)
     }
     Spacer()
@@ -576,7 +576,7 @@ struct TransferBanner:View {
    item?.button?.title=" ↑ "+label
    item?.button?.toolTip=next.message+" "+next.rate
    let menu=NSMenu()
-   for title in [next.day+" · v"+String(next.version),next.message,next.amounts,next.rate] where !title.isEmpty {
+   for title in [StudioDate.day(next.day)+" · v"+String(next.version),next.message,next.amounts,next.rate] where !title.isEmpty {
     menu.addItem(withTitle:title,action:nil,keyEquivalent:"")
    }
    item?.menu=menu
@@ -591,7 +591,7 @@ private struct TransferCard:View {
  let job:UploadSnapshot
  var body:some View {
   VStack(alignment:.leading,spacing:9){
-   Label("Privát feltöltés · "+job.day+" · v"+String(job.version),systemImage:"lock.fill").font(.headline)
+   Label("Privát feltöltés · "+StudioDate.day(job.day)+" · v"+String(job.version),systemImage:"lock.fill").font(.headline)
    Text(job.message).fixedSize(horizontal:false,vertical:true)
    if job.total>0 {
     ProgressView(value:job.fraction).tint(StudioPalette.rose)

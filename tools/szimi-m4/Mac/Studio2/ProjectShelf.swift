@@ -7,7 +7,11 @@ private struct ShelfRow:Decodable,Identifiable {
  let version:Int
  let cache:[String]
  var closed:Bool{id.hasPrefix("closed:")}
- var date:String{URL(fileURLWithPath:folder).lastPathComponent.prefix(10).description}
+ var date:String{StudioDate.day(rawDay)}
+ func matches(_ query:String)->Bool {
+  query.isEmpty || (title+" "+rawDay+" "+StudioDate.title(title)+" "+date+" "+date.replacingOccurrences(of:" ",with:"")).localizedCaseInsensitiveContains(query)
+ }
+ var rawDay:String{URL(fileURLWithPath:folder).lastPathComponent.prefix(10).description}
  var size:String{ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)}
  var savings:String{ByteCountFormatter.string(fromByteCount:clean,countStyle:.file)}
 }
@@ -31,7 +35,7 @@ private struct ShelfReply:Decodable {
  @Published var multiple=false
  @Published var marked=Set<String>()
  @Published var reviewing=false
- var filtered:[ShelfRow]{rows.filter{$0.id.hasPrefix("local:") && (search.isEmpty || ($0.title+" "+$0.date).localizedCaseInsensitiveContains(search))}}
+ var filtered:[ShelfRow]{rows.filter{$0.id.hasPrefix("local:") && $0.matches(search)}}
  var chosen:[ShelfRow]{filtered.filter{marked.contains($0.id)}}
  var total:String{ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+$1.bytes},countStyle:.file)}
  func exitBatch(){multiple=false;marked=[];search="";reviewing=false}
@@ -121,12 +125,12 @@ struct ProjectShelf:View {
    TextField("Keresés név vagy dátum szerint",text:$s.search).textFieldStyle(.roundedBorder)
    ScrollView {
     LazyVStack(spacing:5){
-     ForEach(s.rows.filter{s.search.isEmpty || ($0.title+" "+$0.date).localizedCaseInsensitiveContains(s.search)}){r in
+     ForEach(s.rows.filter{$0.matches(s.search)}){r in
       Button{ s.select(r.id) }label:{
        HStack {
         Image(systemName:r.closed ? "archivebox":(r.version>0 ? "film":"folder"))
         VStack(alignment:.leading,spacing:4){
-         Text(r.title).fontWeight(.semibold).lineLimit(2)
+         Text(StudioDate.title(r.title)).fontWeight(.semibold).lineLimit(2)
          Text(r.date+" · "+r.size).font(.caption).opacity(0.85)
         }
         Spacer()
@@ -145,7 +149,7 @@ struct ProjectShelf:View {
     Image(nsImage:img).resizable().scaledToFit().frame(width:150).clipShape(RoundedRectangle(cornerRadius:8))
    }
    VStack(alignment:.leading,spacing:5){
-    Text(r.title).font(.headline)
+    Text(StudioDate.title(r.title)).font(.headline)
     Text(s.verified.isEmpty ? r.state:"Nyilvános · v"+String(r.version)).foregroundStyle(.secondary)
     Text(r.size+" a Macen").bold()
    }
@@ -316,7 +320,7 @@ private struct ShelfDialog:View {
     Text(request.title).font(.system(size:21,weight:.bold,design:.serif)).accessibilityAddTraits(.isHeader)
    }
    VStack(alignment:.leading,spacing:8){
-    Text(r.title).font(.system(size:15,weight:.semibold)).fixedSize(horizontal:false,vertical:true)
+    Text(StudioDate.title(r.title)).font(.system(size:15,weight:.semibold)).fixedSize(horizontal:false,vertical:true)
     HStack(spacing:16){
      Label(r.date,systemImage:"calendar")
      Label(request.op=="clean" ? r.savings:r.size,systemImage:"internaldrive")
@@ -361,7 +365,7 @@ private struct BatchPicker:View {
       }label:{
        HStack(spacing:12){
         Image(systemName:s.marked.contains(r.id) ? "checkmark.square.fill":"square").font(.title3).foregroundStyle(StudioPalette.rose)
-        Text(r.title).fontWeight(.medium).multilineTextAlignment(.leading)
+        Text(StudioDate.title(r.title)).fontWeight(.medium).multilineTextAlignment(.leading)
         Spacer()
         Text(r.date).foregroundStyle(.secondary)
         Text(r.size).monospacedDigit().frame(width:96,alignment:.trailing)
@@ -392,7 +396,7 @@ private struct BatchReview:View {
      ForEach(s.chosen){r in
       HStack{
        VStack(alignment:.leading,spacing:3){
-        Text(r.title).fontWeight(.semibold)
+        Text(StudioDate.title(r.title)).fontWeight(.semibold)
         Text(URL(fileURLWithPath:r.folder).lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary)
        }
        Spacer()

@@ -202,7 +202,7 @@ struct LegacyMetadataReview:View {
     HStack{
      Text("Adatlap").font(.system(size:18,weight:.bold,design:.serif))
      Spacer()
-     Picker("Változat",selection:Binding(get:{cut.id},set:{id in
+     Picker("Videóverzió",selection:Binding(get:{cut.id},set:{id in
       if let next=versions.first(where:{$0.id==id}){select(next)}
      })){
       ForEach(versions){v in Text("v\(v.id)"+(v==versions.first ? " · legfrissebb":"")).tag(v.id)}

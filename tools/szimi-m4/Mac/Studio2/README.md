@@ -11,7 +11,7 @@ bash Mac/Studio2/build.sh "$PWD/Meres/Studio2/dev"
 A build kiírja a külön alkalmazás helyét. Finderből nyitható meg. A natív app alatt futó caffeinate gyermekfolyamat a helyi modell- és videómotort indítja. A sandboxolt Codex shell nem fér feltétlenül hozzá a Metalhoz; ne értékeld sikertelen shell-próbát natív GPU-hibaként. A készülék fedelének lezárását a caffeinate nem akadályozza meg.
 
 ## Kipróbálás
-- **Új videó**: adj nevet, válassz helyi médiafájlt vagy mappát; az egyszerű forrásnál import után a technikai próba elindul. Több kameránál a szinkronhangok összevetése készül, a képi/főhang-döntés még manuális.
+- **Új üres projekt**: adj nevet, válassz helyi médiafájlt vagy mappát; az egyszerű forrásnál import után a technikai próba elindul. Több kameránál a szinkronhangok összevetése készül, a képi/főhang-döntés még manuális.
 - **Feldolgozás**: az aktuális munka valódi státusza. Fájlmásolás megköveteli a tartalomlenyomatot, videóeleje/vége dekódolását és szabad helyet. Ismételt tartalom nem duplikálódik. Az importált forrás az eredetivel nem keveredik.
 - **Előzetes**: egykamerás technikai vágás, nyers MLX magyar SRT és kattintható mondatok; egy mondat új változatba kivágható, régi változat visszaválasztható. A megmaradt rész feliratszegmensei újraidőzítettek. A részben átvágott mondat szövege nem kerül automatikusan vissza; korrektúra szükséges.
 - A **YouTube-adatlap** és a **Közzététel** lapról közös szerkesztő nyitható a korábbi Haul-változatokhoz. A vN eredeti fájljai érintetlenek maradnak.

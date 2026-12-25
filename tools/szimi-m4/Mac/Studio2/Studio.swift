@@ -932,7 +932,7 @@ struct StudioView:View {
  @StateObject private var m=StudioModel()
  let timer=Timer.publish(every:2,on:.main,in:.common).autoconnect()
  var brand:Color {StudioPalette.rose}
- var name:String {m.legacyURL.map{$0.lastPathComponent+" · Haul"} ?? m.project?.title ?? "Új videó"}
+ var name:String {m.legacyURL.map{StudioDate.day($0.lastPathComponent)+" · Haul"} ?? m.project.map{StudioDate.title($0.title)} ?? "Nincs kiválasztott projekt"}
  var body:some View{
   VStack(spacing:0){
    HStack(spacing:20){
@@ -944,8 +944,8 @@ struct StudioView:View {
     }.fixedSize(horizontal:true,vertical:false)
     Spacer()
     Button{m.managing=true}label:{Label("Projektek",systemImage:"folder.badge.gearshape")}.help("Projektek és tárhely kezelése").disabled(m.isWorking)
-    Menu{Button("Projektek kezelése…"){m.managing=true};Divider();ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
-    Button{m.creating=true}label:{Label("Új videó",systemImage:"plus")}.disabled(m.busy)
+    Menu{Button("Projektek kezelése…"){m.managing=true};Divider();ForEach(m.projects){p in Button(StudioDate.title(p.title)){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(StudioDate.day(p.lastPathComponent)+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új üres projekt…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
+    Button{m.creating=true}label:{Label("Új üres projekt",systemImage:"folder.badge.plus")}.help("Külön projekt indul felvételek nélkül. A jelenlegi projekt összes verziója megmarad.").disabled(m.busy)
     Button{m.showHelp=true}label:{Image(systemName:"questionmark.circle").accessibilityLabel("Segítség ehhez a lépéshez")}.help("Segítség ehhez a lépéshez").popover(isPresented:$m.showHelp){VStack(alignment:.leading,spacing:8){Text(m.stage.title).font(.headline);Text(stageHelp).fixedSize(horizontal:false,vertical:true)}.padding(16).frame(width:310)}
     Button{m.openSettings()}label:{Image(systemName:"gearshape").accessibilityLabel("Beállítások")}.help("Beállítások (⌘,)").accessibilityIdentifier("studio-settings")
    }.padding(.horizontal,18).padding(.vertical,7).background(StudioPalette.paper)
@@ -1007,7 +1007,7 @@ struct StudioView:View {
     CameraReview(project:request.project,plan:request.plan,line:request.line,pairs:request.pairs,folder:base.appendingPathComponent(request.project.id),decoder:root.appendingPathComponent(".local/bin/ffmpeg")){id in m.switchCamera(id,request)}
    }
    .sheet(isPresented:$m.correctingCaption){VStack(alignment:.leading,spacing:16){Text("Felirat javítása").font(.title2.bold());Text("Csak a magyar feliratot módosítjuk. A kép és a hang változatlan marad.").foregroundStyle(.secondary);TextEditor(text:$m.correctedText).scrollContentBackground(.hidden).background(StudioPalette.paper).frame(minHeight:100).border(.secondary.opacity(0.3));HStack{Button("Mégsem"){m.correctingCaption=false};Spacer();Button("Javítás mentése"){m.correctCaption();m.correctingCaption=false}.buttonStyle(.borderedProminent).disabled(m.correctedText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(24).frame(width:500).background(StudioPalette.canvas)}
-   .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Milyen videót készítesz?").font(.title2.bold());TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460).background(StudioPalette.canvas)}
+   .sheet(isPresented:$m.creating){VStack(alignment:.leading,spacing:20){Text("Új üres projekt").font(.title2.bold());Text("Adj nevet a projektnek. A felvételeket a következő lépésben adhatod hozzá. A meglévő projektek és verzióik megmaradnak.").fixedSize(horizontal:false,vertical:true);TextField("Például: januári bevásárlás",text:$m.newTitle).textFieldStyle(.roundedBorder);HStack{Button("Mégsem"){m.creating=false};Spacer();Button("Projekt létrehozása"){m.newProject();m.creating=false}.buttonStyle(.borderedProminent).disabled(m.newTitle.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(28).frame(width:460).background(StudioPalette.canvas)}
    .sheet(isPresented:$m.linkingPrice){if let p=m.project{PriceLinkView(rows:(p.receiptRows ?? []).filter{$0.verified && $0.kind=="product"},duration:m.duration,position:m.playTime,caption:m.chosenPriceSuggestion?.caption ?? m.selectedLine?.text ?? "",suggestion:m.chosenPriceSuggestion,save:{row,start,end in m.linkPrice(row,start,end);m.linkingPrice=false;m.chosenPriceSuggestion=nil},close:{m.linkingPrice=false;m.chosenPriceSuggestion=nil})}else{UnavailableSheet()}}
    .sheet(item:$m.metadataEdit){request in
     MetadataEditor(request,signature:m.preferences.youtubeSignature,close:{m.metadataEdit=nil},saved:{m.metadataSaved(request)})
@@ -1069,14 +1069,14 @@ struct StudioView:View {
       Text("A fájlsorrend és a kamera ideje alapján javaslat. Nem fűzzük össze automatikusan; a folytonosságot még ellenőrizni kell.").font(.caption).foregroundStyle(.secondary)
      }}
     }
-   }else{Card{Text("Hozz létre egy új videót a kezdéshez.")}}
+   }else{Card{Text("Hozz létre egy üres projektet a kezdéshez.")}}
   }
  }
  @ViewBuilder var processingPage:some View{
   if m.legacyURL==nil{processing}
   else if let c=m.cut{
    HStack{
-    Picker("Változat",selection:Binding(get:{c.id},set:{id in if let next=m.cuts.first(where:{$0.id==id}){m.select(next)}})){
+    Picker("Videóverzió",selection:Binding(get:{c.id},set:{id in if let next=m.cuts.first(where:{$0.id==id}){m.select(next)}})){
      ForEach(m.cuts){v in Text("v\(v.id)"+(v==m.cuts.first ? " · legfrissebb":"")).tag(v.id)}
     }.frame(width:220)
     Spacer()
@@ -1181,7 +1181,7 @@ struct StudioView:View {
  func review(_ available:CGFloat)->some View{
   VStack(alignment:.leading,spacing:10){
    if let cut=m.cut{
-    HStack{Picker("Változat",selection:Binding(get:{cut.id},set:{id in if let c=m.cuts.first(where:{$0.id==id}){m.select(c)}})){ForEach(m.cuts){c in Text("v\(c.id)"+(c==m.cuts.first ? " · legfrissebb":"")).tag(c.id)}}.frame(maxWidth:250);ReviewMenu(model:m);Spacer();Status(title:m.finalReady ? "4K60 is elkészült":"Csak előzetes",good:m.finalReady);if m.finalReady{Button(m.showFinal ? "Előzetes lejátszása":"4K változat"){m.toggleFinal()}}}
+    HStack{Picker("Videóverzió",selection:Binding(get:{cut.id},set:{id in if let c=m.cuts.first(where:{$0.id==id}){m.select(c)}})){ForEach(m.cuts){c in Text("v\(c.id)"+(c==m.cuts.first ? " · legfrissebb":"")).tag(c.id)}}.frame(maxWidth:250);ReviewMenu(model:m);Spacer();Status(title:m.finalReady ? "4K60 is elkészült":"Csak előzetes",good:m.finalReady);if m.finalReady{Button(m.showFinal ? "Előzetes lejátszása":"4K változat"){m.toggleFinal()}}}
    }
    if m.legacyURL==nil,let r=m.activeRevision,let p=m.project{HStack{Text("v\(r.id) · technikai próba").font(.headline);ReviewMenu(model:m)
     Button{if let line=m.selectedLine{m.requestSentenceCut(line)}else{m.requestCut()}}label:{
@@ -1335,7 +1335,7 @@ struct StudioView:View {
   if m.currentBrandMaster != nil{return "Arculatos 4K próba elkészült"}
   if m.currentBrandReview != nil{return "Arculatos előzetes elkészült"}
   if m.activeRevision != nil{return "Technikai próba elkészült"}
-  return m.project == nil ? "Kezdj egy új videót" : "Következő lépés"
+  return m.project == nil ? "Hozz létre egy projektet" : "Következő lépés"
  }
  var footerDetail:String{
   if m.busy || m.workerBusy{return "A háttérfolyamat az ablak bezárásakor is folytatódhat."}
@@ -1364,7 +1364,7 @@ struct StudioView:View {
   }else if m.legacyURL != nil{
    if m.stage == .publish{Button("Vissza az előzeteshez"){m.stage = .review}}
    else{Button(m.stage == .review ? "YouTube-adatlap" : m.stage == .details ? "Közzététel ellenőrzése":"Előzetes megtekintése"){m.stage=m.stage == .review ? .details : m.stage == .details ? .publish : .review}}
-  }else if m.project==nil{Button("Új videó"){m.creating=true}}
+  }else if m.project==nil{Button("Új üres projekt"){m.creating=true}}
   else if m.stage == .sources{
    if m.sourceRecovery != nil && m.basket.items.allSatisfy({!$0.pending}) {
     Button("Kijelölés visszaállítása"){m.recoverSelection()}.disabled(m.scanningFiles || m.isWorking)
@@ -1409,3 +1409,25 @@ private extension Notification.Name { static let studioSettings=Notification.Nam
  }
 }
 #endif
+
+enum StudioDate {
+ static let locale = Locale(identifier:"hu_HU")
+ // Calendar days in project keys must never shift with the user's time zone.
+ static func day(_ key:String)->String {
+  guard key.range(of:#"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#,options:.regularExpression) != nil else{return key}
+  return key.replacingOccurrences(of:"-",with:". ")+"."
+ }
+ static func title(_ text:String)->String {
+  let key=String(text.prefix(10))
+  guard text == key || text.dropFirst(10).hasPrefix(" · ") else{return text}
+  return day(key)+String(text.dropFirst(10))
+ }
+ static func display(_ date:Date, time:Bool=true, seconds:Bool=false)->String {
+  let f=DateFormatter()
+  f.locale=locale
+  f.calendar=Calendar(identifier:.gregorian)
+  f.timeZone = .current
+  f.dateFormat = "yyyy. MM. dd." + (time ? (seconds ? " HH:mm:ss":" HH:mm"):"")
+  return f.string(from:date)
+ }
+}

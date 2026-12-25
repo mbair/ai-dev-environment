@@ -2,7 +2,7 @@
 
 **Ez még nem az éles kiadás.** A régi Studio és az elkészült videók megmaradnak. Az új próbaprojektek helyben maradnak. **A korábban elkészült Haul-videóknál a megerősített feltöltés és közzététel valódi művelet.**
 
-1. **Felvételek:** válaszd az Új videó gombot, majd a videókat és blokkfotókat. A fájlok másolása után az ellenőrzött helyi fájlok listája mutatja, hogy mely felvételek érkeztek meg. A telefon leválasztása csak ellenőrzött másolás után biztonságos.
+1. **Felvételek:** válaszd az **Új üres projekt** gombot, majd a videókat és blokkfotókat. A fájlok másolása után az ellenőrzött helyi fájlok listája mutatja, hogy mely felvételek érkeztek meg. A telefon leválasztása csak ellenőrzött másolás után biztonságos.
 2. **Feldolgozás:** a Mac helyben dolgozik, a feladat állapota és a hiba oka a felületen látszik. Ha két kamerát használtál, hallgasd meg a két hangmintát; nem kell tudnod, melyik eszközön volt a mikrofon. Bizonytalan szinkron vagy ár esetén ne hagyd jóvá találomra.
 3. **Előzetes:** nézd meg a vágást. A felirat mondatára kattintva oda ugorhatsz. A kivágás vagy feliratjavítás új változatot készít, az előzőt megtartja. Az arculatos előzetes külön vízjeles fejlesztői próba. Ha hiányzik vagy hibás, kérhető újból.
 4. **YouTube-adatlap:** itt látható a kiválasztott változat címe, leírása, fejezetei, indexképe és az export állapota. A rövid 4K próbát külön jóvá kell hagyni; ez nem éles videó.
@@ -106,3 +106,5 @@ A **Projektek** ablakban jelöld ki a helyi próbaprojektet. Válaszd a **Projek
 A **Projektek → Több kijelölése** nézetben kattints a kívánt sorokra, vagy keress névre, dátumra és használd az **Összes látható kijelölése** gombot. A keresésből kieső sorok kijelölése megszűnik. A lista minden helyi munkaprojektet mutat, ezért ellenőrizd a darabszámot és a neveket. A Haul-archívumok és a lezárt adatlapok itt nem választhatók.
 
 A **Kijelöltek a Kukába…** gomb után ellenőrizd az összesített méretet és az érintett projektmappákat. A **Mégsem** megszakítja a műveletet. Megerősítés után a projektek egy közös Szimi-projektek- kezdetű mappában lesznek a Kukában. Visszaállításhoz a mappán belüli eredeti projektkönyvtárakat helyezd vissza a Tesztprojektek mappába. A Studio nem üríti a Kukát.
+
+Az **Új projekt a kijelöltekből** a kiválasztott felvételekkel indít külön projektet. A **Videóverzió** menü ugyanazon projekt meglévő változatai között vált. A dátumokra a projektlistában 2026. 12. 24. és 2026-12-24 alakban is kereshetsz.

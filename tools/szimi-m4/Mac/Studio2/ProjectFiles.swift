@@ -105,7 +105,7 @@ struct ProjectFiles:View {
    HStack{
     Label("Felvételek és képek",systemImage:"photo.stack").font(.headline)
     if let c=cut{
-     Picker("Változat",selection:Binding(get:{c.id},set:{id in if let next=versions.first(where:{$0.id==id}){select(next)}})){
+     Picker("Videóverzió",selection:Binding(get:{c.id},set:{id in if let next=versions.first(where:{$0.id==id}){select(next)}})){
       ForEach(versions){v in Text("v\(v.id)"+(v==versions.first ? " · legfrissebb":"")).tag(v.id)}
      }.frame(width:210)
     }

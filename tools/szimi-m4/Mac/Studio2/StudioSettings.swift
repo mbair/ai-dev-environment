@@ -174,7 +174,7 @@ struct StudioSettings: View {
                 Text("Szimi Studio 2").font(.system(size:13,weight:.semibold))
                 Text("Fejlesztői változat").font(.caption)
                 if let stamp=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String,stamp.count==14 {
-                    let display=[0,4,6].map{String(stamp.dropFirst($0).prefix($0==0 ? 4:2))}.joined(separator:".")+"."
+                    let display=[0,4,6].map{String(stamp.dropFirst($0).prefix($0==0 ? 4:2))}.joined(separator:". ")+"."
                     Text(display+" "+String(stamp.dropFirst(8).prefix(2))+":"+String(stamp.dropFirst(10).prefix(2)))
                         .font(.caption.monospacedDigit()).help("A telepített verzió készítési ideje")
                 }
@@ -271,7 +271,7 @@ struct StudioSettings: View {
                 Image(systemName:"folder.fill").font(.title2).foregroundStyle(rose)
                 VStack(alignment:.leading,spacing:3) {
                     Text("Aktuális projekt").font(.caption).foregroundStyle(muted)
-                    Text(model.legacyURL.map{$0.lastPathComponent + " · Haul"} ?? model.project?.title ?? "Nincs kiválasztva")
+                    Text(model.legacyURL.map{StudioDate.day($0.lastPathComponent) + " · Haul"} ?? model.project.map{StudioDate.title($0.title)} ?? "Nincs kiválasztva")
                         .font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
@@ -379,7 +379,7 @@ struct StudioSettings: View {
                 VStack(alignment:.leading,spacing:4) {
                     if let checked = form.account, checked.valid {
                         Text(checked.name.flatMap { $0.isEmpty ? nil : $0 } ?? "YouTube-csatorna").font(.headline)
-                        if let at = form.checkedAt { Text("Ellenőrizve · " + at.formatted(date:.omitted,time:.shortened)).foregroundStyle(green) }
+                        if let at = form.checkedAt { Text("Ellenőrizve · " + at.formatted(.dateTime.hour().minute().locale(StudioDate.locale))).foregroundStyle(green) }
                     } else {
                         label("YouTube-csatorna", form.checking ? "Kapcsolódás a Google-hoz…" : form.account?.message ?? "Csak kérésre kapcsolódik a Google-hoz.")
                     }

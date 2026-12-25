@@ -204,7 +204,7 @@ struct DeviceImportView: View {
                     .foregroundStyle(StudioPalette.rose).frame(width: 20)
                 Text(item.name).lineLimit(1).truncationMode(.middle).help(item.name)
                 Spacer()
-                if let date = item.date { Text(date, style: .date).foregroundStyle(.secondary) }
+                if let date = item.date { Text(StudioDate.display(date,time:false)).foregroundStyle(.secondary) }
                 Text(ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file))
                     .monospacedDigit().foregroundStyle(.secondary).frame(width: 91, alignment: .trailing)
             }.contentShape(Rectangle())
@@ -268,7 +268,7 @@ struct DeviceImportView: View {
                 HStack {
                     Menu("Korábbi USB-másolatok") {
                         ForEach(model.batches) { batch in
-                            let date = batch.date.formatted(date: .numeric, time: .standard)
+                            let date = StudioDate.display(batch.date,seconds:true)
                             let label = batch.receipts.first.map { "\(date) · \(batch.receipts.count)/\($0.total) fájl · \($0.name)" } ?? date
                             Button(label) {
                                 model.recoverDownloaded(batch) { urls in model.stop(); onImport(urls) }
