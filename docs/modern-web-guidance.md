@@ -20,7 +20,15 @@ Run bash scripts/setup.sh to preview, then bash scripts/setup.sh --apply with th
 
 Preview with `bash scripts/setup.sh --install-browser`. Only `bash scripts/setup.sh --apply --install-browser` downloads a missing browser. Plain `--apply` permits browserless setup. Detection checks CHROME_PATH, Linux PATH, system locations, the managed cache and Playwright/Puppeteer Chrome caches using --version. A broken explicit override stops setup.
 
-Automatic installation uses curl and unzip on Linux x64 or arm64, downloads the current stable Chrome for Testing from Google and stages it under the user cache (mbair-dev/chrome). No sudo, system library installation, automatic browser updates or sandbox bypass. Existing MCP definitions remain unchanged. If a previously registered server cannot find Chrome, set its --executable-path to the reported browser path. For Chromium or a nonstandard location, set CHROME_PATH to an absolute executable path before the first registration. Browserless machines can install the tools but cannot run browser checks. The MCP launches headless, isolated, with usage statistics and CrUX queries disabled. Keep the checkout and Node runtime at their installed paths. Review existing registration manually after moving them.
+Automatic installation uses curl and unzip on Linux x64 or arm64, downloads the current stable Chrome for Testing from Google and stages it under the user cache (mbair-dev/chrome). No sudo, system library installation or sandbox bypass.
+
+### Managed browser updates
+
+Run setup with --apply once to enroll an existing managed Chrome when it is the detected browser. A new managed installation enrolls immediately. The installer uses a daily persistent systemd user timer (mbair-chrome-update.timer) with up to 30 minutes jitter. WSL must be running with a user manager for scheduled execution. Without user systemd, setup --apply checks for updates on subsequent runs. System and third-party browsers are never replaced.
+
+The updater checks Google's stable version, stages only newer builds and swaps directories atomically on Linux. A failed launch probe restores the previous directory. The private updater copy is refreshed by setup. Inspect with systemctl --user status mbair-chrome-update.timer or journalctl --user -u mbair-chrome-update.service. Disable with systemctl --user disable --now mbair-chrome-update.timer (a later setup --apply can enable it again).
+
+Existing MCP definitions remain unchanged. If a previously registered server cannot find Chrome, set its --executable-path to the reported browser path. For Chromium or a nonstandard location, set CHROME_PATH to an absolute executable path before the first registration. Browserless machines can install the tools but cannot run browser checks. The MCP launches headless, isolated, with usage statistics and CrUX queries disabled. Keep the checkout and Node runtime at their installed paths. Review existing registration manually after moving them.
 
 To verify, query the guide CLI and use list_pages through the configured server. A configuration check alone does not establish browser availability. Native Windows desktop settings remain independent.
 
