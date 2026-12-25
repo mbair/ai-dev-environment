@@ -12,6 +12,7 @@ studio_sources=(
   Mac/Studio2/SourceRecovery.swift
   Mac/Studio2/SourceThumbnail.swift
   Mac/Studio2/SourceBoard.swift
+  Mac/Studio2/ProcessingPath.swift
   Mac/Studio2/ReviewTimeline.swift
   Mac/Studio2/CutImpact.swift
   Mac/Studio2/CutReview.swift

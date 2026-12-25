@@ -77,6 +77,13 @@ class PriceLink(unittest.TestCase):
   self.s["priceEvents"].append(self.s["priceEvents"][0].copy())
   self.assertFalse(any(x["verified"] for x in m.current(self.s,1)))
   with self.assertRaises(ValueError):self.link()
+ def test_corrupt_flag_does_not_release_occupied_scene(self):
+  row=self.s["receiptRows"][0]
+  self.s["receiptRows"].append(dict(row,id="second",evidence=dict(row["evidence"],index=2,y=.4)))
+  link=self.link()
+  for flag in (None,0,"false"):
+   link["verified"]=flag
+   with self.assertRaisesRegex(ValueError,"másik árkártya"):self.link("second")
  def test_invalid_receipt_values(self):
   row=self.s["receiptRows"][0]
   for key,value in (("paid","NaN"),("paid","1"),("quantity","0"),("quantity","7"),("unit",""),("name",None),

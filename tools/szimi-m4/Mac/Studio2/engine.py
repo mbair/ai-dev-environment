@@ -308,7 +308,12 @@ def import_one(p, s, source, expected_hash=None, *, job=None):
     tags=info.get("format",{}).get("tags",{})
     device=tags.get("com.apple.quicktime.model",tags.get("model","Ismeretlen"))
     from source_catalog import capture_date,groups
-    if ext in VIDEO:s["activeRevision"]=None
+    if ext in VIDEO:
+        # A previous pairing is evidence for the old set of clips only.
+        # Keep its files and journal, but revoke the current selection.
+        s["activeRevision"]=None
+        s.pop("analysis",None)
+        s.pop("audioAB",None)
     s["assets"].append(dict(id=h,sha256=h,path=local,name=display_name,size=size,role="video" if ext in VIDEO else "receiptCandidate",device=device,captureDate=capture_date(tags),duration=duration,media=info.get("streams",[]),verified=True))
     s["sourceGroups"]=groups(s["assets"])
     commit()
@@ -366,6 +371,42 @@ def import_files(p,s,paths):
         progress(p,s,j,"Helyi másolatok ellenőrizve",len(paths)*2,len(paths)*2)
         return "Biztonságosan leválaszthatod az importált forrást."
     task(p,s,"import",dict(paths=paths,request=uuid.uuid4().hex),run)
+
+def process(p,s):
+    """Run inside the project lock, on the last completed local import only."""
+    latest=next((j for j in reversed(s["jobs"]) if j["kind"]=="import"),None)
+    if not s["assets"] or not latest:
+        raise ValueError("Előbb importáld a kijelölt felvételeket.")
+    if latest["status"]!="succeeded":
+        raise ValueError("Az importálás félbemaradt. A Felvételek lapon fejezd be a másolást.")
+    if any(a.get("verified") is not True for a in s["assets"]):
+        raise ValueError("Van még ellenőrizetlen fájl. Ellenőrizd a felvételeket.")
+
+    videos=[a for a in s["assets"] if a["role"]=="video"]
+    needs_video=bool(videos) and s["activeRevision"] is None
+    if any(a["role"]=="receiptCandidate" for a in s["assets"]):
+        import receipts
+        try:
+            receipts.scan(p,s,explicit=False)
+        except (ValueError,OSError,subprocess.CalledProcessError) as exc:
+            # Keep partial reports and the failed OCR entry. When there is no
+            # independent video task to run, propagate the failure to the UI.
+            if not needs_video:raise
+            print("A blokk OCR külön ellenőrzést igényel: "+str(exc)[:300],file=sys.stderr)
+    if not needs_video:return
+
+    single=len(videos)==1
+    audible=sum(any(t.get("codec_type")=="audio" for t in a.get("media",[])) for a in videos)
+    if audible<min(2,len(videos)):
+        def explain(job):
+            if not audible:
+                raise ValueError("Nincs hangsáv a videókon. Adj hozzá hangos felvételt a magyar felirathoz.")
+            raise ValueError("Csak egy felvételen van hang. A szinkronhoz két hangos videó kell. Válaszd ki a hangos felvételt az önálló előzeteshez.")
+        return task(p,s,"draft" if single else "analysis",{"missingAudio":[a["id"] for a in videos]},explain)
+    with (p.parent/".model.lock").open("a") as model_lock:
+        fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if single:draft(p,s)
+        else:analyze(p,s)
 
 def ranges(segments,duration):
     # Keep speech plus breathing room; only long interior silence is a cut candidate.
@@ -716,7 +757,9 @@ def analyze(p,s):
         s["analysis"]={"path":str((folder/"analysis.json").relative_to(p)),"strongPairs":sum(bool(x.get("strongCorrelation")) for x in comparisons),"pairs":len(comparisons),"pictureEvidence":[{k:x[k] for k in ("first","second","suggestedPicture")} for x in visual],"pictureWarnings":len(visual_warnings),"groupCoverage":group_coverage}
         progress(p,s,j,"Kamerák összevetése elkészült",len(vids)+1,len(vids)+1)
         return f"{s['analysis']['strongPairs']}/{len(comparisons)} erős hangegyezés. A kép és a főhang ellenőrzése szükséges; nem választok mikrofont pusztán hangerő alapján."
-    task(p,s,"analysis",{"sources":[a["id"] for a in vids],"algorithm":4},run)
+    # Include silent clips too. Adding one invalidates the previous analysis
+    # even if the subset usable for audio correlation is unchanged.
+    task(p,s,"analysis",{"sources":[a["id"] for a in s["assets"] if a["role"]=="video"],"algorithm":5},run)
 
 
 def brand_sample(p,s):
@@ -746,6 +789,19 @@ def brand_sample(p,s):
     task(p,s,"brand-sample",{"source":digest(source),"assets":[digest(a) for a in assets],"catalog":"full-v1"},run)
 
 
+def suggest_new_revision(p,s,previous):
+    """Suggest scenes only after an actual new cut, never approve a price."""
+    revision=s.get("activeRevision")
+    if not revision or revision==previous:return
+    if not any(row.get("verified") is True and row.get("kind")=="product" for row in s.get("receiptRows",[])):return
+    import price_suggest
+    try:
+        price_suggest.prepare(p,s,revision)
+    except (ValueError,OSError) as exc:
+        # A failed optional match must not turn a successfully saved cut into
+        # a failed edit. The preview still offers a manual retry.
+        print("Az előzetes elkészült. A termékkeresést ismételd meg: "+str(exc)[:240],file=sys.stderr)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base",required=True,type=Path)
@@ -753,6 +809,7 @@ def main():
     sub.add_parser("create").add_argument("title")
     imp=sub.add_parser("import"); imp.add_argument("id"); imp.add_argument("paths",nargs="+")
     prep=sub.add_parser("prepare");prep.add_argument("id");prep.add_argument("paths",nargs="+")
+    sub.add_parser("process").add_argument("id")
     dr=sub.add_parser("draft"); dr.add_argument("id"); dr.add_argument("--source"); dr.add_argument("--audio");dr.add_argument("--sync-confirmation")
     rec=sub.add_parser("recover"); rec.add_argument("id")
     ed=sub.add_parser("edit"); ed.add_argument("id"); ed.add_argument("revision",type=int); ed.add_argument("start",type=int); ed.add_argument("end",type=int)
@@ -790,21 +847,10 @@ def main():
     p=project(base,args.id)
     with lock(p):
         s=load(p)
-        if args.action in {"import","prepare"}:
-            import_files(p,s,args.paths)
-            if args.action=="prepare":
-                if any(a["role"]=="receiptCandidate" for a in s["assets"]):
-                    import receipts
-                    try:receipts.scan(p,s,explicit=False)
-                    except (ValueError,OSError,subprocess.CalledProcessError) as exc:
-                        # OCR may fail independently. The source copy stays valid; the job log preserves failure.
-                        print("A blokk OCR külön ellenőrzést igényel: "+str(exc)[:300],file=sys.stderr)
-                video_count=sum(a["role"]=="video" for a in s["assets"])
-                if not s["activeRevision"] and video_count:
-                    with (base/".model.lock").open("a") as model_lock:
-                        fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                        if video_count==1: draft(p,s)
-                        else: analyze(p,s)
+        previous_revision=s.get("activeRevision")
+        if args.action in {"import","prepare","process"}:
+            if args.action!="process":import_files(p,s,args.paths)
+            if args.action!="import":process(p,s)
         elif args.action=="draft":
             with (base/".model.lock").open("a") as model_lock:
                 fcntl.flock(model_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -857,6 +903,8 @@ def main():
         elif args.action=="restore": restore(p,s,args.revision)
         elif args.action=="recover":
             recover_jobs(p,s)
+        if args.action in {"draft","prepare","process","edit","correct"}:
+            suggest_new_revision(p,s,previous_revision)
 if __name__=="__main__":
     try: main()
     except BlockingIOError: print("A projektet éppen egy másik munkás használja.",file=sys.stderr); sys.exit(75)

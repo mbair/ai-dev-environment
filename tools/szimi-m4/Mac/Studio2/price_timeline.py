@@ -40,6 +40,11 @@ def _interval(start,end,duration):
     return (duration is not None and type(start) is int and type(end) is int
             and 0<=start<end<=duration and end-start>=5000)
 
+def _reserves_interval(event):
+    # Explicitly invalidated links remain in the project for review. A missing
+    # or malformed flag must not silently release a conflicting interval.
+    return event.get("verified") is not False
+
 def _index(s):
     """Reject all colliding sources, not just whichever entry came last."""
     rows={};issues={};lines=defaultdict(list);purchases=defaultdict(list);positions=defaultdict(list)
@@ -108,7 +113,7 @@ def record(p,s,revision,row_id,start,end,confirmation):
     existing=[x for x in events if x.get("revision")==revision]
     if sum(x.get("rowID")==row_id for x in existing)>1:raise ValueError("Többszörös árkapcsolat. Ellenőrizd a termék jeleneteit.")
     for x in existing:
-        if x.get("rowID")==row_id:continue
+        if x.get("rowID")==row_id or not _reserves_interval(x):continue
         if not _interval(x.get("startMs"),x.get("endMs"),duration):raise ValueError("Ellenőrizd a korábbi árkártyák idejét.")
         if start<x["endMs"] and x["startMs"]<end:raise ValueError("Egy másik árkártya már szerepel ezen a jeleneten.")
     event=dict(id=_key(revision,row_id,start,end),revision=revision,rowID=row_id,
@@ -143,6 +148,7 @@ def current(s,revision):
     counts=Counter(x["rowID"] for x in events if checks._identifier(x.get("rowID")))
     ids=Counter(x["id"] for x in events if checks._identifier(x.get("id")))
     spans=[(x.get("startMs"),x.get("endMs")) for x in events]
+    reserved=[(i,a,b) for i,(a,b) in enumerate(spans) if _reserves_interval(events[i]) and _interval(a,b,duration)]
     def verified(i,x):
         rid=x.get("rowID");start,end=spans[i]
         if (not checks._identifier(rid) or rid not in rows or rid in issues or counts[rid]!=1
@@ -156,5 +162,5 @@ def current(s,revision):
         try:
             if x["unitPrice"]!=str(_price(row)) and not checks._price_matches(x,row):return False
         except ValueError:return False
-        return not any(i!=j and _interval(a,b,duration) and start<b and a<end for j,(a,b) in enumerate(spans))
+        return not any(i!=j and start<b and a<end for j,a,b in reserved)
     return [dict(x,verified=verified(i,x)) for i,x in enumerate(events)]

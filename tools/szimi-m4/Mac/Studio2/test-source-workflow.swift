@@ -13,7 +13,110 @@ import Foundation
         let detail="Timeout "+title+" · busy=\(model.busy) · worker=\(model.workerBusy) · pending=\(model.selections.count) · selected=\(model.project != nil) · job=\(model.currentJob?.status ?? "-")"
         throw NSError(domain:detail,code:1)
     }
+    static func checkRouting() {
+        var flow=PreparationState()
+        precondition(flow.next == .selectFiles)
+        flow.videos=1;flow.pending=true
+        precondition(flow.next == .start)
+        flow.pending=false;flow.interruptedImport=true
+        precondition(flow.next == .restore)
+        flow.interruptedImport=false
+        precondition(flow.next == .process)
+        flow.videos=2;flow.photos=2;flow.analyzed=true
+        precondition(flow.next == .chooseCamera)
+        flow.revision=true;flow.scanAttempted=true
+        precondition(flow.next == .retryPhotos)
+        flow.readable=1
+        precondition(flow.next == .verifyPrices)
+        flow.products=1
+        precondition(flow.next == .preview)
+        flow.running=true
+        precondition(flow.next == .running)
+        let evidence=try! JSONDecoder().decode(ReceiptEvidence.self,from:Data(#"{"asset":"one","index":1,"y":0.4,"raw":"Alma 250"}"#.utf8))
+        let line=ReceiptLine(suggestion:nil,suggestedStore:nil,sourceKind:nil,index:2,text:"Alma   250",confidence:0.9,y:0.40003)
+        precondition(evidence.matches("one",line) && !evidence.matches("two",line))
+    }
+    // Two distinct sources, identical nonperiodic audio. This exercises the
+    // actual sync worker without a microphone, user media, Metal or a network.
+    static func cameraFixtures() throws -> [URL] {
+        let binary=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".local/bin/ffmpeg")
+        return try ["gray","blue"].map { color in
+            let file=sandbox.appendingPathComponent("camera-\(color).mov")
+            let p=Process()
+            p.executableURL=binary
+            p.arguments=["-nostdin","-loglevel","error","-n",
+                "-f","lavfi","-i","color=\(color):size=64x64:r=30:duration=8",
+                "-f","lavfi","-i","anoisesrc=seed=4321:sample_rate=16000:duration=8:amplitude=0.1",
+                "-c:v","libx264","-pix_fmt","yuv420p","-c:a","pcm_s16le",file.path]
+            try p.run()
+            p.waitUntilExit()
+            guard p.terminationStatus==0 else {throw CocoaError(.fileWriteUnknown)}
+            return file
+        }
+    }
+    @MainActor static func checkProcessing(_ model:StudioModel,extra:URL) async throws {
+        let cameras=try cameraFixtures()
+        let bytes=try cameras.map{try Data(contentsOf:$0)}
+        var defaults=model.preferences
+        defaults.autoPrepare=true
+        try await model.applyPreferences(defaults,expected:model.preferences)
+        // Confirm both entry points reach the same camera review without
+        // choosing a microphone automatically or generating a bogus draft.
+        for manual in [true,false] {
+            let name=manual ? "Kézi feldolgozás" : "Automatikus feldolgozás"
+            model.newTitle=name
+            model.newProject()
+            try await wait("new camera project",model){
+                model.refreshIfNeeded()
+                return !model.isWorking && model.project?.title==name
+            }
+            guard let id=model.project?.id else {throw CocoaError(.fileNoSuchFile)}
+            model.addSources(cameras)
+            try await wait("camera selection",model){!model.scanningFiles}
+            precondition(model.selections.count==2 && model.currentJob==nil)
+            if manual {
+                model.importSelected(prepare:false)
+                try await wait("manual import",model){
+                    model.refreshIfNeeded()
+                    return !model.isWorking && model.currentJob?.status=="succeeded"
+                }
+                precondition(model.preferences.autoPrepare && model.project?.jobs.map(\.kind)==["import"])
+                precondition(model.project?.assets.count==2 && model.project?.analysis==nil)
+                let imported=model.project
+                model.addSources([extra])
+                try await wait("pending change",model){!model.scanningFiles}
+                precondition(model.selections.count==1)
+                model.processImported()
+                precondition(!model.busy && model.project==imported && model.selections.count==1)
+                model.basket.undo()
+                precondition(model.selections.isEmpty)
+                model.processImported()
+            } else {
+                model.importSelected()
+            }
+            try await wait("camera review",model) {
+                model.refreshIfNeeded()
+                return !model.isWorking && model.project?.analysis != nil
+            }
+            precondition(model.project?.id==id && model.project?.jobs.map(\.kind)==["import","analysis"])
+            precondition(model.project?.analysis?.strongPairs==1 && model.currentJob?.status=="succeeded")
+            precondition(model.project?.audioAB==nil && model.activeRevision==nil)
+            precondition(model.selections.isEmpty && model.project?.assets.count==2)
+        }
+        let after=try cameras.map{try Data(contentsOf:$0)}
+        precondition(bytes==after)
+        print("Manual import override → pending selection protected → camera analysis OK · automatic path equivalent")
+    }
     @MainActor static func main() async throws {
+        checkRouting()
+        let link=PriceLinkForm()
+        link.confirmed=true;link.row="different";precondition(!link.confirmed)
+        link.confirmed=true;link.from="1";precondition(!link.confirmed)
+        link.confirmed=true;link.until="6";precondition(!link.confirmed)
+        let receipt=ReceiptForm()
+        receipt.confirmed=true;receipt.separatePurchase=true;receipt.paid="150"
+        precondition(!receipt.confirmed && !receipt.separatePurchase)
         let fm=FileManager.default
         try fm.createDirectory(at:sandbox,withIntermediateDirectories:false)
         let projects=sandbox.appendingPathComponent("projects")
@@ -137,5 +240,8 @@ import Foundation
         precondition(model.sourceKey==originalKey && model.basket.changesExisting)
         precondition(model.basket.waiting.map(\.id)==[SourceMaterial.localKey(c.path)])
         print("Parent selection preserved and existing edits protected OK")
+        try await checkProcessing(model,extra:c)
+        let afterProcessing=try Data(contentsOf:state)
+        precondition(afterProcessing==bytes)
     }
 }

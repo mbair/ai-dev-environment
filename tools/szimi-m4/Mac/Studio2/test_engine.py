@@ -1,5 +1,6 @@
 import json,tempfile,unittest,sys,base64,struct,zlib,uuid
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).parent))
 import engine as e
 def png(color):
@@ -10,6 +11,89 @@ class StudioTest(unittest.TestCase):
   self.tmp=tempfile.TemporaryDirectory();self.base=Path(self.tmp.name)
   self.s=e.create(self.base,"Tesztprojekt");self.p=e.project(self.base,self.s["id"])
  def tearDown(self): self.tmp.cleanup()
+ def seed_process(self,*audio,photo=False):
+  self.s["assets"]=[dict(id=str(n),role="video",verified=True,media=[dict(codec_type="audio")] if sound else []) for n,sound in enumerate(audio)]
+  if photo:
+   src=self.p/"sources"/"test.png";src.write_bytes(png([1,2,3]))
+   self.s["assets"].append(dict(id="test",role="receiptCandidate",verified=True,path="sources/test.png",sha256=e.digest(src)))
+  self.s["jobs"]=[dict(kind="import",status="succeeded",inputHash="seed")]
+  e.save(self.p,self.s)
+ def test_process_manual_and_automatic_routes(self):
+  import dispatch
+  for mode in ("prepare","process","import"):
+   self.seed_process(True,photo=True)
+   args=[mode,self.p.name]+(["sample.mov"] if mode!="process" else [])
+   self.assertEqual(dispatch.check(args),args)
+   order=[]
+   with patch.object(sys,"argv",["engine","--base",str(self.base),*args]), \
+        patch.object(e,"import_files",side_effect=lambda *a:order.append("copy")), \
+        patch("receipts.scan",side_effect=lambda *a,explicit:order.append("fresh" if explicit else "resume")), \
+        patch.object(e,"draft",side_effect=lambda *a:order.append("draft")):
+    e.main()
+   self.assertEqual(order,{"prepare":["copy","resume","draft"],"import":["copy"],"process":["resume","draft"]}[mode])
+ def test_process_requires_finished_import(self):
+  with self.assertRaisesRegex(ValueError,"importáld"):e.process(self.p,self.s)
+  self.seed_process(True,photo=True)
+  for status in ("queued","running","interrupted","failed"):
+   self.s["jobs"].append(dict(kind="import",status=status))
+   with patch("receipts.scan") as scan,patch.object(e,"draft") as draft:
+    with self.assertRaisesRegex(ValueError,"félbemaradt"):e.process(self.p,self.s)
+    scan.assert_not_called();draft.assert_not_called()
+  self.seed_process(True)
+  self.s["assets"][0]["verified"]=False
+  with self.assertRaisesRegex(ValueError,"ellenőrizetlen"):e.process(self.p,self.s)
+ def test_process_multi_stops_before_draft(self):
+  self.seed_process(True,False,True)
+  with patch.object(e,"analyze") as analyze,patch.object(e,"draft") as draft:
+   e.process(self.p,self.s)
+   analyze.assert_called_once();draft.assert_not_called()
+   self.s["activeRevision"]=1
+   e.process(self.p,self.s)
+   analyze.assert_called_once();draft.assert_not_called()
+ def test_process_audio_required(self):
+  for tracks in ((False,),(False,False),(False,True)):
+   self.seed_process(*tracks)
+   with self.assertRaisesRegex(ValueError,"hang"):e.process(self.p,self.s)
+   job=e.load(self.p)["jobs"][-1]
+   self.assertEqual(job["kind"],"draft" if len(tracks)==1 else "analysis")
+   self.assertEqual(job["status"],"failed")
+   self.assertFalse(self.s["revisions"])
+ def test_process_partial_ocr_preserved(self):
+  import io,contextlib
+  for tracks,revision in [((True,),None),((True,),1),((),None)]:
+   self.seed_process(*tracks,photo=True)
+   self.s["activeRevision"]=revision
+   with patch.object(e,"command") as ocr,patch.object(e,"draft") as draft,contextlib.redirect_stderr(io.StringIO()):
+    ocr.return_value.stdout=b""
+    if tracks and revision is None:
+     e.process(self.p,self.s)
+     draft.assert_called_once()
+    else:
+     with self.assertRaisesRegex(ValueError,"olvasatlan"):e.process(self.p,self.s)
+     draft.assert_not_called()
+   state=e.load(self.p)
+   self.assertEqual(state["activeRevision"],revision)
+   self.assertEqual(state["jobs"][-1]["status"],"failed")
+   self.assertEqual(state["receiptScan"]["assets"],["test"])
+ def test_process_holds_model_lock(self):
+  import fcntl
+  self.seed_process(True)
+  with (self.p.parent/".model.lock").open("a") as lock,patch.object(e,"draft") as draft:
+   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+   with self.assertRaises(BlockingIOError):e.process(self.p,self.s)
+   draft.assert_not_called()
+ def test_new_video_invalidates_pair_only_once(self):
+  src=self.base/"clip.mov";src.write_bytes(b"synthetic-video")
+  self.s.update(activeRevision=3,analysis={"path":"old"},audioAB={"analysis":"old"})
+  with patch.object(e,"probe",return_value=dict(streams=[dict(codec_type="video")])),patch.object(e,"check_media",return_value=3):
+   e.import_one(self.p,self.s,src)
+   self.assertIsNone(self.s["activeRevision"])
+   self.assertNotIn("analysis",self.s);self.assertNotIn("audioAB",self.s)
+   self.s.update(activeRevision=4,analysis={"path":"new"},audioAB={"analysis":"new"})
+   e.import_one(self.p,self.s,src)
+   self.assertEqual(self.s["activeRevision"],4)
+   self.assertEqual(self.s["analysis"]["path"],"new")
+   self.assertEqual(self.s["audioAB"]["analysis"],"new")
  def test_isolation(self):
   other=e.create(self.base,"Másik")
   self.assertNotEqual(other["id"],self.s["id"])

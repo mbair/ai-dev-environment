@@ -225,6 +225,16 @@ struct PreviewCaptions: View {
                 HStack {
                     Text("Magyar felirat").font(.headline)
                     Spacer()
+                    if model.legacyURL==nil,model.activeRevision != nil,let line=model.selectedLine {
+                        Button {
+                            model.player.pause()
+                            model.correctedText=line.text
+                            model.correctingCaption=true
+                        } label: { Label("Javítás",systemImage:"pencil") }
+                            .controlSize(.small).disabled(model.isWorking)
+                            .accessibilityLabel("Kijelölt felirat javítása")
+                            .accessibilityIdentifier("edit-selected-caption")
+                    }
                     if !term.isEmpty { Text("\(form.matches.count) találat").font(.caption) }
                     else {
                         Button { form.autoFollow.toggle() } label: {

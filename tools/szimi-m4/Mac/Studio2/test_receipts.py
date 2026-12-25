@@ -13,6 +13,24 @@ class ReceiptTests(unittest.TestCase):
   self.assertEqual(result[2]["suggestion"]["quantity"],"2.000")
   self.assertNotIn("suggestion",result[3])
   self.assertNotIn("suggestion",r.suggestions([dict(text="HAB 100 B00")])[0])
+ def test_headerless_receipt_has_candidates_without_store_or_approval(self):
+  raw=["0,725 kg x 900,00 Ft /Kg","Körte 653 C0O","3,000 db * 500 Ft /db","Minta 1 500 B00","Víz 109 A00"]
+  result=r.suggestions([dict(text=x,verified=False) for x in raw])
+  self.assertEqual(result[1]["suggestion"],dict(name="Körte",printedTotal="653",quantity="0.725",unit="kg"))
+  self.assertEqual(result[3]["suggestion"]["quantity"],"3.000")
+  self.assertEqual(result[4]["suggestion"]["quantity"],"1")
+  self.assertTrue(all(x["sourceKind"]=="unknown" and not x["suggestedStore"] and not x["verified"] for x in result))
+ def test_crop_rejects_weak_evidence_and_app_listings(self):
+  qty="2 db * 400 Ft/db";row="Minta 800 C00";other="Kifli 111 A00"
+  for case in ([qty,row],[row,other],[qty,row,other,"dm Ügyfélfiók"],[qty,row,other,"Termék értékelése"],
+               [qty,"Minta 599 C00",other],["2 db * 400 Ft/kg",row,other],[qty,"Minta","800 C00",other]):
+   self.assertFalse(any("suggestion" in x for x in r.suggestions([dict(text=x) for x in case])))
+ def test_crop_excludes_totals_discounts_and_ambiguous_quantities(self):
+  raw=["2 db * 400 Ft/db","Minta 800 C00","Kifli 111 A00","Kupon 10 A00","BETÉTDÍJ 40 E00",
+       "Összesen 951 A00","Részösszeg 720 B00","Visszav. 40 E00","Akció 123 B00","Kedvezmény 400 B00",
+       "Minta - 400 B00","3,15 kg * 5X Ft/kg","Hagyma 160 C00","2 db * 500 Ft/db","Lencse 990 B00"]
+  results=r.suggestions([dict(text=x) for x in raw])
+  self.assertEqual([i for i,line in enumerate(results) if line.get("suggestion")],[1,2])
  def test_dm_app_price_not_a_verified_payment(self):
   raw=[dict(text="Dátum 2026. 12. 22."),dict(text="Minta tejpép"),dict(text="Termék értékelése"),dict(text="1 399 Ft"),dict(text="dm Ügyfélfiók")]
   result=r.suggestions(raw)
@@ -138,6 +156,8 @@ class RescannedPriceTests(unittest.TestCase):
   self.s["brandProposals"]=[dict(revision=1)];self.s["priceSuggestions"]=[dict(revision=1)]
   self.scan((.1,"TESCO-GLOBAL"),(.3,"Próba"))
   self.assertEqual(self.cards(),[])
+  self.assertIs(e.load(self.p)["priceEvents"][0]["verified"],False)
+  self.assertIs(self.s["decisions"][-1]["event"]["verified"],True)
   self.assertIn("üzlet",self.s["jobs"][-1]["detail"])
   self.assertTrue(self.s["brandProposals"][0]["stale"])
   self.assertTrue(self.s["priceSuggestions"][0]["stale"])
@@ -184,5 +204,37 @@ class RescannedPriceTests(unittest.TestCase):
   self.scan((.3,"PRÓBA"),(.4,"PRÓBA"))
   self.link(self.record(0,"Tesco"),20000);self.link(self.record(1,"Tesco"),30000)
   self.scan((.1,"TESCO-GLOBAL"),(.3,"PRÓBA"),(.4,"PRÓBA"))
+  self.assertEqual(len(self.cards()),2)
+ def test_correcting_one_row_only_invalidates_its_links_in_all_versions(self):
+  self.scan((.3,"PRÓBA"),(.4,"PRÓBA"))
+  row=self.record(0,"Tesco")
+  self.link(row,20000);self.link(self.record(1,"Tesco"),30000)
+  self.s["revisions"].append(dict(id=2,duration=65))
+  self.s["activeRevision"]=2
+  self.prices.record(self.p,self.s,2,row["id"],10000,16000,"confirmed")
+  self.s["activeRevision"]=1
+  def flags():return [x["verified"] for x in e.load(self.p)["priceEvents"]]
+  self.record(0,"Tesco")
+  self.assertEqual(flags(),[True,True,True])
+  self.record(0,"dm")
+  self.assertEqual(flags(),[False,True,False])
+  self.record(0,"Tesco")
+  self.assertEqual(flags(),[False,True,False])
+  self.link(row,20000)
+  self.assertEqual(flags(),[True,False,True])
+  self.assertEqual(len(self.cards()),2)
+ def test_corrected_coupon_frees_its_scene_without_reviving_old_price(self):
+  self.scan((.3,"Próba"),(.4,"Másik tétel"))
+  first=self.record(0,"Tesco")
+  second=r.record(self.p,self.s,self.asset,1,"Másik tétel","Tesco","400","1","db","product","confirmed")
+  self.link(first,20000)
+  with self.assertRaisesRegex(ValueError,"másik árkártya"):self.link(second,20000)
+  r.record(self.p,self.s,self.asset,0,"Kupon","Tesco","350","1","db","coupon","confirmed")
+  self.link(second,20000)
+  self.assertEqual([x["name"] for x in self.cards()],["Másik tétel"])
+  self.assertEqual([x["verified"] for x in self.prices.current(e.load(self.p),1)],[False,True])
+  self.record(0,"Tesco")
+  with self.assertRaisesRegex(ValueError,"másik árkártya"):self.link(first,20000)
+  self.link(first,30000)
   self.assertEqual(len(self.cards()),2)
 if __name__=="__main__":unittest.main()

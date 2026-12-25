@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 import engine as e
 from editorial import SOURCE_STORES, same_line_y
 
-REPORT_VERSION = 2
+REPORT_VERSION = 3
 
 def rows(tsv):
     boxes=[]
@@ -35,26 +35,55 @@ def source_kind(lines):
     if any(re.search(r"\bTESCO[- ]GLOBAL\b",r["text"],re.I) for r in lines):return "printedTesco"
     return "unknown"
 
+_NON_PRODUCT=re.compile(
+    r"kupon|kedvezm|discount|clubcard|klubk[áa]rty|akci[óo]|megtakar|engedm|"
+    r"bet[ée]t|vissza|g[öo]ngy[öo]leg|d[ií1]j|[öo]sszes|[öo]sszeg|fizet|"
+    r"kerek[ií]t|utalv[áa]ny|bankk[áa]rty|k[ée]szp[ée]nz|[áa]fa\b|total|nett[óo]|brutt[óo]",re.I)
+_ITEM=re.compile(r"(.+?)\s+([0-9]+(?: [0-9]{3})*)\s+[ABCDE][0O]{2}",re.I)
+_UNITS=re.compile(r"([0-9]{1,6}(?:[,.][0-9]{1,3})?)\s*(db|kg|l)\s*[*x×]\s*"
+                  r"([0-9]+(?: [0-9]{3})*(?:[,.][0-9]{1,2})?)\s*Ft\s*/\s*\2",re.I)
+
+def _printed_item(lines,i):
+    line=lines[i]
+    raw=line["text"]
+    if line.get("confidence",1)<.8 or _NON_PRODUCT.search(raw):return None
+    match=_ITEM.fullmatch(raw)
+    if not match:return None
+    name,amount=match.groups()
+    amount=amount.replace(" ","")
+    if len(amount)>8 or amount.startswith("0") or len(name)>120:return None
+    if not re.search(r"[^\W\d_]{2}",name) or re.search(r"[-−–+*×]$|Ft\s*/|\b[ABCDE][0O]{2}\b",name,re.I):return None
+    qty="1";unit="db"
+    if i:
+        prev=lines[i-1]
+        units=_UNITS.fullmatch(prev["text"])
+        if units:
+            if prev.get("confidence",1)<.8 or line.get("y",0)-prev.get("y",0)>.06:return None
+            qty=units.group(1).replace(",",".")
+            unit=units.group(2).lower()
+            price=units.group(3).replace(" ","").replace(",",".")
+            if len(price)>11 or Decimal(qty)<=0 or (unit=="db" and Decimal(qty)%1):return None
+            if abs(Decimal(qty)*Decimal(price)-Decimal(amount))>Decimal("0.5"):return None
+        elif re.search(r"Ft\s*/|\d\s*(db|kg|l)\s*[*x×]",prev["text"],re.I):
+            # An incomplete quantity line must not become a one-piece purchase.
+            return None
+    return {"name":name,"printedTotal":amount,"quantity":qty,"unit":unit}
+
 def suggestions(lines):
-    # Recognize the printed Tesco line format conservatively. Do not mark as paid/verified:
-    # discounts may be on a different photo. App listing prices stay manual.
     kind=source_kind(lines)
-    store=SOURCE_STORES.get(kind,"")
-    for i,r in enumerate(lines):
-        raw=r["text"]
+    for r in lines:
+        r.pop("suggestion",None)
         r["sourceKind"]=kind
-        r["suggestedStore"]=store
-        if kind!="printedTesco":continue
-        if not store or re.search(r"kupon|kedvezm|discount|clubcard|bet[ée]t|visszav|összesen|fizetend",raw,re.I):continue
-        match=re.fullmatch(r"(.+?)\s+([0-9]+(?: [0-9]{3})*)\s+[ABCDE][0O]{2}",raw,re.I)
-        if not match:continue
-        name,amount=match.groups()
-        if not re.search(r"[A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]",name):continue
-        qty="1";unit="db"
-        if i:
-            prev=re.fullmatch(r"([0-9]+(?:[,.][0-9]+)?)\s*(db|kg|l)\s*\*\s*[0-9 ,]+\s*Ft\s*/\s*(db|kg|l)",lines[i-1]["text"],re.I)
-            if prev and prev.group(2).lower()==prev.group(3).lower():qty=prev.group(1).replace(",",".");unit=prev.group(2).lower()
-        r["suggestion"]={"name":name,"printedTotal":amount.replace(" ",""),"quantity":qty,"unit":unit}
+        r["suggestedStore"]=SOURCE_STORES.get(kind,"")
+    if kind=="dmAppScreenshot" or any(re.search(r"\bdm\b|termék\s+értékelése|kosárba",r["text"],re.I) for r in lines):
+        return lines
+    items={i:item for i in range(len(lines)) if (item:=_printed_item(lines,i))}
+    if kind!="printedTesco":
+        # A cropped receipt needs multiple complete rows and a corroborated
+        # unit calculation. It proves neither store identity nor final payment.
+        if len(items)<2 or not any(i and x["unit"] in ("db","kg") and _UNITS.fullmatch(lines[i-1]["text"])
+                                  for i,x in items.items()):return lines
+    for i,item in items.items():lines[i]["suggestion"]=item
     return lines
 
 def money(value):
@@ -65,23 +94,30 @@ def money(value):
     if not d.is_finite() or d<0 or d>100000000:raise ValueError("Érvénytelen érték")
     return d
 
+def _invalidate_prices(s,row_ids):
+    # The desktop app reads the saved flags before a renderer runs current().
+    # Keep old intervals for review, but require a new explicit scene approval.
+    for i,event in enumerate(s.get("priceEvents",[])):
+        if event.get("rowID") in row_ids:
+            s["priceEvents"][i]=dict(event,verified=False)
+    for field in ("brandProposals","priceSuggestions"):
+        for proposal in s.get(field,[]):proposal["stale"]=True
+
 def _invalidate_store_conflicts(s,reports):
     # A header missed on the original scan can become legible later. Keep
     # human decisions in the audit history, but never silently move a price
     # to another store or revive an old approval on a later partial scan.
     stores={doc["asset"]:SOURCE_STORES.get(source_kind(doc["lines"])) for doc in reports}
-    changed=False
+    changed=set()
     for i,row in enumerate(s.get("receiptRows",[])):
         ev=row.get("evidence")
         if not isinstance(ev,dict) or row.get("verified") is not True:continue
         store=stores.get(ev.get("asset"))
         if store and row["store"].strip().casefold()!=store.casefold():
             s["receiptRows"][i]=dict(row,verified=False,stale=True)
-            changed=True
-    if changed:
-        for field in ("brandProposals","priceSuggestions"):
-            for proposal in s.get(field,[]):proposal["stale"]=True
-    return changed
+            changed.add(row["id"])
+    if changed:_invalidate_prices(s,changed)
+    return bool(changed)
 
 def scan(p,s,explicit=True):
     assets=[a for a in s["assets"] if a["role"]=="receiptCandidate"]
@@ -171,11 +207,9 @@ def record(p,s,asset_id,index,name,store,paid,quantity,unit,kind,confirmed):
     if similar and confirmed!="confirmed-separate":raise ValueError("Másik blokkfotón már van azonos tétel. Csak eltérő vásárlásként erősítsd meg, ha nem ugyanaz a bizonylat.")
     if similar:row["separatePurchaseConfirmed"]=True
     # Same evidence can be corrected; previous decision remains in history.
-    if old:s["receiptRows"].remove(old)
-    s.setdefault("receiptRows",[]).append(row)
-    if old!=row:
-        for proposal in s.get("brandProposals",[]):proposal["stale"]=True
-        for proposal in s.get("priceSuggestions",[]):proposal["stale"]=True
+    if old:s["receiptRows"][s["receiptRows"].index(old)]=row
+    else:s.setdefault("receiptRows",[]).append(row)
+    if old!=row:_invalidate_prices(s,{row["id"]})
     s["decisions"].append({"kind":"receiptVerification","before":old,"after":row,"time":e.now()})
     e.save(p,s)
     return row

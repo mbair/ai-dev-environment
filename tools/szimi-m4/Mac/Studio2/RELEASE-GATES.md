@@ -346,3 +346,17 @@ A helyi próbák szimulált YouTube-válaszokat és virtuális órát használna
 A project_storage.py a Studio konfigurációjából kapott helyi mappákat használja. Az alkalmazás csak azonosítóval és ellenőrzött pillanatképpel indíthat műveletet. A takarítás kizárólag kijelölt gyorsítótárakra és benchmark mappákra vonatkozik. A projekt lezárása külön megerősítést, a feltöltési bizonylattal egyező csomagot, azonos csatornát és feldolgozott nyilvános videót igényel. A YouTube-hozzáférés csak olvasás. Nincs automatikus törlés, nincs Kuka-ürítés.
 
 A test_project_storage.py elkülönített könyvtárakkal, helyettesített YouTube-válaszokkal és teszt-Kukával fut a verify-studio.sh részeként. A működő NAS külön vizsgálható a NAS-próba gombbal. A teljes folyamat próbájához kizárólag kijelölt tesztprojektet használj. A tényleges másolás és a Kuka-hozzáférés külön ellenőrzendő az adott Macen.
+
+### G2–G5 · Kijelölés, indítás és az első előzetes
+
+A Hozzáadás a válogatást módosítja. A főgomb felirata mutatja, hogy külön projektbe vagy a megnyitott projektbe kerülnek a fájlok, és indul-e feldolgozás. A másik művelet egyetlen alkalomra felülbírálja az importbeállítást. A process feladat csak a legutóbbi sikeres import és ellenőrzött helyi fájlok után futhat. A felület függő kijelölés közben nem indítja el a régi készlet feldolgozását.
+
+Egy felvételnél a főhangból magyar átirat, külön SRT és technikai előzetes készül. Több videónál a kamerák ellenőrzése és a főhang kiválasztása szükséges. A külön hang csak az igazolt közös időre használható. A szünetjavaslat és az OCR-találat külön megerősítést igényel. A javított blokkárhoz tartozó kártyát újra jóvá kell hagyni. A fotó fejlécének hiányában az üzletet a program nem találja ki. A nyomtatott összeg az akciók ellenőrzéséig javaslat.
+
+#### Ellenőrzés 2026. 12. 25.
+
+- A verify-studio.sh végigfutott. A kétkamerás próba a kézi és az automatikus indítást is ellenőrizte. Külön tesztek vizsgálták a másolást, a párhuzamos feldolgozás megelőzését, a félbeszakadt import helyreállítását és az eredeti fájlok védelmét.
+- Elkülönített, natív alkalmazásból indított 12 másodperces próba az M4-en. Vision egy fotóról 39 sort olvasott be. Az új szabályokkal ugyanazokból a sorokból 16 termékjavaslat készült, automatikusan igazolt ár nélkül. MLX large-v3 a GPU-n 6,64 mp, az átírás előkészítéssel 9,16 mp, az előzetes és az ellenőrzés 3,29 mp. Ezek részidők, a rövid próbából nem becsülhető meg egy teljes epizód ideje.
+- A 1280 × 720, 60 fps H.264/AAC előzetes végig dekódolható. Hat különálló, időrendben illeszkedő SRT-bejegyzés készült. A felület automatikusan az előzeteshez lépett. A nyelvi pontosság kézi ellenőrzést igényel.
+- A telepített csomag egyezik az ellenőrzött archívummal, az aláírás és a Dock-hivatkozás rendben. Az indítás utáni felületlekérdezésnél előfordult időtúllépés. Az ismételt ellenőrzéskor a Felvételek és a Feldolgozás közti lapváltás működött.
+- A külön futtatott G9 H referencia-ellenőrzés négy egyező fájlt talált. Nem történt éles feltöltés, közzététel vagy végleges export. A teljes többklipes vágást és a fizikai USB-importot ez a próba nem igazolja.

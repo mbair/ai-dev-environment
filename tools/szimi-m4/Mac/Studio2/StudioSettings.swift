@@ -303,7 +303,7 @@ struct StudioSettings: View {
             option("Almappák beolvasása","SD-kártyán így a DCIM alatti mappákból is előkerülnek a felvételek.",$form.draft.includeSubfolders)
         }
         group {
-            option("Feldolgozás az import után","Egy kameránál előzetes és magyar átirat készülhet. Több kameránál a Studio összeveti a felvételeket.",$form.draft.autoPrepare)
+            option("Feldolgozás az import után","A Hozzáadás csak válogatás. Indításkor a blokkfotókat beolvasom. Egy videóból felirat és előzetes készül, több fájlnál előbb te választasz képet és főhangot.",$form.draft.autoPrepare)
             Divider()
             Label(form.draft.autoPrepare ? "Másolás → ellenőrzés → feldolgozás" : "Másolás → ellenőrzés → kézi indítás",systemImage:"arrow.triangle.branch")
                 .font(.system(size:14,weight:.medium)).foregroundStyle(rose)

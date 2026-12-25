@@ -2,6 +2,25 @@
 
 **Ez még nem az éles kiadás.** A régi Studio és az elkészült videók megmaradnak. Az új próbaprojektek helyben maradnak. **A korábban elkészült Haul-videóknál a megerősített feltöltés és közzététel valódi művelet.**
 
+### Mit indít el a gomb?
+
+A **Hozzáadás** után még válogathatsz. A fájlok behúzása sem indít vágást. USB-nél előbb helyi másolat készül a kiválasztott fájlokról.
+
+- Az **Importálás és feldolgozás** ellenőrzi a másolatokat és beolvassa a blokkfotókat. Egy hangos videóból magyar SRT és 720p előzetes készül. A **Szünetek** menüben ellenőrizd a kivágási javaslatokat. Minden szünet megmarad, amíg jóvá nem hagyod a kivágását.
+- Több videónál előbb ellenőrizd a kép és a főhang forrását. Az összehasonlításhoz legalább két hangos fájl kell. A Studio nem fűzi össze a kameraklipeket. Külön főhanggal csak az átfedő időszak kerül az előzetesbe.
+- A **Csak importálás** után a **Feldolgozás indítása** gombbal folytathatod újabb másolás nélkül. A szokásos indítást a Beállítások → Importálás lapon választhatod meg.
+- Korábbi Haul esetén az **Új projekt és feldolgozás** külön projektet indít a kijelölt nyersanyagból. Az eredeti videó megmarad.
+- Az **Árak ellenőrzése** ablakban sorban mentsd a fotón ellenőrzött tételeket. Ha már van felirat, mentés után az ablak bezárásakor a Studio lehetséges termékjeleneteket keres. Ha előbb az árakat mentetted, az előzetes Árak menüjében indíthatod a keresést. Az árkártyákat egyenként ellenőrizd.
+
+### Ellenőrzés az előzetesben
+
+- A feliratpanelben kattints a hibás mondatra, majd a **Javítás** gombra. A javítás külön verzióba kerül. A gépi átiratot főleg a termékneveknél, a számoknál és a félbeszakadó mondatoknál ellenőrizd.
+- Az **Árak ellenőrzése** ablakban a **Termékjavaslat** szűrővel rövidítheted a listát. A **Mind** nézet a többi sort és az akciókat is megmutatja. Fotónként ellenőrizd a boltot. A nyomtatott összegből még lejöhet kedvezmény. A dm képernyőképeknél ellenőrizd a ténylegesen fizetett árat.
+- Ha egy tételt javítasz, a korábbi árkártyát ismét jóvá kell hagynod. A termékkeresés a már ellenőrzött tételeket összeveti az új felirattal. A kiválasztott jelenetet nézd meg a mentés előtt.
+- Ha nincs szünetjavaslat, a **Kivágás innen…** gombbal választhatsz szakaszt. Egy feliratsor kiválasztása után a gomb az adott mondat kivágását kínálja.
+
+### Lépések
+
 1. **Felvételek:** válaszd az **Új üres projekt** gombot, majd a videókat és blokkfotókat. A fájlok másolása után az ellenőrzött helyi fájlok listája mutatja, hogy mely felvételek érkeztek meg. A telefon leválasztása csak ellenőrzött másolás után biztonságos.
 2. **Feldolgozás:** a Mac helyben dolgozik, a feladat állapota és a hiba oka a felületen látszik. Ha két kamerát használtál, hallgasd meg a két hangmintát; nem kell tudnod, melyik eszközön volt a mikrofon. Bizonytalan szinkron vagy ár esetén ne hagyd jóvá találomra.
 3. **Előzetes:** nézd meg a vágást. A felirat mondatára kattintva oda ugorhatsz. A kivágás vagy feliratjavítás új változatot készít, az előzőt megtartja. Az arculatos előzetes külön vízjeles fejlesztői próba. Ha hiányzik vagy hibás, kérhető újból.

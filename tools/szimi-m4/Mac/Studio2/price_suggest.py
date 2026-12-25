@@ -1,6 +1,7 @@
 """Local speech-to-receipt suggestions; never creates a verified price event."""
 import re
 import unicodedata
+import uuid
 from difflib import SequenceMatcher
 import engine as e
 import price_timeline as prices
@@ -73,12 +74,17 @@ def prepare(p,s,revision):
     if e.digest(path)!=artifact["sha256"]:raise ValueError("A felirat megváltozott.")
     rows=s.get("receiptRows",[])
     key=e.fingerprint({"revision":revision,"subtitle":artifact["sha256"],"rows":rows,"events":prices.current(s,revision),"algorithm":1})
+    # A previous successful job can outlive its active proposal (A → B → A).
+    # Only deduplicate while this exact proposal is still available for review.
+    active=next((x for x in s.get("priceSuggestions",[]) if x.get("revision")==revision
+                 and x.get("key")==key and x.get("stale") is False),None)
+    request=active.get("request") if active else uuid.uuid4().hex
     def run(j):
         items=propose(s,r,path.read_text())
         folder=e.child(p,f"work/price-suggestions-{j['id']}");folder.mkdir()
         report=folder/"suggestions.json";e.atomic(report,{"revision":revision,"key":key,"items":items})
-        s["priceSuggestions"]=[x for x in s.get("priceSuggestions",[]) if x["revision"]!=revision]+[dict(revision=revision,key=key,items=items,stale=False)]
+        s["priceSuggestions"]=[x for x in s.get("priceSuggestions",[]) if x["revision"]!=revision]+[dict(revision=revision,key=key,request=request,items=items,stale=False)]
         j["outputs"]=[dict(path=str(report.relative_to(p)),sha256=e.digest(report))]
         e.progress(p,s,j,"Termékjavaslatok elkészültek",1,1)
         return f"{len(items)} egyeztetendő jelenet. Semmilyen ár nem lett automatikusan jóváhagyva."
-    e.task(p,s,"price-suggest",{"key":key},run)
+    e.task(p,s,"price-suggest",{"key":key,"request":request},run)
