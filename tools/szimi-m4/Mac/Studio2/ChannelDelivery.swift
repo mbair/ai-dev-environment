@@ -360,8 +360,10 @@ struct ChannelDelivery:View {
    checks
    if !monitor.notifications {
     Button("Értesítést kérek a feltöltés végén"){monitor.enable()}.buttonStyle(.plain).foregroundStyle(rose)
-    if !monitor.permissionNote.isEmpty {Text(monitor.permissionNote).font(.caption)}
+   }else{
+    Button("Próbaértesítés küldése"){monitor.testAlert()}.buttonStyle(.plain).foregroundStyle(rose).disabled(monitor.testing)
    }
+   if !monitor.permissionNote.isEmpty {Text(monitor.permissionNote).font(.caption)}
    Divider()
    if f.video.isEmpty {
     if !verified {
@@ -489,8 +491,45 @@ struct TransferBanner:View {
   timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in
    Task{@MainActor in self?.refresh()}
   }
+  readPermission()
+  NotificationCenter.default.addObserver(self,selector:#selector(readPermission),name:NSApplication.didBecomeActiveNotification,object:nil)
+ }
+ @objc private func readPermission(){
   UNUserNotificationCenter.current().getNotificationSettings { settings in
    DispatchQueue.main.async{self.notifications=settings.authorizationStatus == .authorized}
+  }
+ }
+ @Published var testing=false
+ func testAlert(){
+  guard !testing else{return}
+  testing=true
+  permissionNote="Próbaértesítés ellenőrzése…"
+  Task {
+   defer{testing=false}
+   let center=UNUserNotificationCenter.current()
+   let settings=await center.notificationSettings()
+   guard settings.authorizationStatus == .authorized else{
+    notifications=false
+    permissionNote="Engedélyezd az értesítéseket a Rendszerbeállításokban."
+    return
+   }
+   let content=UNMutableNotificationContent()
+   content.title="Szimi Studio 2 · Próbaértesítés"
+   content.body="Itt kapsz majd jelzést a feltöltés befejezésekor."
+   content.sound = .default
+   let id="studio-test-"+UUID().uuidString
+   do{
+    try await center.add(UNNotificationRequest(identifier:id,content:content,trigger:nil))
+    for _ in 0..<10 {
+     try await Task.sleep(nanoseconds:350_000_000)
+     let alerts=await center.deliveredNotifications()
+     if alerts.contains(where:{$0.request.identifier==id}){
+      permissionNote="A próbaértesítés megérkezett az Értesítési központba."
+      return
+     }
+    }
+    permissionNote="A macOS átvette a kérést. A megjelenítést nem sikerült igazolni."
+   }catch{permissionNote="A próbaértesítés küldése sikertelen."}
   }
  }
  func enable(){
