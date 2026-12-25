@@ -1,0 +1,14 @@
+{
+  "remotion": {
+    "url": "https://codeload.github.com/remotion-dev/skills/zip/10b5cd071dbddba63e0cf14f651a0dea529eae53",
+    "sha256": "b44821c4d1cb3ef24cc9b612654c2142b68b88dcfc862d17ee80459ba0f30f26",
+    "skills": [
+      "remotion-best-practices",
+      "remotion-markup",
+      "remotion-captions",
+      "remotion-render",
+      "remotion-studio",
+      "remotion-docs"
+    ]
+  }
+}

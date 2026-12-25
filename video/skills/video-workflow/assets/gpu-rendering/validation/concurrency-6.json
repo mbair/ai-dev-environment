@@ -1,0 +1,12 @@
+{
+  "frames": "60-119",
+  "composition": "HardwareBench",
+  "results": [
+    {
+      "workers": 6,
+      "seconds": 16.12,
+      "exit_code": 0
+    }
+  ],
+  "status": "requires_output_review"
+}

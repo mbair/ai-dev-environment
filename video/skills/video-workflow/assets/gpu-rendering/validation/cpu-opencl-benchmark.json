@@ -1,0 +1,14 @@
+[
+  {
+    "name": "cpu",
+    "seconds": 14.985000000000582,
+    "returncode": 0,
+    "filter": "transpose=cclock,crop=iw:trunc(ih*0.70/2)*2:0:0,fps=60,scale=960:-2:flags=lanczos,zscale=primariesin=bt2020:transferin=arib-std-b67:matrixin=bt2020nc:rangein=tv:primaries=bt2020:transfer=linear:matrix=bt2020nc:npl=100,format=gbrpf32le,tonemap=tonemap=hable:desat=0,zscale=primaries=bt709:transfer=bt709:matrix=bt709:range=tv,format=yuv420p"
+  },
+  {
+    "name": "opencl",
+    "seconds": 20.04699999999866,
+    "returncode": 0,
+    "filter": "transpose=cclock,crop=iw:trunc(ih*0.70/2)*2:0:0,fps=60,scale=960:-2:flags=lanczos,format=p010le,hwupload,tonemap_opencl=tonemap=hable:desat=0:transfer=bt709:matrix=bt709:primaries=bt709:range=tv:format=nv12,hwdownload,format=nv12,format=yuv420p"
+  }
+]

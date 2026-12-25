@@ -22,3 +22,11 @@ Codex's bundled system skills and remote/account plugin caches are not vendored.
 ## Anthropic MCP builder
 
 `mcp-builder` is imported unchanged from `anthropics/skills` at commit `8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4`, path `skills/mcp-builder`. Copyright 2026 Anthropic, PBC.; Apache-2.0. The upstream `LICENSE.txt`, reference documentation and optional evaluation helpers are retained. No full Anthropic plugin or credentials are included.
+
+## Portable video profile
+
+The separate `video/` profile records sources and modifications in `video/profile.json`, with MIT/Apache licenses in `video/licenses/` and the research toolkit’s retained `LICENSE-varg`. The Remotion skill source is not vendored: its pinned upstream archive URL and SHA-256 are in `video/external.json`, and the user installer fetches it directly. ChatCut account/plugin caches and creator project assets are not included. Do not interpret existing private-snapshot wording as a license to redistribute other content.
+
+## ContentFries YouTube thumbnails
+
+youtube-thumbnails is imported unchanged from https://github.com/ContentFries/skills at af591db4b143bb87032d6c7f23105da095826fdd; copyright 2026 ContentFries, MIT. The original LICENSE is retained beside SKILL.md.
