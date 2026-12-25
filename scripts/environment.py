@@ -118,11 +118,12 @@ def setup_web(root):
     if not node or not (source / 'SKILL.md').is_file():
         raise ValueError('Missing locked web tools. Run setup with Node activated.')
     args = [str(server), '--headless', '--isolated', '--no-usage-statistics', '--no-performance-crux']
-    chrome = os.environ.get('CHROME_PATH')
+    from browser import discover
+    chrome = discover()
     if chrome:
         if not Path(chrome).is_absolute() or not Path(chrome).is_file() or not os.access(chrome, os.X_OK):
             raise ValueError('CHROME_PATH must be an absolute executable browser path.')
-        args.append('--executable-path=' + chrome)
+        args.append('--executable-path=' + str(chrome))
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     status = install_skill(source, home / 'skills' / source.name, home / 'environment-backups' / stamp)
     print(f'{status}: {source.name}')
