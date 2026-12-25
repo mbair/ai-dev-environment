@@ -1372,6 +1372,7 @@ private extension Notification.Name { static let studioSettings=Notification.Nam
 @main struct Studio2:App{
  var body:some Scene{Window("Szimi Studio 2 · fejlesztői változat",id:"main"){StudioView().preferredColorScheme(.light)
     .onAppear {
+     UploadMonitor.shared.start(root)
      if let icon = StudioView.logo { NSApplication.shared.applicationIconImage = icon }
     }}.defaultSize(width:1280,height:820)
   .commands{CommandGroup(replacing:.appSettings){

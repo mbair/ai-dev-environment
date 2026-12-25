@@ -94,7 +94,10 @@ def active_metadata(day,version):
             raise yt.Problem('A kiválasztott adatlap nem olvasható. Ellenőrizd a fájlt.') from exc
     raise yt.Problem('A kiválasztott változat adatlapja hiányzik.')
 
-def perform(d):
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import upload_worker as worker
+
+def perform(d,progress=None):
     op=d['action']
     require(op in ('account','inspect','upload','status','publish'),'Ismeretlen művelet.')
     if op=='account':
@@ -128,7 +131,10 @@ def perform(d):
     # clear a lost response. Older thumbnail-only receipts have no such marker.
     if state and state.get('studioKey')==key:
         uncertain=None
-        if not state.get('id'):uncertain=UNKNOWN_VIDEO
+        if not state.get('id'):
+            if not worker.valid_session(state.get('studioSession')):uncertain=UNKNOWN_VIDEO
+            elif op=='inspect':return dict(key=key,resume=True,message='Megszakadt feltöltés. A nyilatkozatok megerősítése után ugyanazt a munkamenetet folytatjuk.')
+            elif op=='upload' and progress is None:raise yt.Problem(UNKNOWN_VIDEO)
         elif state.get('thumbnail') and not state.get('caption') and state.get('studioCaptionAttempt') is not False:
             uncertain=UNKNOWN_CAPTION
         if uncertain:
@@ -150,6 +156,8 @@ def perform(d):
         require(not state.get('caption'),'Már feltöltve. Kérj állapotfrissítést.')
         require(state.get('studioKey',key)==key,'Másik csomaghoz tartozó feltöltés.')
         require(not state.get('started') or state.get('studioKey')==key,'Korábbi feltöltés. Ellenőrizd a YouTube Studióban.')
+        if d.get('resumeOnly'):
+            require(state.get('studioKey')==key and not state.get('id') and worker.valid_session(state.get('studioSession')),UNKNOWN_VIDEO)
         state['studioKey']=key
         api,actual,_=yt.account()
         require(ch==actual,'A csatorna megváltozott.')
@@ -163,9 +171,9 @@ def perform(d):
                     'Már van magyar felirat. Az ismétlés előtt ellenőrizd a YouTube Studióban.')
         require(active_metadata(day,n)==raw,'Az adatlap időközben változott. Ellenőrizd újra.')
         state['studioCaptionAttempt']=False
-        vid=yt.deliver(GuardedUpload(api,store,state),store,state,data,files)
+        vid=yt.deliver(GuardedUpload(api,store,state),store,state,data,files,progress=progress)
         require(isinstance(state.get('caption'),str) and state['caption'].strip(),UNKNOWN_CAPTION)
-        return dict(video=vid,message='Privát feltöltés kész. Ellenőrizd a feldolgozást.')
+        return dict(video=vid,caption=state['caption'],message='Privát feltöltés kész. Ellenőrizd a feldolgozást.')
     vid=state.get('id')
     require(vid and state.get('caption') and state.get('thumbnail') and state.get('studioKey')==key,'Még nincs teljes Studio 2 feltöltés ehhez a csomaghoz.')
     data.update(channel=ch,action=op,studioKey=key,video=vid,studioCaption=state['caption'])
@@ -176,16 +184,25 @@ def perform(d):
     message=yt.main(data)
     return dict(video=vid,ready=message==f'{vid} • private • processed • magyar felirat kész',message=message)
 
-def run(d):
+def run(d,progress=None):
     os.umask(0o077)
     if d['action'] in ('status','publish','inspect'):return perform(d)
     yt.home.mkdir(parents=True,exist_ok=True)
     with (yt.home/'lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        return perform(d)
+        return perform(d,progress)
 
 if __name__=='__main__':
-    try:out=run(json.load(sys.stdin))
+    os.umask(0o077)
+    try:
+        if sys.argv[1:]==['--recover']:
+            worker.recover(active_metadata,receipt)
+            sys.exit(0)
+        request=json.load(sys.stdin)
+        if sys.argv[1:2]==['--private-worker']:
+            worker.work(request,int(sys.argv[2]),run)
+            sys.exit(0)
+        out=worker.enqueue(request) if request.get('action')=='upload' else run(request)
     except yt.Problem as exc:out=dict(message=str(exc))
     except yt.RefreshError:out=dict(message='A Google-engedély megújítása szükséges az eredeti Studióban.')
     except yt.HttpError as exc:out=dict(message=f'YouTube API hiba ({exc.resp.status}). Ellenőrizd a csatornát és a kvótát.')

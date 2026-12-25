@@ -330,4 +330,80 @@ class ChannelDelivery(unittest.TestCase):
   self.assertIn('public',c.yt.main(d))
   self.api.videos().update.return_value.execute.assert_called_once()
   self.assertEqual(json.loads(store.read_text()),legacy)
+ def test_transfer_private_only(self):
+  for change in (dict(action='publish'),dict(consent='public'),dict(rights=False),dict(kids=0),dict(key='')):
+   with self.assertRaises(c.yt.Problem):c.worker.enqueue(dict(self.d,**change))
+  self.api.videos().insert.assert_not_called()
+ def test_worker_progress_and_complete(self):
+  req=self.api.videos().insert.return_value
+  req.resumable_uri='https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test'
+  req.next_chunk.side_effect=[(MagicMock(resumable_progress=2),None),(MagicMock(resumable_progress=8),None),(None,dict(id='abc'))]
+  path=c.yt.home/'transfer.json'
+  reports=[]
+  save=c.worker.atomic
+  def record(file,data):
+   save(file,data)
+   if file==path:reports.append(json.loads(file.read_text()))
+  c.yt.home.mkdir(exist_ok=True)
+  with (c.yt.home/'transfer.lock').open('a') as lock,patch.object(c.worker,'atomic',side_effect=record),patch.object(c.worker.time,'monotonic',side_effect=[1,3]):
+   c.worker.work(self.d,lock.fileno(),c.run)
+  self.assertEqual([x['phase'] for x in reports],['video','video','video','thumbnail','caption','processing','done'])
+  self.assertEqual(reports[2]['speed'],3)
+  self.assertEqual(reports[2]['sent'],8)
+  self.assertNotIn('upload_id',str(reports))
+  self.assertFalse(reports[-1]['active'])
+  self.api.videos().update.assert_not_called()
+ def test_restart_requires_same_channel_and_bytes(self):
+  req=self.api.videos().insert.return_value
+  url='https://www.googleapis.com/upload/youtube/v3/videos?upload_id=offline'
+  req.resumable_uri=url
+  req.next_chunk.side_effect=[(MagicMock(resumable_progress=3),None),RuntimeError('interrupt')]
+  with self.assertRaises(RuntimeError):c.run(self.d,c.worker.Progress(self.d))
+  self.assertTrue(c.run(dict(self.d,action='inspect'))['resume'])
+  with self.assertRaises(c.yt.Problem):c.run(dict(self.d,channel='other'),c.worker.Progress(self.d))
+  with self.assertRaises(c.yt.Problem):c.run(dict(self.d,paid=True),c.worker.Progress(self.d))
+  req.resumable_uri=None
+  req.next_chunk.side_effect=[(None,dict(id='abc'))]
+  self.assertEqual(c.run(self.d,c.worker.Progress(self.d))['video'],'abc')
+  self.assertEqual(req.resumable_uri,url)
+  self.assertTrue(req._in_error_state)
+  self.api.videos().update.assert_not_called()
+ def test_retry_queries_server(self):
+  req=self.api.videos().insert.return_value
+  req.resumable_uri='https://www.googleapis.com/upload/youtube/v3/videos?upload_id=offline'
+  req.next_chunk.side_effect=[TimeoutError(),(None,dict(id='abc'))]
+  with patch.object(c.worker.time,'sleep') as sleep:
+   c.run(self.d,c.worker.Progress(self.d))
+  sleep.assert_called_once_with(2)
+  self.assertTrue(req._in_error_state)
+  self.api.videos().insert.assert_called_once()
+ def test_invalid_upload_destination(self):
+  for u in ['http://www.googleapis.com','https://www.googleapis.com@other.invalid','https://www.googleapis.com.evil.invalid','https://localhost','https://www.googleapis.com:444']:
+   self.assertFalse(c.worker.valid_session(u+'/upload/youtube/v3/videos?upload_id=x'))
+ def test_double_click_excluded(self):
+  c.yt.home.mkdir(exist_ok=True)
+  with (c.yt.home/'transfer.lock').open('a') as lock:
+   c.fcntl.flock(lock,c.fcntl.LOCK_EX)
+   with self.assertRaises(BlockingIOError):c.worker.enqueue(self.d)
+  self.api.videos().insert.assert_not_called()
+ def test_recover_only_original_active_session(self):
+  import time
+  w=c.worker
+  req=self.api.videos().insert.return_value
+  req.resumable_uri='https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test'
+  req.next_chunk.side_effect=[(MagicMock(resumable_progress=2),None),RuntimeError()]
+  with self.assertRaises(RuntimeError):c.run(self.d,w.Progress(self.d))
+  w.atomic(c.yt.home/'transfer-consent.json',{k:v for k,v in self.d.items() if k!='metadata'})
+  with patch.object(w,'enqueue') as enqueue:
+   w.recover(c.active_metadata,c.receipt)
+   enqueue.assert_called_once_with(dict(self.d,resumeOnly=True))
+   enqueue.reset_mock()
+   with patch.object(w.time,'time',return_value=time.time()+90000):w.recover(c.active_metadata,c.receipt)
+   w.Progress(self.d).report('done','done',False)
+   w.recover(c.active_metadata,c.receipt)
+   enqueue.assert_not_called()
+  with self.assertRaises(c.yt.Problem):c.run(dict(self.d,version=6,resumeOnly=True),w.Progress(self.d))
+ def test_no_session_no_automatic_insert(self):
+  with self.assertRaises(c.yt.Problem):c.run(dict(self.d,resumeOnly=True),c.worker.Progress(self.d))
+  self.api.videos().insert.assert_not_called()
 if __name__=='__main__':unittest.main()

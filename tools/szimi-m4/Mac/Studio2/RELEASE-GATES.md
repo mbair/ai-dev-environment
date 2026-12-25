@@ -320,3 +320,13 @@ A 00a9ed3 forrásból készült 20261224221314 arm64 kiadás telepítése a Find
 
 - A 20261225064026 kiadás telepített aláírása és az archívum egyezése ellenőrizve. Az eredeti ikon bájtra azonos. A Beállításokban vizuálisan ellenőrizve, a szürke keret eltűnt. A Dock egyetlen rögzített Studio-hivatkozása a Studio 2 alkalmazásra mutat. A Dock vizuális ellenőrzése időtúllépés miatt nyitott.
 - 273 Python-teszt és a natív offline ellenőrzések sikeresek. A régi v5 négy lenyomata egyezik. Finderből indítva egyetlen példány futott. Mind az öt lap első kattintásra megnyílt, a privát feltöltés tiltva maradt. Visszatérés a v5 előzetesre sikerült.
+
+### G8 · Háttérfeltöltés, 2026-12-25
+
+- Telepített, aláírt Mac-kiadás 20261225065548. A Dock a telepített példányra mutat. A csatorna és a változat ellenőrzése sikeres. A három válasz üres maradt, a privát feltöltés gombja inaktív volt.
+- 282 Python-teszt és a natív offline ellenőrzések sikeresek. A hordozható tesztfuttató Macen szándékosan a teljes helyi tesztet kéri. A v5 négy referencia-lenyomata változatlan.
+- A valódi Google SDK helyi HTTP-utánzattal egyetlen POST után visszakérdezte az átvett tartományt, majd az 524288 bájtos teszt 262144. bájtpozíciójától folytatta az átvitelt. A leválasztott caffeinate folyamat a Macen az indító kilépése után is megtartotta a zárolást. Az időbecslés helyi mintája 3/5 GB, 80 Mbit/s, 60%, 3 perc 20 másodperc.
+- A privát munkás nem fogad el nyilvános műveletet. A helyi állapot és az átviteli munkamenet bizalmas, nem kerülhet a projektbe vagy diagnosztikai naplóba. Automatikus újranyitáskor legfeljebb 24 órás aktív, azonos csomaghoz tartozó ismert munkamenet folytatható. Bizonytalan videóazonosító vagy felirat esetén nincs automatikus ismétlés.
+- A videó és a magyar felirat állapotát legfeljebb 24 alkalommal, ritkuló ütemben olvassa vissza. A feldolgozott állapot önmagában nem igazolja a 4K-t vagy a bevételszerzést. Ezek és a jogok, minősítés, köztes hirdetések a konkrét videó YouTube Studio-oldalán ellenőrizendők.
+- A Google 2026. november 2-i változása megszüntette az általános privát korlátozást. A program minden esetben explicit private értéket küld. https://developers.google.com/youtube/data/revision_history
+- Nyitott az éles átvitel, a valódi hálózatkimaradás, a gép újraindítása, a futás közbeni Dock-jelzés és az engedélyezett értesítés próbája. Nem történt feltöltés vagy publikálás.

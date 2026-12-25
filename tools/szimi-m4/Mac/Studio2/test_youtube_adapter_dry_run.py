@@ -66,4 +66,31 @@ class AdapterDryRun(unittest.TestCase):
   self.assertFalse(remote);self.assertFalse(state);self.assertFalse(writes)
  def test_no_transport(self):
   with self.assertRaises(AssertionError):y.DeniedHTTP().request("never")
+ def test_real_sdk_restart_probes_acknowledged_range_offline(self):
+  import upload_worker as worker
+  import httplib2,json
+  url="https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test"
+  calls=[]
+  class Offline:
+   def request(self,uri,method,body=None,headers=None,**kw):
+    calls.append((uri,method,headers.get('Content-Range')))
+    if len(calls)==1:return httplib2.Response(dict(status='200',location=url)),b''
+    if uri!=url or method!='PUT':raise AssertionError('unexpected destination')
+    if len(calls)==3:raise RuntimeError('interrupted')
+    if len(calls)==5:return httplib2.Response(dict(status='200')),b'{"id":"local"}'
+    return httplib2.Response(dict(status='308',range='bytes=0-262143')),b''
+  api=y.legacy.build('youtube','v3',http=Offline(),static_discovery=True)
+  video=self.files[0];video.write_bytes(b'a'*524288)
+  def make():
+   return api.videos().insert(part='status',body=dict(status=dict(privacyStatus='private')),
+     media_body=y.legacy.MediaFileUpload(str(video),mimetype='video/mp4',chunksize=262144,resumable=True))
+  with patch.object(y.legacy,'home',video.parent):
+   store=video.parent/'local.json'
+   p=worker.Progress(dict(day='2000-01-01',version=1,key='fixture'))
+   with self.assertRaises(RuntimeError):p.transfer(make(),{},store,video)
+   result=p.transfer(make(),json.loads(store.read_text()),store,video)
+   self.assertEqual(result,dict(id='local'))
+   self.assertEqual([x[1] for x in calls],['POST','PUT','PUT','PUT','PUT'])
+   self.assertEqual(calls[3][2],'bytes */524288')
+   self.assertEqual(calls[4][2],'bytes 262144-524287/524288')
 if __name__=="__main__":unittest.main()

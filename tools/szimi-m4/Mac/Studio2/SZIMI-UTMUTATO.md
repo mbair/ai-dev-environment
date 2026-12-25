@@ -14,6 +14,9 @@
 2. A **Szerkesztés** gombbal módosíthatod a címet, a leírást, az elköszönést, a hashtageket és a fejezeteket. A **Teljes adatlap** gombbal az egészet egyben is átírhatod. A **Mentés** csak a kiválasztott változathoz készít helyi másolatot. A **Csomag fájljai** megmutatja, melyik fájl kerülne a YouTube-ra.
 3. Válaszd a **Csatorna és csomag ellenőrzése** gombot. Nézd meg a csatorna nevét és a csomag eredményét. **Ha csak ellenőrizni szeretnél, itt megállhatsz.** Eddig semmi nem került fel a YouTube-ra.
 4. Ha feltöltenéd a videót, válaszolj mindhárom kérdésre. A jogok ellenőrzése után a **Privát feltöltés** külön megerősítést kér. Ha már feltöltötted, előbb ellenőrizd az állapotot. Korábbi feltöltésnél újra meg kell nézni, hogy a YouTube befejezte-e a feldolgozást.
+   - A **Közzététel** lapon az átvitt mennyiség, százalék, átlagsebesség és becsült idő látszik. A 100% a videó átvitelét jelzi. Utána külön következik az indexkép, a magyar felirat és a YouTube feldolgozása.
+   - A feltöltés indítása előtt bekapcsolhatod az **Értesítést kérek a feltöltés végén** lehetőséget. Az ablakot bezárhatod. A menüsor, a Dock jelzése és az értesítés az alkalmazás futásához kötött. A Mac fedelét hagyd nyitva.
+   - Ha az internet megszakad, várj az újrapróbálásra. Újraindítás után nyisd meg a Studiót. A legutóbbi 24 órában megszakadt aktív videóátvitelnél az alkalmazás megpróbálja folytatni a mentett munkamenetet. Ha nincs biztos eredmény, ellenőrizd a YouTube Studióban a csatorna tartalmát, mielőtt új feltöltést kezdeményeznél.
 5. A **Nyilvános közzététel** külön döntés. Előtte ellenőrizd a 4K lejátszást, a szerzői jogokat, a hirdetőbarát minősítést, a bevételszerzést és a köztes hirdetéseket a YouTube Studióban.
 
 Ha hibát látsz, a korábbi változat megmarad. A fájlok módosítása vagy másik verzió kiválasztása után újra ellenőrizd a csomagot.

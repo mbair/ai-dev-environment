@@ -97,23 +97,28 @@ def preview(p,d):
  require(chapters[-1]+10<=duration,'A fejezetek túlnyúlnak az előzetesen.')
  count=validate_srt(base.with_suffix('.hu.srt'),duration)
  return f'Előzetes • {duration:.1f} mp • {len(chapters)} fejezet • {count} feliratblokk. A szöveg és az időzítések formátuma rendben.'
-def deliver(api,store,state,d,files):
+def deliver(api,store,state,d,files,progress=None):
  video,srt,img,snippet=files
  body=dict(snippet=snippet,status=dict(privacyStatus='private',selfDeclaredMadeForKids=d['kids'],containsSyntheticMedia=d['synthetic'],license='youtube'),paidProductPlacementDetails={'hasPaidProductPlacement':d['paid']})
  signature=hashlib.sha256(json.dumps([body,[(str(f),f.stat().st_size,f.stat().st_mtime_ns) for f in files[:3]]],sort_keys=True).encode()).hexdigest()
  require(state.get('signature',signature)==signature,'Megváltozott a csomag. Ellenőrizd a korábbi feltöltést.')
  if not state.get('id'):
-  require(not state.get('started'),'A korábbi feltöltés eredménye bizonytalan. Ellenőrizd a csatornát az ismétlés előtt.')
+  require(not state.get('started') or (progress is not None and state.get('studioSession')),'A korábbi feltöltés eredménye bizonytalan. Ellenőrizd a csatornát az ismétlés előtt.')
   req=api.videos().insert(part='snippet,status,paidProductPlacementDetails',body=body,media_body=MediaFileUpload(str(video),mimetype='video/mp4',chunksize=8388608,resumable=True))
   state.update(started=True,signature=signature);write(store,state)
   result=None
-  while result is None:_,result=req.next_chunk(num_retries=5)
+  if progress is not None:
+   result=progress.transfer(req,state,store,video)
+  else:
+   while result is None:_,result=req.next_chunk(num_retries=5)
   state['id']=result['id'];write(store,state)
  vid=state['id']
  if not state.get('thumbnail'):
+  if progress:progress.report("thumbnail","Indexkép feltöltése")
   api.thumbnails().set(videoId=vid,media_body=MediaFileUpload(str(img))).execute(num_retries=3)
   state['thumbnail']=True;write(store,state)
  if not state.get('caption'):
+  if progress:progress.report("caption","Magyar felirat feltöltése")
   track=api.captions().insert(part='snippet',body={'snippet':dict(videoId=vid,language='hu',name='Magyar',isDraft=False)},media_body=MediaFileUpload(str(srt),mimetype='application/octet-stream')).execute()
   state['caption']=track['id'];write(store,state)
  return vid

@@ -4,10 +4,12 @@ import Combine
 
 private struct ChannelReply:Decodable {
  let message:String
+ let resume:Bool?
  let channel:String?,name:String?,key:String?,video:String?,ready:Bool?
 }
 private final class ChannelForm:ObservableObject {
  @Published var channel=""; @Published var name=""; @Published var key=""; @Published var video=""; @Published var message=""; @Published var confirm=""
+ @Published var resume=false
  @Published var busy=false; @Published var ready=false; @Published var rights=false
  @Published var declarations=[0,0,0]
  @Published var checks=Array(repeating:false,count:5)
@@ -29,7 +31,7 @@ private final class ChannelForm:ObservableObject {
  func run(_ op:String,_ c:LegacyCut,_ root:URL){
   guard !busy else{return}
   var d:[String:Any]=["action":op,"day":c.project.lastPathComponent,"version":c.id,"channel":channel,"metadata":metadata,"imageHash":SHA256.hash(data:imageData).map{String(format:"%02x",$0)}.joined(),"key":key,"video":video]
-  if op=="account"{channel="";name="";video="";key="";checks=Array(repeating:false,count:5);rights=false;declarations=[0,0,0]}
+  if op=="account"{resume=false;channel="";name="";video="";key="";checks=Array(repeating:false,count:5);rights=false;declarations=[0,0,0]}
   if op=="inspect"{key="";video="";rights=false;checks=Array(repeating:false,count:5)}
   if op=="upload"{
    guard !declarations.contains(0),rights,!key.isEmpty else{return}
@@ -65,10 +67,17 @@ private final class ChannelForm:ObservableObject {
     if let k=reply?.key{self.key=k}
     if let id=reply?.video{self.video=id}
     self.ready=reply?.ready==true
+    if op=="inspect"{self.resume=reply?.resume==true}
+    if op=="upload"{
+     UploadMonitor.shared.refresh()
+     if !UploadMonitor.shared.active {self.key=""}
+    }
     // A check can only lead to a read-only inspection. Neither consent is inferred.
-    if op=="account",!self.channel.isEmpty {
+    if op=="inspect",!self.video.isEmpty,!self.key.isEmpty {
+     self.run("status",c,root)
+    }else if op=="account",!self.channel.isEmpty {
      self.run("inspect",c,root)
-    }else if op=="inspect",!self.key.isEmpty,self.video.isEmpty {
+    }else if op=="inspect",!self.key.isEmpty,self.video.isEmpty,!self.resume {
      self.message=""
     }
    }
@@ -83,6 +92,7 @@ struct ChannelDelivery:View {
  let width:CGFloat
  let edit:(Bool)->Void
  @StateObject private var f=ChannelForm()
+ @ObservedObject private var monitor=UploadMonitor.shared
  private let rose=StudioPalette.rose
  private let green=Color(red:0.11,green:0.43,blue:0.31)
  private var panelWidth:CGFloat{min(440,max(350,width*0.345))}
@@ -206,7 +216,7 @@ struct ChannelDelivery:View {
   VStack(alignment:.leading,spacing:12){
    Toggle("Ellenőriztem a jogokat, a csatornát és a teljes csomagot.",isOn:$f.rights)
     .toggleStyle(.checkbox).fixedSize(horizontal:false,vertical:true).disabled(!verified || answered != 3)
-   action("Privát feltöltés…","lock.fill"){f.confirm="upload"}
+   action(f.resume ? "Privát feltöltés folytatása…":"Privát feltöltés…","lock.fill"){f.confirm="upload"}
     .disabled(!verified || !f.rights || answered != 3 || !missing.isEmpty)
    Text("A videó csak külön jóváhagyással válhat nyilvánossá.").font(.callout).foregroundStyle(.secondary)
     .fixedSize(horizontal:false,vertical:true)
@@ -229,9 +239,24 @@ struct ChannelDelivery:View {
  }
  private var panel:some View {
   VStack(alignment:.leading,spacing:16){
+   if monitor.active,let job=monitor.value{
+    TransferCard(job:job)
+   }else{
+   if let job=monitor.value,job.day==cut.project.lastPathComponent,job.version==cut.id,
+      (f.key.isEmpty || f.key==job.key),f.video.isEmpty {
+    Label(monitor.interrupted ? "A háttérfolyamat leállt. Ellenőrizd újra a csomagot.":job.message,systemImage:"clock.arrow.circlepath")
+     .font(.callout).fixedSize(horizontal:false,vertical:true)
+   }
    checks
+   if !monitor.notifications && f.video.isEmpty {
+    Button("Értesítést kérek a feltöltés végén"){monitor.enable()}.buttonStyle(.plain).foregroundStyle(rose)
+    if !monitor.permissionNote.isEmpty {Text(monitor.permissionNote).font(.caption)}
+   }
    Divider()
    if f.video.isEmpty {
+    if !verified {
+     Text("Először privátként töltjük fel. A nyilvános megjelenéshez külön jóváhagyás kell.").font(.callout).foregroundStyle(.secondary)
+    }
     questions
     Divider()
     consent
@@ -241,6 +266,7 @@ struct ChannelDelivery:View {
      Label("Korábbi feltöltés keresése",systemImage:"arrow.triangle.2.circlepath")
     }.buttonStyle(.plain).foregroundStyle(rose).font(.callout)
    }
+   }
   }.disabled(f.busy).padding(18).frame(width:panelWidth,alignment:.leading)
    .background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:16))
    .overlay{RoundedRectangle(cornerRadius:16).strokeBorder(StudioPalette.outline)}
@@ -248,14 +274,127 @@ struct ChannelDelivery:View {
  }
  var body:some View {
   HStack(alignment:.top,spacing:16){
-   PublishPreview(cut:cut,summary:summary,image:f.cover,metadata:f.preview,width:width-panelWidth-16,canEdit:!f.busy,edit:edit)
+   PublishPreview(cut:cut,summary:summary,image:f.cover,metadata:f.preview,width:width-panelWidth-16,canEdit:!f.busy && !monitor.active,edit:edit)
     .frame(maxWidth:.infinity).accessibilityElement(children:.contain)
    panel
   }.task{await f.load(cut,summary)}
+   .onChange(of:monitor.active){old,new in
+    if old && !new,let job=monitor.value,job.day==cut.project.lastPathComponent,job.version==cut.id,!f.busy {
+     f.run("account",cut,root)
+    }
+   }
    .confirmationDialog(f.confirm=="upload" ? "Privát feltöltés ide: "+f.name+" · v"+String(cut.id)+"?" : "Nyilvános legyen? "+f.name+" · "+f.video,isPresented:Binding(get:{!f.confirm.isEmpty},set:{if !$0{f.confirm=""}}),titleVisibility:.visible){
     if f.confirm=="upload"{Button("Feltöltés csak privátként"){f.run("upload",cut,root)}}
     if f.confirm=="publish"{Button("Nyilvános közzététel",role:.destructive){f.run("publish",cut,root)}}
     Button("Mégsem",role:.cancel){}
    }
+ }
+}
+
+import UserNotifications
+
+struct UploadSnapshot:Decodable,Equatable {
+ let day,key,phase,message:String
+ let version:Int
+ let active:Bool
+ let sent,total,speed,updated:Double
+ var fraction:Double {total>0 ? min(1,max(0,sent/total)):0}
+ var percent:String {String(Int(fraction*100))+"%"}
+ var rate:String {
+  guard speed>0,phase=="video",sent<total else{return ""}
+  let left=min(864000,(total-sent)/speed)
+  return String(format:"%.1f Mbit/s · kb. %d:%02d van hátra",speed*8/1e6,Int(left)/60,Int(left)%60)
+ }
+ var amounts:String {String(format:"%.2f / %.2f GB",sent/1e9,total/1e9)}
+}
+
+@MainActor final class UploadMonitor:ObservableObject {
+ static let shared=UploadMonitor()
+ @Published private(set) var value:UploadSnapshot?
+ @Published private(set) var interrupted=false
+ @Published var notifications=false
+ @Published var permissionNote=""
+ private var timer:Timer?
+ private var item:NSStatusItem?
+ private let dir=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Szimi Studio/YouTube")
+ var active:Bool{value?.active==true && !interrupted}
+ func start(_ root:URL){
+  guard timer==nil else{return}
+  refresh()
+  if interrupted {
+   let proc=Process()
+   proc.executableURL=root.appendingPathComponent(".local/tools/venv/bin/python")
+   proc.arguments=["-I",root.appendingPathComponent("Mac/Studio2/channel_delivery.py").path,"--recover"]
+   proc.standardOutput=FileHandle.nullDevice
+   proc.standardError=FileHandle.nullDevice
+   try? proc.run()
+  }
+  timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in
+   Task{@MainActor in self?.refresh()}
+  }
+  UNUserNotificationCenter.current().getNotificationSettings { settings in
+   DispatchQueue.main.async{self.notifications=settings.authorizationStatus == .authorized}
+  }
+ }
+ func enable(){
+  UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { allowed,_ in
+   DispatchQueue.main.async{
+    self.notifications=allowed
+    self.permissionNote=allowed ? "":"Az értesítéseket a Mac rendszerbeállításaiban engedélyezheted."
+   }
+  }
+ }
+ func refresh(){
+  guard let data=try? Data(contentsOf:dir.appendingPathComponent("transfer.json")),
+        let next=try? JSONDecoder().decode(UploadSnapshot.self,from:data) else{return}
+  var lost=false
+  if next.active {
+   let fd=Darwin.open(dir.appendingPathComponent("transfer.lock").path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)
+   if fd>=0 {
+    lost=flock(fd,LOCK_SH|LOCK_NB)==0
+    Darwin.close(fd)
+   }else{lost=errno==ENOENT}
+  }
+  guard value != next || interrupted != lost else{return}
+  let wasActive=active && value?.key==next.key
+  interrupted=lost
+  value=next
+  let label=next.phase=="video" ? next.percent : (next.phase=="retry" ? "↻":"…")
+  NSApp.dockTile.badgeLabel=active ? label:nil
+  if active {
+   if item==nil{item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)}
+   item?.button?.title=" ↑ "+label
+   item?.button?.toolTip=next.message+" "+next.rate
+   let menu=NSMenu()
+   for title in [next.day+" · v"+String(next.version),next.message,next.amounts,next.rate] where !title.isEmpty {
+    menu.addItem(withTitle:title,action:nil,keyEquivalent:"")
+   }
+   item?.menu=menu
+  }else{
+   if let current=item{NSStatusBar.system.removeStatusItem(current);item=nil}
+   if wasActive && notifications {
+    let c=UNMutableNotificationContent()
+    c.title="Szimi Studio · YouTube"
+    c.body=lost ? "Az átvitel megszakadt. Ellenőrizd a csomagot.":next.message
+    c.sound = .default
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"studio-transfer",content:c,trigger:nil),withCompletionHandler:nil)
+   }
+  }
+ }
+}
+
+private struct TransferCard:View {
+ let job:UploadSnapshot
+ var body:some View {
+  VStack(alignment:.leading,spacing:9){
+   Label("Privát feltöltés · "+job.day+" · v"+String(job.version),systemImage:"lock.fill").font(.headline)
+   Text(job.message).fixedSize(horizontal:false,vertical:true)
+   if job.total>0 {
+    ProgressView(value:job.fraction).tint(StudioPalette.rose)
+    HStack{Text(job.amounts);Spacer();Text(job.percent).bold()}.monospacedDigit()
+    if !job.rate.isEmpty{Text(job.rate).font(.callout).monospacedDigit()}
+   }else{ProgressView().controlSize(.small)}
+   Text("Az ablak bezárható. A Mac fedelét hagyd nyitva.").font(.callout).foregroundStyle(.secondary)
+  }.padding(12).background(StudioPalette.quietRose,in:RoundedRectangle(cornerRadius:12))
  }
 }
