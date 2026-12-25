@@ -19,6 +19,21 @@ A **Hozzáadás** után még válogathatsz. A fájlok behúzása sem indít vág
 - Ha egy tételt javítasz, a korábbi árkártyát ismét jóvá kell hagynod. A termékkeresés a már ellenőrzött tételeket összeveti az új felirattal. A kiválasztott jelenetet nézd meg a mentés előtt.
 - Ha nincs szünetjavaslat, a **Kivágás innen…** gombbal választhatsz szakaszt. Egy feliratsor kiválasztása után a gomb az adott mondat kivágását kínálja.
 
+### Rövid álló videó készítése
+
+1. Nyisd meg az **Előzetes** lapon a kívánt videóverziót. A fejlécben válaszd a **Reels** gombot. A hosszú videó és a YouTube-csatorna érintetlen marad.
+2. Válassz a **Vázlatok** közül, és játszd le a részletet. A Studio legfeljebb három, egymástól különálló történetet keres a magyar feliratban. Ha mást szeretnél, a **Saját részlet** gomb a hosszú videó lejátszási helyéhez közeli mondattól indít vázlatot.
+3. A **Mondatok…** listában az **Innen** és az **Eddig** gombbal módosíthatod a határokat. A sor végi **+** új részletet kezd. Fél másodpercenként is igazíthatsz, a célkereszt pedig az aktuális lejátszási helyhez igazít. Egy vágás 3–90 másodperc hosszú lehet.
+4. Ellenőrizd az első és utolsó szót, a címet és a kísérőszöveget. Ha látszódnia kell a terméknek vagy az árnak, maradjon a **Teljes kép**. A **Középre vágva** nagyobb arcot mutat, a két szélt levágja. A szerkesztési kép tájékoztató jellegű, a pontos feliratot és a hátteret a kész fájlban látod. A magyar SRT a képre írt felirat kikapcsolása után is elkészül.
+5. A **Reels-videó készítése** helyben dolgozik. Az új projektek technikai előzetese és a végleges videó nélküli változat csak próba jelölésű exportot ad. Egyik művelet sem indít feltöltést. A szövegjavaslatok a feliratból és az adatlapból származnak. Ellenőrizd őket és a zene felhasználhatóságát a célfelületen.
+6. A **Kész** lapon nézd meg az eredményt. A **Mutasd a Finderben** gombbal megtalálod az álló MP4-et, a magyar feliratot, a borítóképet és a szöveget. A mappa egy kész változatot tartalmaz. Az **Új vágás ebből** megőrzi a korábbit.
+
+Az **Archív** fülről a vázlat visszaállítható. A **Mentés** és a **Mentés és bezárás** az adott projekt és videóverzió vázlatait őrzi meg. A **Mappa** gomb az összes helyi Reels-mappát megnyitja. Ezek a projektek mellett maradnak akkor is, ha a hosszú videó projektje a Kukába kerül. Külön gondoskodj a megtartandó kész részletek mentéséről.
+
+### Kijelölés és hang
+
+A fájllista keresője csak a látható sorokat szűri. A rejtett kijelöléseket a program jelzi. A projektkezelőben a szűrőből kieső projekt műveletei eltűnnek, így véletlenül sem másik projekten dolgozol. Ha nincs hangsáv, adj hozzá hangos videót. Ha csak egy videóhoz tartozik hang, választhatod annak önálló előzetesét. A kétkamerás hangpróba ellenőrzött párokat ajánl. A RØDE forrását minden alkalommal külön hallgasd meg.
+
 ### Lépések
 
 1. **Felvételek:** válaszd az **Új üres projekt** gombot, majd a videókat és blokkfotókat. A fájlok másolása után az ellenőrzött helyi fájlok listája mutatja, hogy mely felvételek érkeztek meg. A telefon leválasztása csak ellenőrzött másolás után biztonságos.
@@ -126,4 +141,4 @@ A **Projektek → Több kijelölése** nézetben kattints a kívánt sorokra, va
 
 A **Kijelöltek a Kukába…** gomb után ellenőrizd az összesített méretet és az érintett projektmappákat. A **Mégsem** megszakítja a műveletet. Megerősítés után a projektek egy közös Szimi-projektek- kezdetű mappában lesznek a Kukában. Visszaállításhoz a mappán belüli eredeti projektkönyvtárakat helyezd vissza a Tesztprojektek mappába. A Studio nem üríti a Kukát.
 
-Az **Új projekt a kijelöltekből** a kiválasztott felvételekkel indít külön projektet. A **Videóverzió** menü ugyanazon projekt meglévő változatai között vált. A dátumokra a projektlistában 2026. 12. 24. és 2026-12-24 alakban is kereshetsz.
+Az **Új projekt és feldolgozás** a kiválasztott felvételekkel indít külön projektet. A **Videóverzió** menü ugyanazon projekt meglévő változatai között vált. A dátumokra a projektlistában 2026. 12. 24. és 2026-12-24 alakban is kereshetsz.

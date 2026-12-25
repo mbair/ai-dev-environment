@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-private struct ShelfRow:Decodable,Identifiable {
+struct ShelfRow:Decodable,Identifiable {
  let id,title,folder,image,stamp,state,video,archive:String
  let bytes,clean:Int64
  let version:Int
@@ -20,9 +20,10 @@ private struct ShelfReply:Decodable {
  let online,paid:Bool?
  let message,error,video:String?
 }
-@MainActor private final class ShelfStore:ObservableObject {
- @Published var rows=[ShelfRow]()
- @Published var selection=""
+@MainActor final class ShelfStore:ObservableObject {
+ @Published private(set) var rows=[ShelfRow]()
+ @Published private(set) var selection=""
+ private var loaded=false
  @Published var online=false
  @Published var paid=false
  @Published var busy=false
@@ -31,17 +32,35 @@ private struct ShelfReply:Decodable {
  @Published var policy="haul"
  @Published var choice="keep"
  @Published var pending=""
- @Published var search=""
- @Published var multiple=false
+ @Published var search="" {
+  didSet {
+   guard search != oldValue else{return}
+   if multiple {marked.formIntersection(filtered.map(\.id));reviewing=false}
+   else if !selection.isEmpty && row==nil {select("")}
+  }
+ }
+ @Published private(set) var multiple=false
  @Published var marked=Set<String>()
  @Published var reviewing=false
- var filtered:[ShelfRow]{rows.filter{$0.id.hasPrefix("local:") && $0.matches(search)}}
+ var visible:[ShelfRow]{rows.filter{$0.matches(search)}}
+ var filtered:[ShelfRow]{visible.filter{$0.id.hasPrefix("local:")}}
  var chosen:[ShelfRow]{filtered.filter{marked.contains($0.id)}}
- var total:String{ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+$1.bytes},countStyle:.file)}
+ var total:String{chosen.isEmpty ? "0 KB":ByteCountFormatter.string(fromByteCount:chosen.reduce(Int64(0)){$0+$1.bytes},countStyle:.file)}
+ func enterBatch(){select("");multiple=true;marked=[];reviewing=false}
  func exitBatch(){multiple=false;marked=[];search="";reviewing=false}
- var row:ShelfRow?{rows.first{$0.id==selection}}
+ var row:ShelfRow?{multiple ? nil:rows.first{$0.id==selection && $0.matches(search)}}
  func select(_ id:String){
-  selection=id;paid=false;verified="";choice="keep";policy="haul";result="";pending=""
+  selection = !multiple && rows.contains(where:{$0.id==id && $0.matches(search)}) ? id:""
+  paid=false;verified="";choice="keep";policy="haul";result="";pending=""
+ }
+ func replaceRows(_ list:[ShelfRow],current:String){
+  // Only the first load may focus the open project. Never silently retarget
+  // actions to another result when a search or refresh hides the selection.
+  let target=loaded ? selection:current
+  let status=result
+  loaded=true;reviewing=false;marked=[];rows=list
+  select(target)
+  result=status
  }
  func run(_ op:String,_ root:URL,_ base:URL,_ studio:StudioModel){
   guard !busy else{return}
@@ -85,17 +104,15 @@ private struct ShelfReply:Decodable {
    guard let reply else{result="A tárhelykezelő nem válaszolt. Frissítsd a listát.";return}
    if let error=reply.error{result=error;return}
    if let list=reply.rows{
-    marked=[];rows=list;online=reply.online==true
-    if row==nil{
-     let current=studio.legacyURL.map{"haul:"+$0.lastPathComponent} ?? "local:"+(studio.selected ?? "")
-     selection=list.first{$0.id==current}?.id ?? list.first?.id ?? ""
-    }
+    let current=studio.legacyURL.map{"haul:"+$0.lastPathComponent} ?? "local:"+(studio.selected ?? "")
+    replaceRows(list,current:current);online=reply.online==true
     if let msg=reply.message,!msg.isEmpty{result=msg}
     return
    }
    result=reply.message ?? ""
    if op=="probe"{return}
    if op=="check"{
+    guard row?.id==old?.id,row?.stamp==old?.stamp else{result="";return}
     verified=reply.video ?? "";paid=reply.paid==true;policy=paid ? "sponsor":"haul"
     if paid{choice="full"}
     return
@@ -122,10 +139,10 @@ struct ProjectShelf:View {
  private func send(_ op:String){s.run(op,root,base,studio)}
  private var sidebar:some View {
   VStack(spacing:8){
-   TextField("Keresés név vagy dátum szerint",text:$s.search).textFieldStyle(.roundedBorder)
+   ShelfSearch(s:s)
    ScrollView {
     LazyVStack(spacing:5){
-     ForEach(s.rows.filter{$0.matches(s.search)}){r in
+     ForEach(s.visible){r in
       Button{ s.select(r.id) }label:{
        HStack {
         Image(systemName:r.closed ? "archivebox":(r.version>0 ? "film":"folder"))
@@ -222,7 +239,7 @@ struct ProjectShelf:View {
     Label("Projektek és tárhely",systemImage:"externaldrive").font(.title2.bold())
     Spacer()
     Button(s.multiple ? "Vissza a projektekhez":"Több kijelölése"){
-     if s.multiple{s.exitBatch()}else{s.multiple=true;s.result="";s.marked=[]}
+     if s.multiple{s.exitBatch()}else{s.enterBatch()}
     }.disabled(s.busy)
     Button("Frissítés"){s.result="";send("list")}.disabled(s.busy)
     Button("Bezárás"){studio.managing=false}.disabled(s.busy).keyboardShortcut(.cancelAction)
@@ -234,7 +251,11 @@ struct ProjectShelf:View {
     sidebar
     ScrollView{
      VStack(alignment:.leading,spacing:13){
-      if let r=s.row{detail(r)}else if !s.busy{Text("Nincs megjeleníthető projekt.")}
+      if let r=s.row{detail(r)}else if !s.busy{
+       if s.rows.isEmpty{Text("Nincs megjeleníthető projekt.")}
+       else if s.visible.isEmpty{Label("Nincs találat. Próbálj másik nevet vagy dátumot.",systemImage:"magnifyingglass")}
+       else{Label("Válassz projektet a bal oldali listából.",systemImage:"arrow.left")}
+      }
      }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:14))
     }
    }.disabled(s.busy)
@@ -345,13 +366,26 @@ private struct ShelfDialog:View {
  }
 }
 
+private struct ShelfSearch:View {
+ @ObservedObject var s:ShelfStore
+ var body:some View {
+  HStack(spacing:4) {
+   TextField("Keresés név vagy dátum szerint",text:$s.search).textFieldStyle(.roundedBorder)
+   if !s.search.isEmpty {
+    Button{s.search=""}label:{Image(systemName:"xmark.circle.fill").frame(width:22,height:22)}
+     .buttonStyle(.borderless).accessibilityLabel("Keresés törlése")
+     .help("Keresés törlése").accessibilityIdentifier("shelf-clear-search")
+   }
+  }
+ }
+}
+
 private struct BatchPicker:View {
  @ObservedObject var s:ShelfStore
  var body:some View {
   VStack(alignment:.leading,spacing:12){
    HStack{
-    TextField("Keresés név vagy dátum szerint",text:$s.search).textFieldStyle(.roundedBorder)
-     .onChange(of:s.search){_,_ in s.marked.formIntersection(s.filtered.map{$0.id})}
+    ShelfSearch(s:s)
     Button("Összes látható kijelölése"){s.marked=Set(s.filtered.map{$0.id})}.disabled(s.filtered.isEmpty)
     Button("Kijelölés törlése"){s.marked=[]}.disabled(s.marked.isEmpty)
    }

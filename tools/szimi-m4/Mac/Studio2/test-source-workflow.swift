@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 @main struct SourceWorkflowTest {
     static let sandbox=FileManager.default.temporaryDirectory
@@ -13,6 +14,45 @@ import Foundation
         let detail="Timeout "+title+" · busy=\(model.busy) · worker=\(model.workerBusy) · pending=\(model.selections.count) · selected=\(model.project != nil) · job=\(model.currentJob?.status ?? "-")"
         throw NSError(domain:detail,code:1)
     }
+    @MainActor static func checkShelf() {
+        func row(_ id:String,_ name:String,_ date:String)->ShelfRow {
+            ShelfRow(id:id,title:name,folder:"/fixtures/"+date,image:"",stamp:id,state:"",video:"",
+                     archive:"",bytes:100,clean:0,version:0,cache:[])
+        }
+        let a=row("local:a","Alma","2001-02-03"),b=row("local:b","Körte","2001-02-04")
+        let h=row("haul:h","Haul","2001-02-05")
+        let store=ShelfStore()
+        store.replaceRows([a,b,h],current:b.id)
+        precondition(store.row?.id==b.id)
+        store.search="2001. 02. 04."
+        precondition(store.row?.id==b.id && store.visible.count==1)
+        store.pending="discard";store.verified="old";store.paid=true;store.choice="full"
+        store.search="Alma"
+        precondition(store.row==nil && store.pending.isEmpty && store.verified.isEmpty && !store.paid && store.choice=="keep")
+        store.select(b.id)
+        precondition(store.row==nil)
+        store.search=""
+        precondition(store.row==nil)
+        store.select(b.id)
+        store.replaceRows([a,h],current:a.id)
+        precondition(store.row==nil)
+        store.select(a.id)
+        store.search="nincs"
+        precondition(store.visible.isEmpty && store.row==nil)
+        store.search=""
+        store.replaceRows([a,b,h],current:a.id)
+        store.enterBatch()
+        store.marked=Set(store.filtered.map(\.id))
+        precondition(store.chosen.count==2 && store.row==nil)
+        store.reviewing=true
+        store.search="Körte"
+        precondition(!store.reviewing && store.chosen.map(\.id)==[b.id])
+        store.search=""
+        precondition(store.chosen.map(\.id)==[b.id])
+        store.exitBatch()
+        precondition(store.marked.isEmpty && store.row==nil)
+        print("Shelf filtering → single-project actions reset and batch exclusions preserved OK")
+    }
     static func checkRouting() {
         var flow=PreparationState()
         precondition(flow.next == .selectFiles)
@@ -22,6 +62,11 @@ import Foundation
         precondition(flow.next == .restore)
         flow.interruptedImport=false
         precondition(flow.next == .process)
+        flow.audible=0
+        precondition(flow.next == .needAudio)
+        flow.videos=2;flow.audible=1
+        precondition(flow.next == .oneAudible)
+        flow.audible=2
         flow.videos=2;flow.photos=2;flow.analyzed=true
         precondition(flow.next == .chooseCamera)
         flow.revision=true;flow.scanAttempted=true
@@ -75,6 +120,7 @@ import Foundation
             model.addSources(cameras)
             try await wait("camera selection",model){!model.scanningFiles}
             precondition(model.selections.count==2 && model.currentJob==nil)
+            precondition(model.sourceStartPlan==model.sourcePlan && model.sourcePlan.contains("hang"))
             if manual {
                 model.importSelected(prepare:false)
                 try await wait("manual import",model){
@@ -102,14 +148,51 @@ import Foundation
             precondition(model.project?.id==id && model.project?.jobs.map(\.kind)==["import","analysis"])
             precondition(model.project?.analysis?.strongPairs==1 && model.currentJob?.status=="succeeded")
             precondition(model.project?.audioAB==nil && model.activeRevision==nil)
+            let measured=model.cameraPairs()
+            precondition(measured.count==1 && measured[0].matches(measured[0].second,measured[0].first))
+            precondition(!measured[0].matches(measured[0].first,"unknown"))
+            precondition(model.project?.assets.allSatisfy(\.audible)==true)
             precondition(model.selections.isEmpty && model.project?.assets.count==2)
         }
+        try checkReels(cameras[0])
         let after=try cameras.map{try Data(contentsOf:$0)}
         precondition(bytes==after)
         print("Manual import override → pending selection protected → camera analysis OK · automatic path equivalent")
     }
+    static func checkReels(_ sample:URL) throws {
+        // The native bridge must be able to save, render and re-open a marked
+        // technical clip without starting the app, using any account or posting.
+        let projects=sandbox.appendingPathComponent("reel-test/projects")
+        let name="2001-02-03-1234abcd", prefix="revisions/v1-1234abcd/"
+        let folder=projects.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at:folder.appendingPathComponent(prefix),withIntermediateDirectories:true)
+        let movie=try Data(contentsOf:sample)
+        let captions=Data("1\n00:00:00,500 --> 00:00:03,900\nŐszi gyümölcs és fűszer.\n".utf8)
+        let files:[[String:Any]]=try [("technicalPreview","mp4",movie),("draftSubtitle","hu.srt",captions)].map{kind,ext,data in
+            let path=prefix+"technical-preview."+ext
+            try data.write(to:folder.appendingPathComponent(path))
+            return ["kind":kind,"verified":true,"path":path,"size":data.count,"sha256":SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()]
+        }
+        let state:[String:Any]=["id":name,"schema":1,"assets":[],"jobs":[],"activeRevision":1,"revisions":[["id":1,"artifacts":files]]]
+        let original=try JSONSerialization.data(withJSONObject:state)
+        let stateFile=folder.appendingPathComponent("state.json")
+        try original.write(to:stateFile)
+        let source=ReelSource(root:URL(fileURLWithPath:FileManager.default.currentDirectoryPath),projects:projects,legacyCut:nil,project:name,version:1,title:"Próba",position:0,duration:8)
+        let first=try ReelWorker.call("load",source:source,library:nil,clips:[],selected:"",progress:{_ in})
+        precondition(first.technical && first.clips.isEmpty && first.cues.count==1)
+        let c=ReelClip(title:"Próba",caption:"Ősz",reason:"Kézi",startMs:0,endMs:4000)
+        let saved=try ReelWorker.call("save",source:source,library:first,clips:[c],selected:c.id,progress:{_ in})
+        precondition(saved.clips==[c] && saved.exports.isEmpty)
+        let rendered=try ReelWorker.call("export",source:source,library:saved,clips:[c],selected:c.id,progress:{_ in})
+        let again=try ReelWorker.call("load",source:source,library:nil,clips:[],selected:"",progress:{_ in})
+        precondition(rendered.exports.count==1 && again.exports.first?.clip==c && again.exports.first?.current==true)
+        let readBack=try Data(contentsOf:stateFile)
+        precondition(readBack==original)
+        print("Reels · native bridge → local 9:16 trial → save, reopen, unchanged source OK")
+    }
     @MainActor static func main() async throws {
         checkRouting()
+        checkShelf()
         let link=PriceLinkForm()
         link.confirmed=true;link.row="different";precondition(!link.confirmed)
         link.confirmed=true;link.from="1";precondition(!link.confirmed)
@@ -119,6 +202,11 @@ import Foundation
         precondition(!receipt.confirmed && !receipt.separatePurchase)
         let fm=FileManager.default
         try fm.createDirectory(at:sandbox,withIntermediateDirectories:false)
+        let model=StudioModel()
+        precondition(!model.started)
+        model.refresh()
+        try await wait("missing catalog",model){model.startupIssue}
+        precondition(model.projects.isEmpty && !model.started)
         let projects=sandbox.appendingPathComponent("projects")
         let folder=sandbox.appendingPathComponent("fixtures/2001-02-03")
         for dir in [projects,folder.appendingPathComponent("01-Olympus"),folder.appendingPathComponent("04-Elozetes")] {
@@ -136,8 +224,10 @@ import Foundation
         let measured=await SourceDurationSummary.measure([a,b,c],decoder:URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent(".local/bin/ffmpeg"))
         precondition(measured?.complete==true && measured?.label=="0:06")
         let originals=try [a,b,c].map{try Data(contentsOf:$0)}
-        let model=StudioModel()
-        try await wait("catalog",model){!model.legacyProjects.isEmpty}
+        model.refresh()
+        try await wait("catalog",model){model.started && !model.legacyProjects.isEmpty}
+        precondition(!model.startupIssue)
+        print("Startup · missing catalog → responsive retry → saved preferences OK")
         precondition(model.preferences.autoPrepare==false)
         model.openLegacy(model.legacyProjects[0])
         let originalKey=model.sourceKey
@@ -150,6 +240,11 @@ import Foundation
         model.addSources([c,c])
         try await wait("add",model){!model.scanningFiles}
         precondition(model.basket.videoCount==2 && model.basket.waiting.count==1 && model.basket.changesExisting)
+        let board=model.basket
+        precondition(board.hiddenSelectedCount(in:board.visible("all","extra.mp4"))==1)
+        precondition(board.hiddenSelectedCount(in:board.visible("omitted",""))==2)
+        precondition(board.hiddenSelectedCount(in:board.visible("video",""))==0)
+        precondition(model.sourceStartPlan.contains("Csak másolás") && model.sourceStartPlan != model.sourcePlan)
         model.startSelection()
         try await wait("create/import",model) {
             model.refreshIfNeeded()
@@ -209,6 +304,14 @@ import Foundation
         restart.recoverSelection()
         try await wait("reconnected",restart){!restart.scanningFiles}
         precondition(restart.selections.map(\.path)==[bad.path] && restart.currentJob?.id==failed.id)
+        precondition(restart.sourceRecovery?.selectedCount(in:restart.basket)==1)
+        precondition(restart.basket.hiddenSelectedCount(in:restart.basket.visible("video",""))==1)
+        restart.basket.toggle(restart.basket.waiting)
+        precondition(restart.sourceRecovery?.selectedCount(in:restart.basket)==0 && restart.selections.isEmpty)
+        precondition(restart.preparation.next == .restore)
+        restart.recoverSelection()
+        try await wait("omitted restored",restart){!restart.scanningFiles}
+        precondition(restart.selections.map(\.path)==[bad.path] && restart.sourceRecovery?.selectedCount(in:restart.basket)==1)
         restart.importSelected()
         try await wait("resume",restart){
             restart.refreshIfNeeded()

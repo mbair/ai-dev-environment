@@ -19,6 +19,10 @@ struct SourceRecovery: Equatable {
         signature = Self.digest(paths.joined(separator:"\n"))
         remaining = draft.paths
     }
+    func selectedCount(in basket:SourceSelection)->Int {
+        let selected=Set(basket.waiting.map(\.id))
+        return remaining.lazy.filter{selected.contains(SourceMaterial.localKey($0))}.count
+    }
     mutating func reconcile(_ project: Project) -> Set<String> {
         guard project.id == draft.projectID else {return []}
         let imports = project.jobs.filter { $0.kind == "import" }
@@ -61,19 +65,19 @@ struct SourceRecoveryNotice: View {
     @ObservedObject var model: StudioModel
     var body: some View {
         if let recovery=model.sourceRecovery, !model.isWorking, !recovery.remaining.isEmpty {
-            let existing = Set(model.basket.items.filter(\.pending).map(\.id))
-            let loaded = recovery.remaining.allSatisfy{existing.contains(SourceMaterial.localKey($0))}
+            let count = recovery.selectedCount(in:model.basket)
+            let loaded = count==recovery.remaining.count
             HStack(spacing:12) {
                 Image(systemName:"arrow.clockwise.circle").foregroundStyle(StudioPalette.rose).font(.title2)
                 VStack(alignment:.leading,spacing:3) {
-                    Text("Félbemaradt import · \(recovery.remaining.count) fájl vár átvételre").font(.headline)
+                    Text("Félbemaradt import · \(count)/\(recovery.remaining.count) hátralévő fájl kijelölve").font(.headline)
                     Text(loaded ? "A már átmásolt fájlok megmaradtak. Ellenőrizd a kijelölést az újrapróbálás előtt." :
-                         "Csatlakoztasd a forrást. Csak a hátralévő fájlokat keressük meg.").font(.callout)
+                         "A visszaállítás újra kijelöli a hátralévő fájlokat. A forrás legyen csatlakoztatva.").font(.callout)
                 }
                 Spacer()
                 // The pinned footer already offers this action unless the user
                 // has started choosing a different set of media.
-                if model.stage == .sources && !loaded && !existing.isEmpty {
+                if model.stage == .sources && !loaded && (!model.selections.isEmpty || model.needsSourceCopy) {
                     Button("Kijelölés visszaállítása"){model.recoverSelection()}
                         .disabled(model.scanningFiles).accessibilityIdentifier("source-restore-more")
                 }

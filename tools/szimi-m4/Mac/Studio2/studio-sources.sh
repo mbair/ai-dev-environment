@@ -17,6 +17,8 @@ studio_sources=(
   Mac/Studio2/CutImpact.swift
   Mac/Studio2/CutReview.swift
   Mac/Studio2/PreviewControls.swift
+  Mac/Studio2/ReelsModel.swift
+  Mac/Studio2/ReelsView.swift
   Mac/Studio2/Studio.swift
   Mac/Studio2/ProjectShelf.swift
   Mac/Studio2/DeviceImport.swift

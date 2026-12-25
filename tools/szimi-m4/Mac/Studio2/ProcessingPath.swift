@@ -25,17 +25,22 @@ struct CaptionCorrection: View {
 
 // Pure routing. A pending selection must never silently process the old assets.
 enum PreparationStep: Equatable {
-    case start, selectFiles, restore, addVideo, process, chooseCamera, retryPhotos, verifyPrices, preview, running
+    case start, selectFiles, restore, addVideo, needAudio, oneAudible, process, chooseCamera, retryPhotos, verifyPrices, preview, running
 }
 struct PreparationState {
     var running = false, pending = false, interruptedImport = false, importFailed = false
     var videos = 0, photos = 0, readable = 0, products = 0
     var analyzed = false, revision = false, scanAttempted = false
+    var audible: Int?
     var next: PreparationStep {
         if running { return .running }
         if pending { return .start }
         if interruptedImport { return .restore }
         if importFailed || videos + photos == 0 { return .selectFiles }
+        if videos > 0 && !revision, let audible, audible < min(videos,2) {
+            if photos > readable && !scanAttempted {return .process}
+            return audible == 0 ? .needAudio : .oneAudible
+        }
         if videos > 0 && !revision { return videos > 1 && analyzed ? .chooseCamera : .process }
         if photos > readable && !scanAttempted { return .process }
         if photos > readable && readable == 0 { return .retryPhotos }
@@ -57,20 +62,29 @@ extension StudioModel {
             videos:videos, photos:photos, readable:docs.filter { !$0.lines.isEmpty }.count,
             products:project?.receiptRows?.filter { $0.verified && $0.kind=="product" }.count ?? 0,
             analyzed:project?.analysis != nil, revision:activeRevision != nil,
-            scanAttempted:recent?.kind == "receipt-scan" || !docs.isEmpty)
+            scanAttempted:recent?.kind == "receipt-scan" || !docs.isEmpty,
+            audible:project?.assets.filter(\.audible).count)
     }
 
     var sourcePlan: String {
         let videos=basket.videoCount, photos=basket.selected.count-videos
         if videos+photos==0 { return "Adj hozzá videót és ha van, blokkfotót. Az indításig szabadon válogathatsz." }
         if needsSourceCopy && videos==0 { return "Az új vágáshoz jelölj ki legalább egy videót." }
-        if !needsSourceCopy && activeRevision != nil && !selections.isEmpty {
+        if !needsSourceCopy && activeRevision != nil && photos>0 {
             return "Beolvasom az új képeket. A meglévő vágás és a felirat megmarad."
         }
         let ocr=photos>0 ? "Blokkok beolvasása → " : ""
         if videos==0 { return "Blokkok beolvasása → árak ellenőrzése. A felirathoz később adj hozzá videót." }
         if videos>1 { return ocr+"Kép és hang összevetése → Forrásválasztás → Magyar felirat és előzetes." }
         return ocr+"Magyar felirat → Szünetek keresése → 720p előzetes. A kivágásokról te döntesz."
+    }
+
+    // The pinned primary action follows the preference. Once the files are
+    // imported the next step is processing, irrespective of this preference.
+    var sourceStartPlan:String {
+        guard !preferences.autoPrepare, !basket.selected.isEmpty,
+              !needsSourceCopy || basket.videoCount>0 else{return sourcePlan}
+        return "Csak másolás és ellenőrzés. A feldolgozást később külön indíthatod."
     }
 
     func processImported() {
@@ -95,16 +109,17 @@ struct SourcePlanBar: View {
         let copy=model.needsSourceCopy
         let automatic=model.preferences.autoPrepare
         HStack(spacing:10) {
-            Image(systemName:copy ? "folder.badge.plus":"wand.and.stars")
+            Image(systemName:copy ? "folder.badge.plus":(automatic ? "wand.and.stars":"square.and.arrow.down"))
                 .font(.title3).foregroundStyle(StudioPalette.rose)
             VStack(alignment:.leading,spacing:3) {
-                Text(copy ? "Külön projekt a kijelölt fájlokból" : "A kijelölt fájlok feldolgozása")
+                Text(copy ? "Külön projekt a kijelölt fájlokból" : (automatic ? "Importálás és feldolgozás" : "Csak importálás"))
                     .font(.callout.weight(.semibold))
-                Text(model.sourcePlan).font(.callout).fixedSize(horizontal:false,vertical:true)
+                Text(model.sourceStartPlan).font(.callout).fixedSize(horizontal:false,vertical:true)
             }
             Spacer(minLength:4)
             if !model.basket.selected.isEmpty {
-                Button(automatic ? "Csak importálás" : "Importálás és feldolgozás") {
+                Button(copy ? (automatic ? "Csak importálás külön projektbe":"Feldolgozás külön projektben") :
+                        (automatic ? "Csak importálás" : "Importálás és feldolgozás")) {
                     model.beginSelection(prepare:!automatic)
                 }.disabled(model.isWorking || model.scanningFiles || (copy && model.basket.videoCount==0))
                  .help(automatic ? "Csak a helyi másolatokat készítem el és ellenőrzöm. A feldolgozást később is indíthatod." :
@@ -165,8 +180,8 @@ struct ProcessingPath: View {
                  live=="import" ? "Másolás és ellenőrzés" : state.importFailed ? "Hiányos import" : copied ? "\(project.assets.count) ellenőrzött fájl":"Fájlokra vár")
             tile("Blokkfotók","doc.text.viewfinder",live=="receipt-scan" ? .active : state.photos==0 ? .skipped : missing ? .problem : state.readable>0 ? .done:.waiting,
                  live=="receipt-scan" ? "Szövegfelismerés" : state.photos==0 ? "Nincs kép" : "\(state.readable)/\(state.photos) olvasható kép")
-            tile("Kép és hang","waveform",live=="analysis" ? .active : state.revision ? .done : failed=="analysis" ? .problem : state.analyzed ? .decision : state.videos==1 ? .done:.waiting,
-                 live=="analysis" ? "Összehasonlítás" : state.revision ? "Forrás kiválasztva" : failed=="analysis" ? "Ellenőrizd a hangot" : state.analyzed ? "Válassz forrást" : state.videos==1 ? "Egy felvétel" : state.videos==0 ? "Videóra vár":"Szinkronvizsgálat")
+            tile("Kép és hang","waveform",live=="analysis" ? .active : state.revision ? .done : state.next == .needAudio ? .problem : state.next == .oneAudible ? .decision : failed=="analysis" ? .problem : state.analyzed ? .decision : state.videos==1 ? .done:.waiting,
+                 live=="analysis" ? "Összehasonlítás" : state.revision ? "Forrás kiválasztva" : state.next == .needAudio ? "Nincs hangsáv" : state.next == .oneAudible ? "Egy hangos videó" : failed=="analysis" ? "Ellenőrizd a hangot" : state.analyzed ? "Válassz forrást" : state.videos==1 ? "Egy felvétel" : state.videos==0 ? "Videóra vár":"Szinkronvizsgálat")
             tile("Magyar felirat","captions.bubble",live=="draft" ? .active : sub ? .done : failed=="draft" || state.revision ? .problem:.waiting,
                  live=="draft" ? (job?.asrCheckpoint != nil ? "Átirat feldolgozva":"Beszédfelismerés") : sub ? "\(model.lines.count) feliratsor" : failed=="draft" || state.revision ? "Nincs kész felirat":"A főhangból készül")
             tile("Vágás és előzetes","scissors",live=="draft" && job?.asrCheckpoint != nil ? .active : film ? .done : failed=="draft" ? .problem:.waiting,
@@ -183,6 +198,12 @@ struct ProcessingNext: View {
         case .start, .restore, .selectFiles, .addVideo:
             if model.stage == .sources { Button("Fájlok hozzáadása…"){model.choose()} }
             else { Button("Felvételek kiválasztása"){model.stage = .sources} }
+        case .needAudio:
+            Button("Hangos videó hozzáadása…"){model.stage = .sources;model.choose()}
+        case .oneAudible:
+            if let only=model.project?.assets.first(where:{$0.audible}) {
+                Button("Előzetes csak a hangos videóból"){model.draftChosen(only)}.help(only.name)
+            }
         case .process:
             Button(model.canResumeDraft ? "Feldolgozás folytatása" : state.videos==0 || state.revision ? "Blokkok beolvasása" : "Feldolgozás indítása"){
                 model.processImported()
@@ -190,7 +211,7 @@ struct ProcessingNext: View {
         case .chooseCamera:
             if model.stage != .processing {
                 Button("Kép és hang kiválasztása"){model.stage = .processing}
-            } else if model.pictureChoice != model.audioChoice && !model.audioChoice.isEmpty && !model.pictureChoice.isEmpty {
+            } else if model.validPair {
                 if let p=model.project, let ab=p.audioAB,ab.analysis==p.analysis?.path,ab.picture==model.pictureChoice,ab.audio==model.audioChoice {
                     Button("Felirat és előzetes készítése"){model.draftSynced()}.disabled(!model.syncConfirmed || !model.syncFramesReady)
                 } else {
@@ -265,5 +286,21 @@ struct ReviewActions: View {
              .help("A blokkfotók és az ellenőrzött termékek kezelése")
             }
         }
+    }
+}
+
+extension CameraSync {
+    func matches(_ a:String,_ b:String)->Bool{
+        a != b && ((first==a && second==b) || (first==b && second==a))
+    }
+    func usable(in assets:[Asset])->Bool{
+        guard first != second, strongCorrelation==true,let residual=maxResidualSeconds,
+              residual>=0,residual<1/60,let samples=points,samples.count==3,
+              samples.allSatisfy({$0.count==3 && $0.allSatisfy({$0.isFinite}) && $0[2]>0.35 && $0[2]<=1}),
+              let delta=drift,(0.995...1.005).contains(1+delta),let offset=offsetSeconds,offset.isFinite,
+              let a=assets.first(where:{$0.id==first && $0.audible}),
+              let b=assets.first(where:{$0.id==second && $0.audible}) else{return false}
+        let common=min(a.duration,b.duration*(1+delta)+offset)-max(0,offset)
+        return common>=6 && common/(1+delta)>=6
     }
 }

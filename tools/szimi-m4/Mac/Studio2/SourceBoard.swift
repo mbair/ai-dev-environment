@@ -2,6 +2,13 @@ import SwiftUI
 import Combine
 import QuickLook
 
+extension SourceSelection {
+    // Filtering changes what is displayed, never what will be imported.
+    func hiddenSelectedCount(in visible:[SourceMaterial])->Int {
+        selected.count-visible.lazy.filter(includes).count
+    }
+}
+
 private final class SourceBoardState: ObservableObject {
     @Published var query=""
     @Published var filter="all"
@@ -45,7 +52,7 @@ struct SourceBoard: View {
         HStack(spacing:8) {
             Button {reveal();model.choose()} label:{Label("Hozzáadás…",systemImage:"plus")}
                 .controlSize(.large).buttonStyle(.borderedProminent)
-                .help("Videók és blokkfotók hozzáadása fájlból vagy mappából")
+                .help("Fájlok vagy mappák hozzáadása a válogatáshoz. A másolás és a feldolgozás még nem indul el.")
                 .accessibilityIdentifier("source-add")
             if model.legacyURL==nil {
                 Button {reveal();model.openUSB()} label:{Label("USB…",systemImage:"cable.connector")}
@@ -112,7 +119,7 @@ struct SourceBoard: View {
                 }.frame(minHeight:40).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(disabled || !item.usable)
              .help(on ? "Kihagyás a válogatásból. A fájl megmarad.":"Visszateszem a válogatásba")
-             .accessibilityLabel(item.name).accessibilityValue(on ? "Kiválasztva":"Kihagyva")
+             .accessibilityLabel(item.name).accessibilityValue(on ? (item.pending ? "Importálásra vár":"Kiválasztva"):"Kihagyva")
              .accessibilityHint("A kijelölés váltása, fájltörlés nélkül")
             Button {state.inspecting=item.url} label:{Image(systemName:"eye").frame(width:22,height:26)}
                 .buttonStyle(.borderless).help("Gyorsnézet").accessibilityLabel("Gyorsnézet, "+item.name)
@@ -156,6 +163,8 @@ struct SourceBoard: View {
     var body: some View {
         let videos=selection.selected.filter(\.isVideo)
         let files=visible
+        let hidden=selection.hiddenSelectedCount(in:files)
+        let waiting=selection.waiting.count
         let groups=Dictionary(grouping:files,by:\.section)
         var used=Set<String>()
         let names=files.map(\.section).filter{used.insert($0).inserted}
@@ -165,17 +174,32 @@ struct SourceBoard: View {
                 HStack(spacing:10) {
                     badge("\(videos.count) videó","video")
                     badge("\(selection.selected.count-videos.count) kép","photo")
+                    if waiting>0 {
+                        Text("\(waiting) új fájl").font(.callout.weight(.medium)).foregroundStyle(StudioPalette.rose)
+                            .help("Ennyi kijelölt fájl vár még importálásra.")
+                            .accessibilityLabel("\(waiting) fájl vár még importálásra")
+                    }
                     Spacer(minLength:0)
                     if !videos.isEmpty {rawDuration(videos)}
                     Text(ByteCountFormatter.string(fromByteCount:selection.size,countStyle:.file))
                         .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 filterBar
+                if hidden>0 || files.isEmpty {
+                    HStack(spacing:8) {
+                        Label(hidden>0 ? "A szűrés miatt \(hidden) kijelölt fájl nem látszik." : "Nincs ilyen fájl a listában.",systemImage:"line.3.horizontal.decrease.circle")
+                            .font(.callout).foregroundStyle(StudioPalette.rose)
+                        Spacer(minLength:0)
+                        Button("Mindet mutatom"){reveal()}
+                            .accessibilityIdentifier("source-show-all")
+                            .help("Az összes fájlt megmutatom. A kijelölésed megmarad.")
+                    }
+                }
             }
             if model.scanningFiles {HStack{ProgressView().controlSize(.small);Text("Fájlok beolvasása…")}}
             else if !model.scanMessage.isEmpty {Text(model.scanMessage).font(.callout).foregroundStyle(StudioPalette.rose)}
             if model.importFilter != "all" {
-                Button(model.importFilter=="video" ? "Most csak videók · Mindkettő engedélyezése":"Most csak képek · Mindkettő engedélyezése"){model.importFilter="all"}
+                Button(model.importFilter=="video" ? "Hozzáadáskor csak videók · Képek engedélyezése":"Hozzáadáskor csak képek · Videók engedélyezése"){model.importFilter="all"}
                     .buttonStyle(.borderless)
             }
             if selection.items.isEmpty {
@@ -185,8 +209,6 @@ struct SourceBoard: View {
                     Text("Mappát is hozzáadhatsz. A kijelölést indítás előtt módosíthatod.").foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:175).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:12))
                  .overlay{RoundedRectangle(cornerRadius:12).strokeBorder(StudioPalette.rose.opacity(0.45),style:StrokeStyle(lineWidth:1,dash:[6,5]))}
-            } else if files.isEmpty {
-                HStack {Text("Nincs ilyen fájl a listában.").foregroundStyle(.secondary);Button("Mindet mutatom"){reveal()}}
             } else {
                 ForEach(names,id:\.self){name in group(name,groups[name] ?? [])}
             }
