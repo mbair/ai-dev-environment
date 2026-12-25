@@ -12,7 +12,19 @@ private final class ChannelForm:ObservableObject {
  @Published var resume=false
  @Published var busy=false; @Published var ready=false; @Published var rights=false
  @Published var declarations=[0,0,0]
- @Published var checks=Array(repeating:false,count:5)
+ @Published var checks=YouTubeReview.empty
+ var review:YouTubeReview?{YouTubeReview(channel:channel,key:key,video:video)}
+ var refreshOnReturn=false
+ func openReview(_ url:URL){
+  guard !busy,review != nil else{return}
+  refreshOnReturn=true
+  if !NSWorkspace.shared.open(url){refreshOnReturn=false;message="Nem sikerült megnyitni a videót."}
+ }
+ func setCheck(_ index:Int,_ value:Bool){
+  guard ready,!busy,let review else{return}
+  checks[index]=value
+  review.save(checks)
+ }
  @Published var metadata=""; @Published var imageData=Data()
  @Published var preview=PublishMetadata("")
  @Published var cover:NSImage?
@@ -40,7 +52,7 @@ private final class ChannelForm:ObservableObject {
    rights=false
   }
   if op=="publish"{
-   guard ready,!checks.contains(false),!video.isEmpty else{return}
+   guard ready,!checks.contains(false),let review,review.load()==checks else{return}
    d["consent"]="public"
    for (i,k) in ["playback","copyright","suitable","ads","midroll"].enumerated(){d[k]=checks[i]}
   }
@@ -66,7 +78,11 @@ private final class ChannelForm:ObservableObject {
     if let id=reply?.channel{self.channel=id;self.name=reply?.name ?? ""}
     if let k=reply?.key{self.key=k}
     if let id=reply?.video{self.video=id}
-    self.ready=reply?.ready==true
+    self.ready=op=="status" && reply?.ready==true && self.review != nil
+    if op=="status" {
+     self.checks=self.ready ? (self.review?.load() ?? YouTubeReview.empty):YouTubeReview.empty
+     if self.ready {self.message="Privát · videó feldolgozva · magyar felirat kész"}
+    }
     if op=="inspect"{self.resume=reply?.resume==true}
     if op=="upload"{
      UploadMonitor.shared.refresh()
@@ -227,11 +243,26 @@ struct ChannelDelivery:View {
    Button{f.run("status",cut,root)}label:{
     Label("YouTube-állapot ellenőrzése",systemImage:"arrow.triangle.2.circlepath")
    }
-   if let url=URL(string:"https://studio.youtube.com/video/"+f.video+"/edit"){
-    Link("Megnyitás a YouTube Studióban ↗",destination:url)
-   }
-   ForEach(0..<5,id:\.self){i in
-    Toggle(["4K lejátszás ellenőrizve","Szerzői jogok rendben","Hirdetőbarát minősítés ellenőrizve","Bevételszerzés ellenőrizve","Köztes hirdetések ellenőrizve"][i],isOn:$f.checks[i])
+   if let review=f.review {
+    HStack {
+     Text("Kézi ellenőrzés").font(.headline)
+     Spacer()
+     Text("\(f.checks.filter{$0}.count) / 5").monospacedDigit()
+    }
+    ForEach(YouTubeReview.labels.indices,id:\.self){i in
+     HStack {
+      Toggle(YouTubeReview.labels[i],isOn:Binding(get:{f.checks[i]},set:{f.setCheck(i,$0)}))
+       .toggleStyle(.checkbox).disabled(!f.ready)
+      Spacer()
+      if [0,1,2].contains(i){
+       Button(i==0 ? "Lejátszó ↗":i==1 ? "Jogok ↗":"Hirdetések ↗"){
+        f.openReview(i==0 ? review.watch:i==1 ? review.claims:review.ads)
+       }.buttonStyle(.borderless).foregroundStyle(rose)
+      }
+     }
+    }
+    Text("Visszatéréskor frissítjük a videó és a felirat állapotát. A pipákat 24 óráig megőrizzük. Ellenőrzés alatt hagyd üresen a bevételszerzést.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+    Link("Videó adatai ↗",destination:URL(string:"https://studio.youtube.com/video/"+review.video+"/edit")!)
    }
    action("Nyilvános közzététel…","paperplane"){f.confirm="publish"}
     .disabled(!f.ready || f.checks.contains(false) || !missing.isEmpty)
@@ -278,6 +309,12 @@ struct ChannelDelivery:View {
     .frame(maxWidth:.infinity).accessibilityElement(children:.contain)
    panel
   }.task{await f.load(cut,summary)}
+   .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in
+    if f.refreshOnReturn && !f.busy && !monitor.active && f.review != nil {
+     f.refreshOnReturn=false
+     f.run("status",cut,root)
+    }
+   }
    .onChange(of:monitor.active){old,new in
     if old && !new,let job=monitor.value,job.day==cut.project.lastPathComponent,job.version==cut.id,!f.busy {
      f.run("account",cut,root)

@@ -1,0 +1,29 @@
+import Foundation
+import CryptoKit
+
+// Local observations only. Never persist an upload or publication decision.
+struct YouTubeReview {
+ static let labels=["4K lejátszás","Szerzői jogok","Hirdetésbarát besorolás","Bevételszerzés bekapcsolva","Köztes hirdetések"]
+ static let empty=Array(repeating:false,count:labels.count)
+ let video:String
+ private let storageKey:String
+ init?(channel:String,key:String,video:String){
+  guard !channel.isEmpty,key.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil,
+        video.utf8.count==11,video.range(of:"^[a-zA-Z0-9_-]{11}$",options:.regularExpression) != nil else{return nil}
+  self.video=video
+  storageKey="privateReview.v1."+Data(SHA256.hash(data:Data((channel+"|"+key+"|"+video).utf8))).base64EncodedString()
+ }
+ var watch:URL {URL(string:"https://www.youtube.com/watch?v="+video)!}
+ var ads:URL {URL(string:"https://studio.youtube.com/video/"+video+"/monetization/ads")!}
+ var claims:URL {URL(string:"https://studio.youtube.com/video/"+video+"/claims")!}
+ func save(_ flags:[Bool],in defaults:UserDefaults = .standard,now:Date=Date()){
+  guard flags.count==Self.labels.count else{return}
+  defaults.set(["time":now.timeIntervalSince1970,"flags":flags],forKey:storageKey)
+ }
+ func load(in defaults:UserDefaults = .standard,now:Date=Date())->[Bool]{
+  guard let d=defaults.dictionary(forKey:storageKey),let stamp=d["time"] as? Double,
+    (0..<86400).contains(now.timeIntervalSince1970-stamp),
+    let flags=d["flags"] as? [Bool],flags.count==Self.labels.count else{return Self.empty}
+  return flags
+ }
+}

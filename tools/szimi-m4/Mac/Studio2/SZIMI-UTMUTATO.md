@@ -64,3 +64,9 @@ Ha két bordó S ikont látsz a Dockon, vidd föléjük a mutatót. A **Szimi St
 
 ### A használati próba célja
 Egy új felvétellel, magyarázat nélkül járd végig a felvételektől az előzetesig. Külön mérjük az aktív kezelési időt, a segítségkéréseket és a félreértéseket. Mondd el saját szavaiddal, melyik fájl van a Macen, mit jelent a privát és mit a nyilvános állapot. Adj 1–5 értékelést és egy konkrét javítási ötletet. Nem kell az éles feltöltést kipróbálnod.
+
+### A privát videó utolsó ellenőrzése
+
+A **Csatorna és csomag ellenőrzése** után a Studio felismeri a korábbi feltöltést. A **Lejátszó** gombbal válaszd ki a 2160p felbontást és indítsd el a videót. A **Jogok** a követeléseket, a **Hirdetések** a kiválasztott videó bevételszerzését nyitja meg. Az önértékelést mindig az adott videó alapján töltsd ki. Várd meg a „Be” állapotot, és nézd meg a köztes hirdetéseket is.
+
+A Studio visszatéréskor frissíti a videó és a magyar felirat állapotát. Az öt kézi ellenőrzés az utolsó módosítástól 24 óráig marad meg azonos csatorna, csomag és videó esetén. Ha bármit módosítasz a YouTube-on, ismét ellenőrizd az érintett pontokat. Az 5/5 önmagában nem teszi nyilvánossá a videót.

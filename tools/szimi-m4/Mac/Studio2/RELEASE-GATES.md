@@ -330,3 +330,7 @@ A 00a9ed3 forrásból készült 20261224221314 arm64 kiadás telepítése a Find
 - A videó és a magyar felirat állapotát legfeljebb 24 alkalommal, ritkuló ütemben olvassa vissza. A feldolgozott állapot önmagában nem igazolja a 4K-t vagy a bevételszerzést. Ezek és a jogok, minősítés, köztes hirdetések a konkrét videó YouTube Studio-oldalán ellenőrizendők.
 - A Google 2026. november 2-i változása megszüntette az általános privát korlátozást. A program minden esetben explicit private értéket küld. https://developers.google.com/youtube/data/revision_history
 - Nyitott az éles átvitel, a valódi hálózatkimaradás, a gép újraindítása, a futás közbeni Dock-jelzés és az engedélyezett értesítés próbája. Nem történt feltöltés vagy publikálás.
+
+### G8 · Privát videó utóellenőrzése
+
+A 20261225072127 kiadás Macen telepítve. Az offline tesztek között a YouTubeReview külön ellenőrzi a csatorna, csomag, videóazonosító és a lejárat szerinti elkülönítést. Az állapotfrissítés után a privát videó és a magyar felirat ellenőrzése sikerült, a kézi eredmények megmaradtak. A közvetlen hivatkozások megnyitása után az alkalmazás újbóli aktiválása csak olvasó állapotlekérést kér. Az alkalmazás nem következtet a 4K elérhetőségére vagy a hirdetési állapotra az általános feldolgozási státuszból. A nyilvános jóváhagyás nincs tárolva. Publikálási teszt nem történt.

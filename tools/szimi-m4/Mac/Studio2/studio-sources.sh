@@ -28,6 +28,7 @@ studio_sources=(
   Mac/Studio2/EditMetadata.swift
   Mac/Studio2/MetadataEditor.swift
   Mac/Studio2/PublishPreview.swift
+  Mac/Studio2/YouTubeReview.swift
   Mac/Studio2/ChannelDelivery.swift
   Mac/Studio2/DeliverySimulation.swift
   Mac/Scenes.swift

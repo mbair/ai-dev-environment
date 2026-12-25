@@ -57,8 +57,9 @@ swiftc -target arm64-apple-macos14.0 -swift-version 5 -parse-as-library -module-
 # A silent local test pattern exercises AVFoundation without access to user footage.
 .local/bin/ffmpeg -nostdin -loglevel error -n -f lavfi -i color=gray:size=64x64:r=30:duration=6 -an -c:v libx264 -pix_fmt yuv420p "$scene_tmp/chart.mp4"
 "$scene_tmp/cut-test" "$scene_tmp/chart.mp4"
-for suite in studio-preferences studio-options studio-health media-filter source-selection source-draft legacy-previews; do
+for suite in youtube-review studio-preferences studio-options studio-health media-filter source-selection source-draft legacy-previews; do
   case "$suite" in
+    youtube-review) sources=(YouTubeReview) ;;
     studio-preferences) sources=(StudioPreferences) ;;
     studio-options) sources=(StudioPreferences StudioOptions) ;;
     studio-health) sources=(StudioHealth) ;;
