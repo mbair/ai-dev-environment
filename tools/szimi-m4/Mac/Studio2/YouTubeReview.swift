@@ -27,3 +27,14 @@ struct YouTubeReview {
   return flags
  }
 }
+
+struct ReleaseDelay:Identifiable {
+ let id=UUID()
+ let key,video:String
+ let when:Int?
+ let start:TimeInterval
+ func remaining(_ now:TimeInterval)->Int { max(0,30-Int(max(0,now-start))) }
+ func valid(_ now:TimeInterval,key:String,video:String)->Bool {
+  now-start >= 30 && now-start < 32 && self.key==key && self.video==video && !video.isEmpty
+ }
+}

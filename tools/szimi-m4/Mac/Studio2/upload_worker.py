@@ -20,14 +20,37 @@ def atomic(path,data):
     try:os.fsync(fd)
     finally:os.close(fd)
 
+class Stopped(Exception):pass
+
+def command(snapshot):
+    token=snapshot.get('transferID')
+    if not token:return 'run'
+    try:
+        data=json.loads((yt.home/'transfer-control.json').read_text())
+    except FileNotFoundError:return 'run'
+    if data['transferID']!=token:return 'run'
+    yt.require(data['command'] in ('pause','run','stop'),'Érvénytelen vezérlés.')
+    return data['command']
+
 class Progress:
     def __init__(self,d):
         self.base=dict(day=d['day'],version=d['version'],key=d['key'])
+        if d.get('transferID'):self.base['transferID']=d['transferID']
         self.start=None
         self.sent=self.total=self.speed=0
     def report(self,phase,message,active=True):
         atomic(yt.home/'transfer.json',dict(self.base,phase=phase,message=message,active=active,
             sent=self.sent,total=self.total,speed=self.speed,updated=time.time()))
+    def checkpoint(self,phase,message):
+        action=command(self.base)
+        if action=='pause':
+            self.start=None;self.speed=0
+            self.report('paused','Szüneteltetve · a már átvitt adatok megmaradnak')
+            while action=='pause':
+                time.sleep(.4)
+                action=command(self.base)
+            if action=='run':self.report(phase,message)
+        if action=='stop':raise Stopped()
     def transfer(self,req,state,store,video):
         self.total=video.stat().st_size
         uri=state.get('studioSession')
@@ -38,6 +61,7 @@ class Progress:
         self.report('video','Videó feltöltése privátként')
         failures=0
         while True:
+            if req.resumable_uri:self.checkpoint('video','Videó feltöltése privátként')
             try:
                 status,result=req.next_chunk(num_retries=2)
             except (OSError,yt.HttpError) as exc:
@@ -49,7 +73,11 @@ class Progress:
                 delay=min(60,2**(failures+1));failures+=1
                 self.speed=0;self.start=None
                 self.report('retry',f'Kapcsolat megszakadt · újrapróbálás {delay} mp múlva')
-                time.sleep(delay)
+                if 'transferID' in self.base:
+                    for _ in range(delay):
+                        self.checkpoint('retry','Újrapróbálásra várunk')
+                        time.sleep(1)
+                else:time.sleep(delay)
                 continue
             if result is not None:
                 yt.require(isinstance(result.get('id'),str) and result['id'].strip(),'Bizonytalan videóazonosító.')
@@ -86,6 +114,8 @@ def enqueue(d):
             current=json.loads((yt.home/'transfer.json').read_text())
             yt.require(current.get('active') is True and current.get('key')==d['key'],'A feladat már lezárult.')
         atomic(yt.home/'transfer-consent.json',{k:d[k] for k in ('day','version','key','channel','imageHash','action','consent','rights','kids','paid','synthetic')})
+        import uuid
+        d=dict(d,transferID=uuid.uuid4().hex)
         progress=Progress(d)
         progress.report('check','Fájlok és csatorna ellenőrzése')
         try:
@@ -123,6 +153,8 @@ def work(d,fd,run):
                 p.report('done','Privát videó és magyar felirat kész. Ellenőrizd a 4K-t és a hirdetéseket.',False)
                 return
         p.report('pending','A privát csomag átment. Frissítsd a YouTube-állapotot később.',False)
+    except Stopped:
+        p.report('stopped','Feltöltés leállítva. Nincs automatikus folytatás. A már elküldött anyag privát marad.',False)
     except yt.Problem as exc:p.report('error',str(exc),False)
     except Exception:
         p.report('error','Megszakadt az ellenőrzés vagy az átvitel. Ellenőrizd újra a csomagot a folytatáshoz.',False)
@@ -133,6 +165,7 @@ def recover(metadata,receipt):
     if not status.is_file():return
     snap=json.loads(status.read_text())
     if snap.get('active') is not True or snap.get('phase') not in ('video','retry','check'):return
+    if command(snap)!='run':return
     if not 0<=time.time()-snap['updated']<86400:return
     d=json.loads((yt.home/'transfer-consent.json').read_text())
     validate(d)

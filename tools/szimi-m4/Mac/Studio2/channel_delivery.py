@@ -99,7 +99,7 @@ import upload_worker as worker
 
 def perform(d,progress=None):
     op=d['action']
-    require(op in ('account','inspect','upload','status','publish'),'Ismeretlen művelet.')
+    require(op in ('account','inspect','upload','status','publish','schedule','retract'),'Ismeretlen művelet.')
     if op=='account':
         _,channel,name=yt.account()
         return dict(channel=channel,name=name,message='Google-kapcsolat ellenőrizve.')
@@ -177,16 +177,20 @@ def perform(d,progress=None):
     vid=state.get('id')
     require(vid and state.get('caption') and state.get('thumbnail') and state.get('studioKey')==key,'Még nincs teljes Studio 2 feltöltés ehhez a csomaghoz.')
     data.update(channel=ch,action=op,studioKey=key,video=vid,studioCaption=state['caption'])
-    if op=='publish':
-        require(d.get('consent')=='public' and d.get('video')==vid and all(d.get(k) is True for k in ('playback','copyright','suitable','ads','midroll')),'Hiányos közzétételi ellenőrzés.')
+    if op=='retract':
+        require(d.get('consent')=='private-again' and d.get('video')==vid,'A visszavonáshoz erősítsd meg a videót.')
+        data.update(confirmedID=vid,privateAgain=True)
+    if op in ('publish','schedule'):
+        require(d.get('consent')==('scheduled' if op=='schedule' else 'public') and d.get('video')==vid and all(d.get(k) is True for k in ('playback','copyright','suitable','ads','midroll')),'Hiányos közzétételi ellenőrzés.')
         data.update(confirmedID=vid,approved=True)
+        if op=='schedule':data['when']=d.get('when')
     # Legacy main acquires the shared lock and rechecks the account and remote video.
     message=yt.main(data)
-    return dict(video=vid,ready=message==f'{vid} • private • processed • magyar felirat kész',message=message)
+    return dict(video=vid,visibility=data.get("remoteVisibility"),scheduled=data.get("remoteDate"),ready=message==f'{vid} • private • processed • magyar felirat kész',message=message)
 
 def run(d,progress=None):
     os.umask(0o077)
-    if d['action'] in ('status','publish','inspect'):return perform(d)
+    if d['action'] in ('status','publish','schedule','retract','inspect'):return perform(d)
     yt.home.mkdir(parents=True,exist_ok=True)
     with (yt.home/'lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

@@ -5,9 +5,18 @@ import Combine
 private struct ChannelReply:Decodable {
  let message:String
  let resume:Bool?
+ let visibility:String?,scheduled:String?
  let channel:String?,name:String?,key:String?,video:String?,ready:Bool?
 }
 private final class ChannelForm:ObservableObject {
+ @Published var timed=false
+ @Published var date=Date().addingTimeInterval(3600)
+ @Published var ticket:ReleaseDelay?
+ @Published var seconds=30
+ @Published var stopID=""
+ @Published var controlNote=""
+ @Published var visibility=""; @Published var scheduled=""
+ var withdrawable:Bool{!scheduled.isEmpty || ["public","unlisted"].contains(visibility)}
  @Published var channel=""; @Published var name=""; @Published var key=""; @Published var video=""; @Published var message=""; @Published var confirm=""
  @Published var resume=false
  @Published var busy=false; @Published var ready=false; @Published var rights=false
@@ -40,7 +49,7 @@ private final class ChannelForm:ObservableObject {
   cover=NSImage(data:data)
   loadingImage=false
  }
- func run(_ op:String,_ c:LegacyCut,_ root:URL){
+ func run(_ op:String,_ c:LegacyCut,_ root:URL,when:Int?=nil){
   guard !busy else{return}
   var d:[String:Any]=["action":op,"day":c.project.lastPathComponent,"version":c.id,"channel":channel,"metadata":metadata,"imageHash":SHA256.hash(data:imageData).map{String(format:"%02x",$0)}.joined(),"key":key,"video":video]
   if op=="account"{resume=false;channel="";name="";video="";key="";checks=Array(repeating:false,count:5);rights=false;declarations=[0,0,0]}
@@ -51,9 +60,15 @@ private final class ChannelForm:ObservableObject {
    for (i,k) in ["kids","paid","synthetic"].enumerated(){d[k]=declarations[i]==1}
    rights=false
   }
-  if op=="publish"{
+  if ["account","inspect","status"].contains(op){visibility="";scheduled=""}
+  if op=="retract"{
+   guard withdrawable,!video.isEmpty else{return}
+   d["consent"]="private-again"
+  }
+  if op=="publish" || op=="schedule"{
    guard ready,!checks.contains(false),let review,review.load()==checks else{return}
-   d["consent"]="public"
+   d["consent"]=op=="publish" ? "public":"scheduled"
+   if op=="schedule"{guard let when else{return};d["when"]=when}
    for (i,k) in ["playback","copyright","suitable","ads","midroll"].enumerated(){d[k]=checks[i]}
   }
   guard let payload=try? JSONSerialization.data(withJSONObject:d) else{return}
@@ -80,6 +95,8 @@ private final class ChannelForm:ObservableObject {
     if let id=reply?.video{self.video=id}
     self.ready=op=="status" && reply?.ready==true && self.review != nil
     if op=="status" {
+     self.visibility=reply?.visibility ?? ""
+     self.scheduled=reply?.scheduled ?? ""
      self.checks=self.ready ? (self.review?.load() ?? YouTubeReview.empty):YouTubeReview.empty
      if self.ready {self.message="Privát · videó feldolgozva · magyar felirat kész"}
     }
@@ -89,7 +106,7 @@ private final class ChannelForm:ObservableObject {
      if !UploadMonitor.shared.active {self.key=""}
     }
     // A check can only lead to a read-only inspection. Neither consent is inferred.
-    if op=="inspect",!self.video.isEmpty,!self.key.isEmpty {
+    if (op=="inspect" || (["publish","schedule","retract"].contains(op) && reply?.video != nil)),!self.video.isEmpty,!self.key.isEmpty {
      self.run("status",c,root)
     }else if op=="account",!self.channel.isEmpty {
      self.run("inspect",c,root)
@@ -238,11 +255,53 @@ struct ChannelDelivery:View {
     .fixedSize(horizontal:false,vertical:true)
   }
  }
+ private var dateLabel:String{f.date.formatted(date:.abbreviated,time:.shortened)+" · "+TimeZone.current.identifier}
+ private func begin(_ later:Bool){
+  guard f.ticket==nil,f.ready,!monitor.active,!f.busy else{return}
+  f.seconds=30
+  f.ticket=ReleaseDelay(key:f.key,video:f.video,when:later ? Int(f.date.timeIntervalSince1970):nil,start:ProcessInfo.processInfo.systemUptime)
+ }
+ @MainActor private func tick() async {
+  guard let t=f.ticket else{return}
+  while !Task.isCancelled,f.ticket?.id==t.id {
+   let now=ProcessInfo.processInfo.systemUptime
+   f.seconds=t.remaining(now)
+   if f.seconds==0 {
+    f.ticket=nil
+    guard t.valid(now,key:f.key,video:f.video),NSApp.isActive,f.ready,!monitor.active,missing.isEmpty else{return}
+    f.run(t.when==nil ? "publish":"schedule",cut,root,when:t.when)
+    return
+   }
+   do {try await Task.sleep(nanoseconds:200_000_000)} catch{return}
+  }
+ }
+ private var dialogTitle:String {
+  let target=f.name+" · v"+String(cut.id)+" · "+f.video
+  switch f.confirm {
+  case "upload":return "Privát feltöltés · "+target
+  case "stop":return "Leállítod a feltöltést? A már átvitt adatokat nem töröljük."
+  case "retract":return "Privát legyen időzítés nélkül? "+target
+  case "schedule":return "Nyilvános lesz ekkor · "+dateLabel+" · "+target
+  default:return "Nyilvános legyen 30 másodperc múlva? "+target
+  }
+ }
+ private func control(_ op:String,_ id:String){
+  guard monitor.active,monitor.value?.transferID==id,!id.isEmpty else{return}
+  do {
+   let url=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Szimi Studio/YouTube/transfer-control.json")
+   try JSONEncoder().encode(["command":op,"transferID":id]).write(to:url,options:.atomic)
+   f.controlNote="Kérés elküldve · a folyamatban lévő rész még befejeződhet."
+  }catch{f.controlNote="A kérés mentése sikertelen. Próbáld újra."}
+ }
  private var remote:some View {
   VStack(alignment:.leading,spacing:13){
    Button{f.run("status",cut,root)}label:{
     Label("YouTube-állapot ellenőrzése",systemImage:"arrow.triangle.2.circlepath")
    }
+   if f.withdrawable {
+    if let target=ISO8601DateFormatter().date(from:f.scheduled){Text("Időzítve · "+target.formatted())}
+    Button(f.scheduled.isEmpty ? "Visszaállítás privátra…":"Időzítés visszavonása…"){f.confirm="retract"}
+   }else{
    if let review=f.review {
     HStack {
      Text("Kézi ellenőrzés").font(.headline)
@@ -264,14 +323,33 @@ struct ChannelDelivery:View {
     Text("Visszatéréskor frissítjük a videó és a felirat állapotát. A pipákat 24 óráig megőrizzük. Ellenőrzés alatt hagyd üresen a bevételszerzést.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
     Link("Videó adatai ↗",destination:URL(string:"https://studio.youtube.com/video/"+review.video+"/edit")!)
    }
-   action("Nyilvános közzététel…","paperplane"){f.confirm="publish"}
+   Toggle("Időzített közzététel",isOn:$f.timed)
+   if f.timed {
+    DatePicker("Közzététel",selection:$f.date,in:Date().addingTimeInterval(120)...,displayedComponents:[.date,.hourAndMinute])
+    Text(TimeZone.current.identifier+" · Legalább 2 perccel későbbi időpontot válassz.").font(.caption)
+   }
+   action(f.timed ? "Időzítés…":"Nyilvános közzététel…","paperplane"){f.confirm=f.timed ? "schedule":"publish"}
+    .disabled(f.timed && f.date.timeIntervalSinceNow<120)
     .disabled(!f.ready || f.checks.contains(false) || !missing.isEmpty)
   }
  }
+ }
  private var panel:some View {
   VStack(alignment:.leading,spacing:16){
-   if monitor.active,let job=monitor.value{
+   if let t=f.ticket {
+    Text(t.when==nil ? "Nyilvános közzététel":"Időzítés elküldése · "+dateLabel).font(.headline)
+    ProgressView(value:Double(f.seconds),total:30)
+    Text(String(f.seconds)+" mp van hátra").monospacedDigit()
+    Button("Mégsem · maradjon privát"){f.ticket=nil}.buttonStyle(.borderedProminent).tint(rose)
+   }else if monitor.active,let job=monitor.value{
     TransferCard(job:job)
+    if let id=job.transferID,["check","video","paused","retry","thumbnail","caption"].contains(job.phase){
+     HStack {
+      Button(job.phase=="paused" ? "Folytatás":"Szünet"){control(job.phase=="paused" ? "run":"pause",id)}
+      Button("Leállítás…"){f.stopID=id;f.confirm="stop"}
+     }
+     Text(f.controlNote).font(.caption).onChange(of:job.phase){_,_ in f.controlNote=""}
+    }
    }else{
    if let job=monitor.value,job.day==cut.project.lastPathComponent,job.version==cut.id,
       (f.key.isEmpty || f.key==job.key),f.video.isEmpty {
@@ -305,7 +383,7 @@ struct ChannelDelivery:View {
  }
  var body:some View {
   HStack(alignment:.top,spacing:16){
-   PublishPreview(cut:cut,summary:summary,image:f.cover,metadata:f.preview,width:width-panelWidth-16,canEdit:!f.busy && !monitor.active,edit:edit)
+   PublishPreview(cut:cut,summary:summary,image:f.cover,metadata:f.preview,width:width-panelWidth-16,canEdit:f.ticket==nil && !f.busy && !monitor.active,edit:edit)
     .frame(maxWidth:.infinity).accessibilityElement(children:.contain)
    panel
   }.task{await f.load(cut,summary)}
@@ -320,9 +398,16 @@ struct ChannelDelivery:View {
      f.run("account",cut,root)
     }
    }
-   .confirmationDialog(f.confirm=="upload" ? "Privát feltöltés ide: "+f.name+" · v"+String(cut.id)+"?" : "Nyilvános legyen? "+f.name+" · "+f.video,isPresented:Binding(get:{!f.confirm.isEmpty},set:{if !$0{f.confirm=""}}),titleVisibility:.visible){
+   .task(id:f.ticket?.id){await tick()}
+   .onDisappear{f.ticket=nil}
+   .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in f.ticket=nil}
+   .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.willSleepNotification)){_ in f.ticket=nil}
+   .confirmationDialog(dialogTitle,isPresented:Binding(get:{!f.confirm.isEmpty},set:{if !$0{f.confirm=""}}),titleVisibility:.visible){
     if f.confirm=="upload"{Button("Feltöltés csak privátként"){f.run("upload",cut,root)}}
-    if f.confirm=="publish"{Button("Nyilvános közzététel",role:.destructive){f.run("publish",cut,root)}}
+    if f.confirm=="publish"{Button("Nyilvános közzététel",role:.destructive){begin(false)}}
+    if f.confirm=="schedule"{Button("Időzítés 30 mp múlva"){begin(true)}}
+    if f.confirm=="retract"{Button("Legyen privát"){f.run("retract",cut,root)}}
+    if f.confirm=="stop"{Button("Feltöltés leállítása",role:.destructive){control("stop",f.stopID)}}
     Button("Mégsem",role:.cancel){}
    }
  }
@@ -331,6 +416,7 @@ struct ChannelDelivery:View {
 import UserNotifications
 
 struct UploadSnapshot:Decodable,Equatable {
+ let transferID:String?
  let day,key,phase,message:String
  let version:Int
  let active:Bool

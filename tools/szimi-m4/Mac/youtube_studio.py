@@ -97,6 +97,12 @@ def preview(p,d):
  require(chapters[-1]+10<=duration,'A fejezetek túlnyúlnak az előzetesen.')
  count=validate_srt(base.with_suffix('.hu.srt'),duration)
  return f'Előzetes • {duration:.1f} mp • {len(chapters)} fejezet • {count} feliratblokk. A szöveg és az időzítések formátuma rendben.'
+def future_date(value):
+ from datetime import datetime,timezone
+ import time
+ require(type(value) is int and time.time()+60<value<253402300799,'Az időpont legalább egy perccel későbbi legyen.')
+ return datetime.fromtimestamp(value,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
 def deliver(api,store,state,d,files,progress=None):
  video,srt,img,snippet=files
  body=dict(snippet=snippet,status=dict(privacyStatus='private',selfDeclaredMadeForKids=d['kids'],containsSyntheticMedia=d['synthetic'],license='youtube'),paidProductPlacementDetails={'hasPaidProductPlacement':d['paid']})
@@ -104,6 +110,7 @@ def deliver(api,store,state,d,files,progress=None):
  require(state.get('signature',signature)==signature,'Megváltozott a csomag. Ellenőrizd a korábbi feltöltést.')
  if not state.get('id'):
   require(not state.get('started') or (progress is not None and state.get('studioSession')),'A korábbi feltöltés eredménye bizonytalan. Ellenőrizd a csatornát az ismétlés előtt.')
+  if progress:progress.checkpoint("check","Feltöltés előkészítése")
   req=api.videos().insert(part='snippet,status,paidProductPlacementDetails',body=body,media_body=MediaFileUpload(str(video),mimetype='video/mp4',chunksize=8388608,resumable=True))
   state.update(started=True,signature=signature);write(store,state)
   result=None
@@ -114,11 +121,11 @@ def deliver(api,store,state,d,files,progress=None):
   state['id']=result['id'];write(store,state)
  vid=state['id']
  if not state.get('thumbnail'):
-  if progress:progress.report("thumbnail","Indexkép feltöltése")
+  if progress:progress.checkpoint("thumbnail","Indexkép feltöltése");progress.report("thumbnail","Indexkép feltöltése")
   api.thumbnails().set(videoId=vid,media_body=MediaFileUpload(str(img))).execute(num_retries=3)
   state['thumbnail']=True;write(store,state)
  if not state.get('caption'):
-  if progress:progress.report("caption","Magyar felirat feltöltése")
+  if progress:progress.checkpoint("caption","Magyar felirat feltöltése");progress.report("caption","Magyar felirat feltöltése")
   track=api.captions().insert(part='snippet',body={'snippet':dict(videoId=vid,language='hu',name='Magyar',isDraft=False)},media_body=MediaFileUpload(str(srt),mimetype='application/octet-stream')).execute()
   state['caption']=track['id'];write(store,state)
  return vid
@@ -149,12 +156,13 @@ def locked_action(d,p,op):
           and state.get('caption')==d.get('studioCaption'),'Eltérő Studio 2 csomag, videó vagy felirat.')
   attempted='studioPublishAttempt' in state
   warning='A közzétételt már elindítottad. Ellenőrizd a láthatóságot a YouTube Studióban. Az ismétlés letiltva.'
-  if op=='publish':require(not attempted,warning)
+  if op in ('publish','schedule'):require(not attempted,warning)
  if op=='upload':
   require(d.get('approved') is True and all(type(d.get(k))==bool for k in ['kids','paid','synthetic']),'Ellenőrizd a nyilatkozatokat.')
   vid=deliver(api,store,state,d,check(p,d))
   return 'Feltöltve • '+vid+' • Ellenőrizd a feldolgozást.'
- require(op in ['status','publish'] and state.get('caption'),'Még nincs teljes feltöltés.')
+ if op in ('retract','schedule'):require('studioKey' in d and d.get('confirmedID')==state.get('id'),'Hiányzó Studio-azonosító.')
+ require(op in ['status','publish','schedule','retract'] and state.get('caption'),'Még nincs teljes feltöltés.')
  vid=state['id']
  items=api.videos().list(part='snippet,status',id=vid).execute()['items']
  require(len(items)==1,'A videó nem található a csatornán.')
@@ -162,7 +170,20 @@ def locked_action(d,p,op):
  require(item['snippet']['channelId']==ch,'Eltérő csatorna.')
  if 'studioKey' in d:
   require(item.get('id')==vid,'A YouTube másik videót adott vissza.')
-  if op=='status' and attempted and item['status'].get('privacyStatus')!='public':return warning
+  current=item['status']
+  d['remoteVisibility']=current.get('privacyStatus')
+  d['remoteDate']=current.get('publishAt')
+  if op=='retract':
+   require(d.get('privateAgain') is True and (current.get('privacyStatus') in ('public','unlisted') or current.get('publishAt')),'Nincs visszavonható közzététel.')
+   fields={k:current[k] for k in ('license','embeddable','publicStatsViewable','selfDeclaredMadeForKids','containsSyntheticMedia') if k in current}
+   api.videos().update(part='status',body={'id':vid,'status':dict(fields,privacyStatus='private')}).execute()
+   after=api.videos().list(part='snippet,status',id=vid).execute()['items']
+   require(len(after)==1 and after[0]['id']==vid and after[0]['snippet']['channelId']==ch and after[0]['status'].get('privacyStatus')=='private' and 'publishAt' not in after[0]['status'],'A visszavonás még nem igazolt. Ellenőrizd a YouTube Studióban.')
+   state.pop('studioPublishAttempt',None)
+   state.pop('studioSchedule',None)
+   write(store,state)
+   return 'Privát · nincs időzítés.'
+  if op=='status' and attempted and not current.get('publishAt') and current.get('privacyStatus')!='public':return warning
  track=api.captions().list(part='snippet',videoId=vid).execute()['items']
  ok=any(x['id']==state['caption'] and x['snippet'].get('language')=='hu' and not x['snippet'].get('isDraft',False) and x['snippet']['status']=='serving' for x in track)
  status=item['status']
@@ -170,7 +191,11 @@ def locked_action(d,p,op):
  if op=='status':return f"{vid} • {status['privacyStatus']} • {status['uploadStatus']} • magyar felirat "+('kész' if ok else 'ellenőrizendő')
  require(d['confirmedID']==vid and d['approved'] and ok and status['uploadStatus']=='processed' and status['privacyStatus']=='private' and 'publishAt' not in status,'Csak ellenőrzött, feldolgozott privát videó tehető közzé.')
  writable={k:status[k] for k in ['license','embeddable','publicStatsViewable','selfDeclaredMadeForKids','containsSyntheticMedia'] if k in status}
- request=api.videos().update(part='status',body={'id':vid,'status':dict(writable,privacyStatus='public')})
+ if op=='schedule':
+  writable.update(privacyStatus='private',publishAt=future_date(d.get('when')))
+  state['studioSchedule']=writable['publishAt']
+ else:writable['privacyStatus']='public'
+ request=api.videos().update(part='status',body={'id':vid,'status':writable})
  if 'studioKey' in d:
   # Under the shared lock, spend the one-time approval before sending the
   # request. A lost response or stale private read must never authorize replay.
@@ -180,7 +205,12 @@ def locked_action(d,p,op):
   fd=os.open(store.parent,os.O_RDONLY|os.O_DIRECTORY)
   try:os.fsync(fd)
   finally:os.close(fd)
+ if op=='schedule':future_date(d['when'])
  result=request.execute()
+ if op=='schedule':
+  from datetime import datetime
+  require(result.get('id')==vid and result['status'].get('privacyStatus')=='private' and result['status'].get('publishAt') and datetime.fromisoformat(result['status']['publishAt'].replace('Z','+00:00')).timestamp()==d['when'],'Az időzítést ellenőrizd a YouTube Studióban.')
+  return 'Időzítve · '+result['status']['publishAt']
  return 'Láthatóság • '+result['status']['privacyStatus']+' • '+vid
 if __name__=='__main__':
  try:print(main(json.load(sys.stdin)))

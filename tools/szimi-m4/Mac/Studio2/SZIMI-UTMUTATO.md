@@ -70,3 +70,11 @@ Egy új felvétellel, magyarázat nélkül járd végig a felvételektől az el�
 A **Csatorna és csomag ellenőrzése** után a Studio felismeri a korábbi feltöltést. A **Lejátszó** gombbal válaszd ki a 2160p felbontást és indítsd el a videót. A **Jogok** a követeléseket, a **Hirdetések** a kiválasztott videó bevételszerzését nyitja meg. Az önértékelést mindig az adott videó alapján töltsd ki. Várd meg a „Be” állapotot, és nézd meg a köztes hirdetéseket is.
 
 A Studio visszatéréskor frissíti a videó és a magyar felirat állapotát. Az öt kézi ellenőrzés az utolsó módosítástól 24 óráig marad meg azonos csatorna, csomag és videó esetén. Ha bármit módosítasz a YouTube-on, ismét ellenőrizd az érintett pontokat. Az 5/5 önmagában nem teszi nyilvánossá a videót.
+
+### Ha meggondolod magad
+
+- A **Közzététel** lapon a **Szünet** az aktuális rész után állítja meg az átvitelt. Várd meg a „Szüneteltetve” jelzést. A **Folytatás** innen viszi tovább.
+- **Leállítás** után nincs automatikus folytatás. A már elküldött adatok megmaradnak. A folyamatban lévő kérés még befejeződhet. A már feltöltött videó privát marad.
+- Az öt ellenőrzés után választhatsz azonnali vagy időzített közzétételt. Időzítéskor a Mac helyi ideje számít. Válassz legalább két perccel későbbi időpontot.
+- A megerősítés után 30 másodpercig választhatod a **Mégsem** gombot. A lap elhagyása vagy másik alkalmazásra váltás is megszakítja a visszaszámlálást.
+- Az időzítés elfogadása után a YouTube intézi a megjelenést. Frissítsd az állapotot, majd válaszd az **Időzítés visszavonása** vagy a **Visszaállítás privátra** gombot. Ellenőrizd a privát állapotot. Korábbi megtekintést vagy értesítést nem lehet visszavonni.

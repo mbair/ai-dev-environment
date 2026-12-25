@@ -334,3 +334,9 @@ A 00a9ed3 forrásból készült 20261224221314 arm64 kiadás telepítése a Find
 ### G8 · Privát videó utóellenőrzése
 
 A 20261225072127 kiadás Macen telepítve. Az offline tesztek között a YouTubeReview külön ellenőrzi a csatorna, csomag, videóazonosító és a lejárat szerinti elkülönítést. Az állapotfrissítés után a privát videó és a magyar felirat ellenőrzése sikerült, a kézi eredmények megmaradtak. A közvetlen hivatkozások megnyitása után az alkalmazás újbóli aktiválása csak olvasó állapotlekérést kér. Az alkalmazás nem következtet a 4K elérhetőségére vagy a hirdetési állapotra az általános feldolgozási státuszból. A nyilvános jóváhagyás nincs tárolva. Publikálási teszt nem történt.
+
+### G8 · megszakítás és láthatóság
+
+A vezérlés egyedi átvitelazonosítóra szól. A szünet és leállítás a kérések határán hat. A visszaszámlálás csak azonos csomagra és videóra érvényes, későn ébredő feladat nem küldhet kérést. Az időzítést UTC-ben ellenőrizzük. A visszavonás után külön lekérdezés igazolja a privát állapotot és az időzítés hiányát. Bizonytalan válasznál tilos automatikusan újraküldeni a közzétételt.
+
+A helyi próbák szimulált YouTube-válaszokat és virtuális órát használnak. A tényleges láthatóságváltás és a megszakított hálózati feltöltés külön, erre engedélyezett tesztvideóval igazolható.

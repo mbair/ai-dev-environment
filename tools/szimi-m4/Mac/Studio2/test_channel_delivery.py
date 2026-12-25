@@ -245,6 +245,53 @@ class ChannelDelivery(unittest.TestCase):
   self.status.pop('publishAt')
   c.run(d)
   self.api.videos().update.assert_called_once()
+ def test_control(self):
+  w=c.worker
+  w.yt.home.mkdir(parents=True,exist_ok=True)
+  p=w.Progress(dict(self.d,transferID='abc'))
+  def send(action,token='abc'):
+   w.atomic(w.yt.home/'transfer-control.json',dict(transferID=token,command=action))
+  send('stop','old')
+  p.checkpoint('video','ok')
+  send('pause')
+  def resume(_):
+   self.assertEqual(json.loads((w.yt.home/'transfer.json').read_text())['phase'],'paused')
+   send('run')
+  with patch.object(w.time,'sleep',resume):p.checkpoint('video','ok')
+  self.assertEqual(json.loads((w.yt.home/'transfer.json').read_text())['phase'],'video')
+  send('stop')
+  with self.assertRaises(w.Stopped):p.checkpoint('video','ok')
+ def test_release_controls(self):
+  import time
+  c.run(self.d)
+  schedule=dict(self.public_request(),action='schedule',consent='scheduled',when=int(time.time())+3600)
+  undo=dict(self.d,action='retract',video='abc',consent='private-again')
+  for bad in (dict(schedule,when=1),dict(schedule,ads=False),dict(schedule,consent='public'),undo):
+   with self.assertRaises(c.yt.Problem):c.run(bad)
+  update=self.api.videos().update
+  update.assert_not_called()
+  def apply():
+   body=update.call_args.kwargs['body']
+   self.status.pop('publishAt',None)
+   self.status.update(body['status'])
+   return body
+  update.return_value.execute.side_effect=apply
+  c.run(schedule)
+  status=c.run(dict(self.d,action='status'))
+  self.assertEqual(status['scheduled'],c.yt.future_date(schedule['when']))
+  self.assertFalse(status['ready'])
+  self.assertEqual(status['visibility'],'private')
+  for bad in (schedule,dict(undo,video='other'),dict(undo,consent='public')):
+   with self.assertRaises(c.yt.Problem):c.run(bad)
+  update.assert_called_once()
+  c.run(undo)
+  self.assertNotIn('publishAt',self.status)
+  self.status['privacyStatus']='public'
+  update.return_value.execute.side_effect=lambda:None
+  with self.assertRaises(c.yt.Problem):c.run(undo)
+  update.return_value.execute.side_effect=apply
+  c.run(undo)
+  self.assertEqual(self.status['privacyStatus'],'private')
  def public_request(self):
   return dict(self.d,action='publish',video='abc',consent='public',ads=True,midroll=True,copyright=True,suitable=True,playback=True)
  def test_ambiguous_publish_is_not_replayed_after_stale_private_status(self):
