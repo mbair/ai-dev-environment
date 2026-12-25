@@ -118,6 +118,7 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  @Published var workerBusy=false
  @Published var error=""
  @Published var newTitle=""
+ @Published var managing=false
  @Published var creating=false
  @Published var deviceSession:DeviceSession?
  @Published var reviewingReceipts=false
@@ -918,7 +919,8 @@ struct StudioView:View {
      Text("Beauty by Szimi").font(.system(size:20,weight:.bold,design:.serif)).foregroundStyle(brand)
     }.fixedSize(horizontal:true,vertical:false)
     Spacer()
-    Menu{ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
+    Button{m.managing=true}label:{Label("Projektek",systemImage:"folder.badge.gearshape")}.help("Projektek és tárhely kezelése").disabled(m.isWorking)
+    Menu{Button("Projektek kezelése…"){m.managing=true};Divider();ForEach(m.projects){p in Button(p.title){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(p.lastPathComponent+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új videó…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)
     Button{m.creating=true}label:{Label("Új videó",systemImage:"plus")}.disabled(m.busy)
     Button{m.showHelp=true}label:{Image(systemName:"questionmark.circle").accessibilityLabel("Segítség ehhez a lépéshez")}.help("Segítség ehhez a lépéshez").popover(isPresented:$m.showHelp){VStack(alignment:.leading,spacing:8){Text(m.stage.title).font(.headline);Text(stageHelp).fixedSize(horizontal:false,vertical:true)}.padding(16).frame(width:310)}
     Button{m.openSettings()}label:{Image(systemName:"gearshape").accessibilityLabel("Beállítások")}.help("Beállítások (⌘,)").accessibilityIdentifier("studio-settings")
@@ -970,6 +972,8 @@ struct StudioView:View {
    .onChange(of:m.stage){_,stage in if stage != .review{m.player.pause()};if stage != .processing{m.auditionPlayer.pause()}}
 
    .confirmationDialog("Elkészíted a kijelölt változat 4K-próbáját?",isPresented:$m.trialApproval,titleVisibility:.visible){Button("Jóváhagyom · rövid 4K-próba"){m.approveExportTrial()};Button("Mégsem",role:.cancel){}}message:{Text("A megtekintett változathoz tartozó eredeti képből és hangból, a magyar felirattal. Ez teszt, nem végleges arculatos videó, nem tölthető fel.") }
+   .sheet(isPresented:$m.managing){ProjectShelf(studio:m,root:root,base:base)}
+   .onReceive(NotificationCenter.default.publisher(for:Notification.Name("Studio2.finishProject"))){_ in m.managing=true}
    .sheet(item:$m.cutRequest){request in
     CutReview(request:request,commit:{lo,hi in m.applyExclusion(request,lo,hi)},cancel:{m.cutRequest=nil})
    }

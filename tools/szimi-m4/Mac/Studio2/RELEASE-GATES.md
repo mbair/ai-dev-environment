@@ -340,3 +340,9 @@ A 20261225072127 kiadás Macen telepítve. Az offline tesztek között a YouTube
 A vezérlés egyedi átvitelazonosítóra szól. A szünet és leállítás a kérések határán hat. A visszaszámlálás csak azonos csomagra és videóra érvényes, későn ébredő feladat nem küldhet kérést. Az időzítést UTC-ben ellenőrizzük. A visszavonás után külön lekérdezés igazolja a privát állapotot és az időzítés hiányát. Bizonytalan válasznál tilos automatikusan újraküldeni a közzétételt.
 
 A helyi próbák szimulált YouTube-válaszokat és virtuális órát használnak. A tényleges láthatóságváltás és a megszakított hálózati feltöltés külön, erre engedélyezett tesztvideóval igazolható.
+
+### G10 · Projekt- és tárhelykezelés
+
+A project_storage.py a Studio konfigurációjából kapott helyi mappákat használja. Az alkalmazás csak azonosítóval és ellenőrzött pillanatképpel indíthat műveletet. A takarítás kizárólag kijelölt gyorsítótárakra és benchmark mappákra vonatkozik. A projekt lezárása külön megerősítést, a feltöltési bizonylattal egyező csomagot, azonos csatornát és feldolgozott nyilvános videót igényel. A YouTube-hozzáférés csak olvasás. Nincs automatikus törlés, nincs Kuka-ürítés.
+
+A test_project_storage.py elkülönített könyvtárakkal, helyettesített YouTube-válaszokkal és teszt-Kukával fut a verify-studio.sh részeként. A működő NAS külön vizsgálható a NAS-próba gombbal. A teljes folyamat próbájához kizárólag kijelölt tesztprojektet használj. A tényleges másolás és a Kuka-hozzáférés külön ellenőrzendő az adott Macen.

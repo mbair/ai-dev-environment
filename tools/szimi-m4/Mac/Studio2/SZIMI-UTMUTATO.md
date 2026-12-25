@@ -84,3 +84,19 @@ A Studio visszatéréskor frissíti a videó és a magyar felirat állapotát. A
 A fejléc alatti sáv jelzi, amikor az adatátvitel véget ért. A szöveg külön mutatja, ha a YouTube még dolgozik, és ha már elkészült a videó és a magyar felirat. A **Rendben** gomb csak a jelzést zárja be. A legutóbbi eredményt újraindítás után is látod, ha még nem zártad be. A Dockon a pipa sikert, a felkiáltójel ellenőrizendő állapotot jelez.
 
 A futó Studio macOS-értesítést is kérhet. Engedélyezd a Rendszerbeállítások → Értesítések → Szimi Studio 2 alatt. A Studio teljes bezárása után az eredmény a következő megnyitáskor jelenik meg. A 4K lejátszás és a bevételszerzés külön ellenőrzést igényel.
+
+## Projektek és tárhely
+
+Kattints a fejléc **Projektek** gombjára. Keress név vagy dátum szerint, majd jelöld ki a projektet. A dátum és a becsült fájlméret segít az azonosításban. A méret a projekt saját fájljaira vonatkozik. A közös programkönyvtárakat nem számítjuk bele, az azonos helyi fájlra mutató több név egyszer számít. Az APFS megosztott blokkjai miatt a ténylegesen felszabaduló hely eltérhet.
+
+- **Gyors takarítás** csak a felsorolt sebességpróbákat és a 4K gyorsítótárat helyezi át a Kukába. A teljes Munka mappában szerkesztési adatok is vannak, ezért azt megőrizzük.
+- **Teljes NAS-másolat** esetén az eredeti helyben marad. Csatlakozás után kattints a Frissítésre. A NAS-próba csak egy ideiglenes próbafájlt ír és olvas vissza. A másolatokat a Szimi megosztás Studio/Archivum mappájában találod. A .partial végű mappa befejezetlen. Ne hagyatkozz rá biztonsági mentésként.
+- **Projekt lezárása** előtt kattints a YouTube ellenőrzésére. A Studio a legfrissebb végleges Haul-csomag egyezését és a nyilvános videót vizsgálja. A privát, időzített és nem igazolt videók lezárása zárolt. A helyi tesztprojekteknél másolatot készíthetsz és gyorsítótárat takaríthatsz.
+- A Haul-videóknál megtarthatod csak a helyi adatlapot, képet, feliratot és YouTube-linket, vagy a NAS-ra is menthetsz végleges csomagot vagy teljes projektet. Megbízásnál válaszd a **Megbízás** lehetőséget. Ekkor és a YouTube által jelzett fizetett promóciónál teljes archívum szükséges. A lezárt adatlap a Projektek között marad.
+- A lezárás minden helyi változatot és a nyersanyagokat is a Kukába helyezi. A szabad hely csak a Kuka ürítésekor nő. A Studio sosem üríti a Kukát. Visszaállításhoz a dátumos Szimi mappát mozgasd vissza a Videok mappába az eredeti dátummal, meglévő projekt felülírása nélkül.
+
+Az archívum a projektmappára és a jelenlegi adatlapra terjed ki. A telepíthető node_modules függőségek, a közös arculati könyvtárak, a külső eredetik és a hitelesítési adatok külön maradnak. Nagy projektnél a másolás és a visszaellenőrzés idejére tartsd elérhetően a NAS-t.
+
+### Felesleges helyi projekt eltávolítása
+
+A **Projektek** ablakban jelöld ki a helyi próbaprojektet. Válaszd a **Projekt áthelyezése a Kukába…** gombot. Ellenőrizd a nevet, dátumot, méretet és mappaazonosítót, majd válaszd a **Kukába helyezés** lehetőséget. A **Mégsem** mindent változatlanul hagy. A projektbe másolt felvételek is a Kukába kerülnek, a külső eredetik és NAS-másolatok megmaradnak. Ha szükséges, előbb készíts teljes másolatot. A helyi projekt visszaállításakor a Szimi- előtagot és a végén lévő 32 karakteres azonosítót hagyd el, és az eredeti dátum-azonosító nevű mappát helyezd vissza a Tesztprojektek mappába.

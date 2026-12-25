@@ -299,6 +299,9 @@ struct ChannelDelivery:View {
    Button{f.run("status",cut,root)}label:{
     Label("YouTube-állapot ellenőrzése",systemImage:"arrow.triangle.2.circlepath")
    }
+   if f.visibility=="public" {
+    Button("Projekt lezárása…"){NotificationCenter.default.post(name:Notification.Name("Studio2.finishProject"),object:nil)}
+   }
    if f.withdrawable {
     if let target=ISO8601DateFormatter().date(from:f.scheduled){Text("Időzítve · "+target.formatted())}
     Button(f.scheduled.isEmpty ? "Visszaállítás privátra…":"Időzítés visszavonása…"){f.confirm="retract"}
