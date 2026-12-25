@@ -49,15 +49,17 @@ def cached(folder,key,frames):
     import json
     manifest=folder/"manifest.json"
     try:
-        if manifest.is_symlink():return None
+        if folder.is_symlink() or manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size>16384:return None
         m=json.loads(manifest.read_text())
-        if m["key"]!=key or m["frames"]!=frames:return None
-        file=folder/m["file"]
-        if file.parent!=folder or file.is_symlink() or e.digest(file)!=m["sha256"]:return None
+        if not isinstance(m,dict) or m["key"]!=key or type(m["frames"]) is not int or m["frames"]!=frames:return None
+        name=m["file"]
+        if not isinstance(name,str) or not name.endswith(".mp4") or Path(name).name!=name:return None
+        file=folder/name
+        if file.parent!=folder or file.is_symlink() or not file.is_file() or e.digest(file)!=m["sha256"]:return None
         frame_info(file,frames)
         packet_grid(file,frames,strict=False)
         return file
-    except (OSError,ValueError,KeyError,StopIteration,TypeError,subprocess.CalledProcessError):return None
+    except (OSError,ValueError,KeyError,StopIteration,TypeError,RecursionError,OverflowError,subprocess.CalledProcessError):return None
 
 def render_chunk(p,source,source_hash,a,b,n,ratio=1.,offset=0.,*,check_inputs=None):
     from picture_timeline import mapped_seconds,video_filter

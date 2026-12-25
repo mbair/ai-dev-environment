@@ -308,3 +308,10 @@ A 00a9ed3 forrásból készült 20261224221314 arm64 kiadás telepítése a Find
 - A csatorna és a v5 helyi csomag ellenőrzése sikerült. A három nyilatkozat megválaszolatlan maradt, a feltöltés letiltva. Sem feltöltés, sem publikálás, sem hirdetési állapot igazolása nem történt.
 - A közvetlenül korlátozott folyamatban a VideoToolbox munkamenet nem indult el (−12903). A telepített alkalmazás saját háttérfolyamata elkülönített 4K tesztprojektben, szoftveres visszaesés nélkül 7,622 másodperc alatt 300 képkockát állított elő (39,36 kép/s). Független visszaolvasás igazolta a HEVC, 3840 × 2160, 60/1, 5,000 s, 300 kép értékeket és a fájl lenyomatát. Ez a mérés nem teljes epizódra vonatkozik.
 - A Dock helyes Studio 2 hivatkozása mellett a régi ikon is rögzített. A Dock elérése időtúllépést adott. A közvetlen Dock-indítás, fizikai telefon és SD-kártya, új G9 I tesztanyag és Szimi használati próbája továbbra is nyitott.
+
+### G7 és G9 F · Sérült 4K-gyorsítótár, 2026-12-25
+
+- A folytatás csak normál fájlt olvas. A túlméretes, hibás szerkezetű vagy túl mély JSON-leíró, idegen fájlútvonal és névvel ellátott cső esetén az adott szakaszt újra kell készíteni. A régi videórészlet megmarad.
+- Macen három valódi HEVC-szakasz elkülönített másolatán (300, 54 és 190 kép) mindhárom ellenőrzés sikerült. A második leíró sérülése után csak a második ellenőrzés utasította el a szakaszt.
+- A helyreállítás automatikus tesztjében szimulált kódolóval egyetlen új szakasz készült, a következő menet már mindhármat újrahasználta. A natív megszakítás utáni újrakódolás külön próba marad.
+- A régi Studio biztonsági tartalék. A Dockon csak a Studio 2 maradjon rögzítve. Az ellenőrzéshez futtasd a verify_dock.py programot a fejlesztői archívumok könyvtárával. A két alkalmazás aláírása érvényes, a régi ikon levétele továbbra is nyitott.

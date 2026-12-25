@@ -65,6 +65,48 @@ class ExportTrial(unittest.TestCase):
     self.assertEqual(m.cached(folder,"a",3),f)
     self.assertIsNone(m.cached(folder,"b",3));self.assertIsNone(m.cached(folder,"a",2))
     f.write_bytes(b"same");self.assertIsNone(m.cached(folder,"a",3))
+ def test_only_broken_middle_chunk_is_rebuilt_then_reused(self):
+  encoded=[]
+  def simulate(args,**kw):
+   if "-frames:v" in args:
+    encoded.append(args[-1])
+    args[-1].write_bytes(b"simulated")
+  with tempfile.TemporaryDirectory() as d,patch.object(e,"command",side_effect=simulate),patch.object(m,"frame_info"),patch.object(m,"packet_grid"):
+   def run():
+    return [m.render_chunk(Path(d),Path("input.mov"),"source",a,a+5000,300,check_inputs=lambda:None) for a in (0,5000,10000)]
+   initial=run()
+   self.assertEqual(len(encoded),3)
+   middle=initial[1][0]
+   (middle.parent/"manifest.json").write_text("["*1500+"]"*1500)
+   repaired=run()
+   self.assertEqual([hit for _,hit in repaired],[True,False,True])
+   self.assertEqual(len(encoded),4)
+   self.assertNotEqual(middle,repaired[1][0])
+   self.assertEqual(middle.read_bytes(),b"simulated")
+   self.assertEqual(run(),[(file,True) for file,_ in repaired])
+   self.assertEqual(len(encoded),4)
+ def test_damaged_cache_never_reads_special_files(self):
+  import os
+  with tempfile.TemporaryDirectory() as d:
+   folder=Path(d)
+   pipe=folder/"pipe.mp4"
+   os.mkfifo(pipe)
+   manifest=folder/"manifest.json"
+   with patch.object(e,"digest",side_effect=AssertionError("unexpected read")):
+    for name in (pipe.name,str(pipe),"../other.mp4","bad.mp4\x00.mp4",None):
+     e.atomic(manifest,{"key":"a","file":name,"frames":3,"sha256":"x"})
+     self.assertIsNone(m.cached(folder,"a",3))
+    for raw in ("["*1200+"]"*1200," "*17000,"null"):
+     manifest.write_text(raw)
+     self.assertIsNone(m.cached(folder,"a",3))
+   self.assertTrue(pipe.is_fifo())
+ def test_manifest_pipe_is_not_opened(self):
+  import os
+  with tempfile.TemporaryDirectory() as d:
+   folder=Path(d)
+   os.mkfifo(folder/"manifest.json")
+   with patch.object(Path,"read_text",side_effect=AssertionError("unexpected read")):
+    self.assertIsNone(m.cached(folder,"a",3))
  def test_invalid_media_with_matching_hash(self):
   with tempfile.TemporaryDirectory() as d:
    folder=Path(d);f=folder/"bad.mp4";f.write_bytes(b"not media")
