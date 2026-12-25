@@ -196,6 +196,35 @@ def history(folder, clips, duration):
     return sorted(rows, key=lambda x:x["created"], reverse=True), skipped
 
 
+def source_identity(group, prefix, movie, srt, relative, marks, text):
+    """Keep the original folder key across Finder-only metadata changes.
+
+    A new inode, mtime, length, path, or subtitle text still isolates edits.
+    For a ctime-only change compare both files byte-for-byte by digest before
+    following the previous key. Never accept a folder path from the cache.
+    """
+    subkey = e.fingerprint(text)
+    observed = e.fingerprint([relative, marks, subkey])
+    stable = e.fingerprint([prefix, relative, [m[:4] for m in marks], subkey])
+    cache = e.child(group, f".forras-{stable}.json")
+    entry = read_json(cache) if cache.exists() else {}
+    require(isinstance(entry, dict))
+    if entry:
+        require(entry.get("stable") == stable and all(isinstance(entry.get(k), str)
+                and re.fullmatch("[a-f0-9]{64}", entry[k]) for k in ("observed","identity","data")))
+        if entry["observed"] == observed:
+            return entry["identity"]
+    data = e.fingerprint([e.digest(movie), e.digest(srt)])
+    require(marks == [stamp(movie), stamp(srt)], "A videó vagy a felirat megváltozott. Nyisd meg újra a Reelst.")
+    identity = observed
+    if entry and entry["data"] == data:
+        prior = e.child(group, prefix+entry["identity"][:16])
+        if prior.is_dir() and e.child(prior, "reszletek.json").exists():
+            identity = entry["identity"]
+    e.atomic(cache, dict(stable=stable, observed=observed, identity=identity, data=data))
+    return identity
+
+
 def run(base, reference, req, report=None):
     project, version, legacy, action = (req[k] for k in ("project","version","legacy","action"))
     require(type(legacy) is bool and type(version) is int and version > 0 and action in ("load","save","export"))
@@ -208,10 +237,12 @@ def run(base, reference, req, report=None):
         marks = [stamp(movie), stamp(srt)]
         require(marks[1][2] <= 5_000_000)
         text = srt.read_text(encoding="utf-8-sig")
-        identity = e.fingerprint([str(movie.relative_to(root)), marks, e.fingerprint(text)])
         library = subdir(base.resolve().parent, "Reels")
         group = subdir(library, ("Haul-" if legacy else "Studio-")+project)
-        folder = subdir(group, f"v{version}-{'proba' if technical else 'film'}-{identity[:16]}")
+        prefix = f"v{version}-{'proba' if technical else 'film'}-"
+        with e.lock(group):
+            identity = source_identity(group, prefix, movie, srt, str(movie.relative_to(root)), marks, text)
+        folder = subdir(group, prefix+identity[:16])
         stack.enter_context(e.lock(folder))
         db = e.child(folder, "reszletek.json")
         if action != "load":
@@ -239,6 +270,7 @@ def run(base, reference, req, report=None):
                 require(clip and clip["title"].strip(), "Adj címet a kijelölt részletnek.")
                 require(any(a < clip["endMs"] and b > clip["startMs"] for a,b,_ in cues), "Jelölj ki legalább egy feliratos mondatot.")
                 record_export(movie, srt, folder, technical, clip, marks, report)
+            require(marks == [stamp(movie), stamp(srt)], "A forrás megváltozott. Nyisd meg újra a Reelst.")
             state.update(generation=state["generation"]+1, clips=clips)
             e.atomic(db, state)
         exports, skipped = history(folder, state["clips"], duration)

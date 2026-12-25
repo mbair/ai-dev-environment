@@ -286,7 +286,14 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
  let auditionPlayer=AVPlayer()
  @Published private(set) var started=false
  @Published private(set) var startupIssue=false
- private var openingCatalog=false
+ @Published private(set) var waitingForFolder=false
+ @Published private(set) var folderMessage=""
+ private var catalogTicket:Int?
+ private var activeStartupReads=Set<Int>()
+ private var folderPanel:NSOpenPanel?
+ #if STUDIO_SOURCE_TEST
+ var startupDelayForTest:Double=0
+ #endif
  private struct Startup {
   var preferences=StudioPreferences()
   var issue=""
@@ -378,17 +385,70 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
   }
   monitor.follow(paths)
  }
+ func offerFolderHelp(_ ticket:Int){
+  guard !started,catalogTicket==ticket else{return}
+  waitingForFolder=true
+  if activeStartupReads.count>=2 {
+   folderMessage="A Mac még nem válaszolt. Ellenőrizd az engedélykérést és a Fájlok és mappák beállítást."
+  }
+ }
+ func chooseStudioFolder(){
+  guard !started,waitingForFolder || startupIssue,folderPanel==nil,let window=NSApp.keyWindow else{return}
+  let panel=NSOpenPanel()
+  panel.canChooseFiles=false
+  panel.canChooseDirectories=true
+  panel.allowsMultipleSelection=false
+  panel.canCreateDirectories=false
+  panel.resolvesAliases=false
+  panel.title="Meglévő stúdiómappa"
+  panel.prompt="Megnyitás"
+  panel.message="Válaszd a(z) „\(root.lastPathComponent)” mappát. A projektjeid a helyükön maradnak."
+  panel.directoryURL=root.deletingLastPathComponent()
+  folderPanel=panel
+  panel.beginSheetModal(for:window) { [weak self,weak panel] response in
+   guard let self else{return}
+   self.folderPanel=nil
+   guard response == .OK,let url=panel?.url else{return}
+   self.resumeFolder(url)
+  }
+ }
+ func resumeFolder(_ selected:URL) {
+  guard !started,waitingForFolder || startupIssue else{return}
+  guard selected.standardizedFileURL.path==root.standardizedFileURL.path else {
+   folderMessage="Másik mappát választottál. A Studio ezt keresi – \(root.lastPathComponent)."
+   return
+  }
+  guard activeStartupReads.count<2 else {
+   folderMessage="A mappát kiválasztottad. Ha a Mac továbbra sem válaszol, indítsd újra a Studiót."
+   return
+  }
+  // One explicit folder selection may re-open a stalled directory. The old
+  // request cannot overwrite the result of the user's new choice.
+  catalogTicket=nil
+  refresh()
+ }
  func refresh(){
   // The Documents access prompt may suspend open(2) for an unbounded
   // amount of time. Keep the first paint, Quit and window controls live.
-  guard !openingCatalog else{return}
+  guard catalogTicket==nil else{return}
   if started { observeProject() }
-  else {openingCatalog=true;startupIssue=false}
+  else {startupIssue=false;waitingForFolder=false;folderMessage=""}
   lastRead=ProcessInfo.processInfo.systemUptime
   let generation=refreshOrder.begin(), requestedMedia=mediaToken
   let b=base, target=selected, currentCut=cut, priorHaul=haul, opening = !started, folder=legacyURL
+  if opening {
+   catalogTicket=generation
+   activeStartupReads.insert(generation)
+   DispatchQueue.main.asyncAfter(deadline:.now()+8){ [weak self] in self?.offerFolderHelp(generation) }
+  }
   let store=preferenceStore
+  #if STUDIO_SOURCE_TEST
+  let startupDelay=startupDelayForTest
+  #endif
   Task.detached {
+   #if STUDIO_SOURCE_TEST
+   if opening,startupDelay>0 {try? await Task.sleep(nanoseconds:UInt64(startupDelay*1_000_000_000))}
+   #endif
    var launch=Startup()
    let catalog=try? fm.contentsOfDirectory(at:b,includingPropertiesForKeys:[.isSymbolicLinkKey],options:.skipsHiddenFiles)
    if opening {
@@ -411,8 +471,16 @@ enum Stage:Int,CaseIterable {case sources, processing, review, details, publish
    return (rows,dispatchLockHeld(b),Self.readReceipts(active),pairs,Self.listLegacy(),await HaulProgress.read(currentCut,previous:priorHaul),opening ? LegacyPreviews.projects(in:reference):[],versions,launch,catalog != nil)
   }.valueOnMain { [weak self] result in
    let (rows,workerBusy,docs,pairs,legacy,snapshot,playable,versions,launch,readable)=result
-   guard let self,self.refreshOrder.accept(generation) else{return}
-   self.openingCatalog=false
+   guard let self else{return}
+   if opening {
+    self.activeStartupReads.remove(generation)
+    guard self.catalogTicket==generation else{return}
+    self.catalogTicket=nil
+    self.waitingForFolder=false
+    self.folderMessage=""
+    if let panel=self.folderPanel {panel.cancel(nil)}
+   }
+   guard self.refreshOrder.accept(generation) else{return}
    guard readable else {
     if !self.started {self.startupIssue=true}
     else {self.error="A projektmappa nem olvasható. A legutóbbi listát látod. Ellenőrizd a hozzáférést."}
@@ -1037,14 +1105,28 @@ struct StudioView:View {
    else {
     VStack(spacing:16) {
      if let logo=Self.logo {Image(nsImage:logo).resizable().frame(width:58,height:58)}
-     Text(m.startupIssue ? "Nem érem el a projektmappát":"Projektek megnyitása")
+     Text(m.startupIssue ? "Nem érem el a projektmappát":m.waitingForFolder ? "A Mac válaszára várok":"Projektek megnyitása")
       .font(.system(size:22,weight:.bold,design:.serif)).foregroundStyle(brand)
      if !m.startupIssue {ProgressView().controlSize(.small)}
      Text(m.startupIssue
       ? "Ellenőrizd, hogy elérhető-e a Studio mappája és a Szimi Studio 2 hozzáfér-e a Dokumentumokhoz. A projektek változatlanok."
+      : m.waitingForFolder
+      ? "Ha engedélyt kér a Mac, engedélyezd a Dokumentumok elérését. Ha nincs ilyen ablak, válaszd ki a Studio meglévő mappáját."
       : "Ha a Mac engedélyt kér, engedélyezd a Szimi Studio 2 hozzáférését a Dokumentumok mappához.")
       .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(width:420).fixedSize(horizontal:false,vertical:true)
-     if m.startupIssue {Button("Újra"){m.refresh()}.buttonStyle(.borderedProminent).tint(brand)}
+     if m.waitingForFolder || m.startupIssue {
+      VStack(spacing:8) {
+       Label(root.lastPathComponent,systemImage:"folder").font(.headline)
+       Text(m.folderMessage.isEmpty ? root.deletingLastPathComponent().path:m.folderMessage)
+        .font(.callout).multilineTextAlignment(.center).foregroundStyle(.secondary)
+        .textSelection(.enabled).frame(width:510).fixedSize(horizontal:false,vertical:true)
+       HStack {
+        if m.startupIssue {Button("Újra"){m.refresh()}}
+        Button("Stúdiómappa kiválasztása…"){m.chooseStudioFolder()}
+         .buttonStyle(.borderedProminent).tint(brand).accessibilityIdentifier("studio-choose-folder")
+       }
+      }.padding(16).background(StudioPalette.paper,in:RoundedRectangle(cornerRadius:12))
+     }
     }.frame(maxWidth:.infinity,maxHeight:.infinity).background(StudioPalette.canvas)
    }
   }.frame(minWidth:1000,minHeight:660)
@@ -1069,7 +1151,7 @@ struct StudioView:View {
      }
      let seconds=m.haul.flatMap{$0.cut==m.cut ? $0.seconds:nil} ?? m.duration
      m.reelSource=ReelSource(root:root,projects:base,legacyCut:m.cut,project:project,version:version,title:name,
-      position:m.playTime.isFinite ? Int(max(0,min(m.playTime,86400))*1000):0,duration:seconds)
+      position:m.playTime.isFinite ? Int(max(0,min(m.playTime,86400))*1000):0,duration:seconds,volume:m.preferences.volume)
     }label:{Label("Reels",systemImage:"film.stack")}.help("Álló rövid videók készítése és kezelése a kiválasztott verzióból").accessibilityIdentifier("studio-reels").disabled(m.isWorking)
     Button{m.managing=true}label:{Label("Projektek",systemImage:"folder.badge.gearshape")}.help("Projektek és tárhely kezelése").disabled(m.isWorking)
     Menu{Button("Projektek kezelése…"){m.managing=true};Divider();ForEach(m.projects){p in Button(StudioDate.title(p.title)){m.openProject(p.id)}};Divider();ForEach(m.legacyProjects,id:\.self){p in Button(StudioDate.day(p.lastPathComponent)+" · korábbi Haul"){m.openLegacy(p)}};Divider();Button("Új üres projekt…"){m.creating=true}}label:{Label(name,systemImage:"folder").font(.headline)}.disabled(m.busy)

@@ -84,21 +84,26 @@ struct ReelsView:View {
             }
             Picker("Lista",selection:Binding(get:{model.section},set:{model.changeSection($0)})){
                 Text("Vázlatok").tag(0)
-                Text("Kész (\(data.exports.count))").tag(1)
+                Text("Kész (\(model.available.count))").tag(1)
                 Text("Archív").tag(2)
             }.labelsHidden().pickerStyle(.segmented)
             ScrollView {
                 LazyVStack(spacing:8) {
                     if model.section==1 {
-                        ForEach(data.exports){ row in
-                            listItem(row.clip,active:model.output?.id==row.id,subtitle:row.created,icon:"checkmark.circle.fill"){
+                        ForEach(model.available){ row in
+                            let current=model.isCurrent(row)
+                            let label=current ? "Aktuális":"Korábbi változat"
+                            listItem(row.clip,active:model.output?.id==row.id,subtitle:label+" · "+row.created,
+                                     icon:current ? "checkmark.circle.fill":"clock.arrow.circlepath"){
                                 model.inspect(row)
                             }
                         }
                     } else {
                         ForEach(model.clips.filter{$0.archived==(model.section==2)}){ c in
-                            let exported=data.exports.contains{$0.clip.id==c.id && $0.clip==c}
-                            listItem(c,active:c.id==model.selected,subtitle:exported ? "Exportálva":c.reason,
+                            let exported=model.available.contains{c.matches($0.clip)}
+                            let previous=model.available.contains{$0.clip.id==c.id}
+                            let status=previous ? "Módosítva · új export kell":c.reason
+                            listItem(c,active:c.id==model.selected,subtitle:exported ? "Exportálva":status,
                                      icon:exported ? "checkmark.circle.fill":"text.quote"){model.select(c)}
                         }
                     }
@@ -165,7 +170,17 @@ struct ReelsView:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 if let row=model.output {
-                    Label("Elkészült a Macen",systemImage:"checkmark.circle.fill").font(.headline).foregroundStyle(.green)
+                    HStack {
+                        if model.isCurrent(row) {
+                            Label("Aktuális változat",systemImage:"checkmark.circle.fill").foregroundStyle(Color(nsColor:.systemGreen))
+                        } else {
+                            Label("Korábbi változat",systemImage:"clock.arrow.circlepath").foregroundStyle(accent)
+                        }
+                        Spacer()
+                        if let draft=model.clip {
+                            Button(draft.archived ? "Az archívumban":"Vissza a vázlathoz"){model.showDraft(draft)}
+                        }
+                    }.font(.headline)
                     Text(row.clip.title).font(.title3.bold())
                     Text(row.created+" · "+row.clip.shortLength).font(.callout).foregroundStyle(.secondary)
                     Divider()
@@ -176,7 +191,7 @@ struct ReelsView:View {
                     Text("H.264 · 30 fps · AAC\n"+encoded+" · "+String(format:"%.1f",row.seconds).replacingOccurrences(of:".",with:",")+" mp")
                         .foregroundStyle(.secondary)
                     Text("Az MP4 mellett borítókép, magyar SRT és kísérőszöveg is van a mappában.").font(.callout)
-                    Button("Új vágás ebből"){model.add(copy:row.clip)}
+                    Button("Új vázlat ebből"){model.add(copy:row.clip)}.disabled(model.clips.count>=200)
                 } else if let i=model.index,let c=model.clip {
                     if c.archived {
                         Text(c.title).font(.title3.bold())
@@ -185,6 +200,7 @@ struct ReelsView:View {
                     } else {
                         HStack{
                             Text("Cím").font(.headline)
+                            if c.title.unicodeScalars.count>125 {Text("\(c.title.unicodeScalars.count) / 150").font(.caption)}
                             Spacer()
                             Button{model.add(copy:c)}label:{Image(systemName:"plus.square.on.square")}.help("Másolat készítése")
                             Button{model.toggleArchive()}label:{Image(systemName:"archivebox")}.help("Archiválás, a videó megmarad")
@@ -198,6 +214,15 @@ struct ReelsView:View {
                         }
                         edge("Kezdet",c.startMs,start:true)
                         edge("Vége",c.endMs,start:false)
+                        if model.cutSentence {
+                            HStack {
+                                Label("A vágás megszakít egy feliratsort.",systemImage:"scissors")
+                                Spacer()
+                                if model.wholeSentence != nil {
+                                    Button("Igazítás"){model.includeWholeSentence()}.help("A teljes feliratsor belefér a részletbe")
+                                } else {Text("Rövidíts a Mondatoknál.")}
+                            }.font(.callout).foregroundStyle(accent)
+                        }
                         Picker("Képkivágás",selection:$model.clips[i].layout){
                             Text("Teljes kép").tag("fit");Text("Középre vágva").tag("crop")
                         }.pickerStyle(.segmented).labelsHidden()
@@ -206,6 +231,7 @@ struct ReelsView:View {
                         Toggle("Magyar felirat a képen",isOn:$model.clips[i].burn)
                         HStack{
                             Text("Kísérőszöveg").font(.headline)
+                            if c.caption.unicodeScalars.count>2000 {Text("\(c.caption.unicodeScalars.count) / 2200").font(.caption)}
                             Spacer()
                             Button{copyText(c)}label:{Image(systemName:"doc.on.doc")}.help("Cím és szöveg másolása")
                         }
@@ -277,7 +303,13 @@ struct ReelsView:View {
                 } else { ProgressView().controlSize(.small);Text(model.operation=="save" ? "Mentés…":"Videó és felirat ellenőrzése…") }
                 Spacer()
             } else {
-                if !model.error.isEmpty {Text(model.error).foregroundStyle(.red).lineLimit(2).help(model.error)}
+                if let invalid=model.invalidDraft,let reason=invalid.textIssue {
+                    Text(reason).foregroundStyle(accent).lineLimit(2)
+                    if invalid.id != model.selected || model.section != 0 {
+                        Button("Javítás"){model.showDraft(invalid)}
+                    }
+                }
+                else if !model.error.isEmpty {Text(model.error).foregroundStyle(.red).lineLimit(2).help(model.error)}
                 else if model.section==0,let issue=model.issue {Text(issue).font(.callout)}
                 else if model.changed {Text("Módosított vázlatok · bezáráskor mentem").font(.callout)}
                 else {Text(model.message.isEmpty ? "Csak a Macen készül. Nem töltök fel semmit.":model.message).font(.callout)}
@@ -291,7 +323,7 @@ struct ReelsView:View {
                     } else {
                         Button(model.library?.technical==true ? "Próbavideó készítése":"Reels-videó készítése"){
                             model.perform("export")
-                        }.buttonStyle(.borderedProminent).disabled(!model.valid || model.issue != nil).accessibilityIdentifier("reel-export")
+                        }.buttonStyle(.borderedProminent).disabled(!model.valid || model.issue != nil || model.invalidDraft != nil).accessibilityIdentifier("reel-export")
                     }
                 }
             }

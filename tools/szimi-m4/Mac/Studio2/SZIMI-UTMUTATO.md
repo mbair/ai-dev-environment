@@ -2,6 +2,10 @@
 
 **Ez még nem az éles kiadás.** A régi Studio és az elkészült videók megmaradnak. Az új próbaprojektek helyben maradnak. **A korábban elkészült Haul-videóknál a megerősített feltöltés és közzététel valódi művelet.**
 
+### Ha a Mac az első megnyitásnál várakozik
+
+A Studio először beolvassa a helyi projekteket. Ha a Mac rákérdez a Dokumentumok mappa elérésére, engedélyezd a Szimi Studio 2 számára. Ha nyolc másodperc után sincs projektlista, és nincs megválaszolandó rendszerüzenet, a **Stúdiómappa kiválasztása…** gombbal válaszd ki a képernyőn jelzett **Szimi-Studio-M4** mappát. Másik mappára nem áll át az alkalmazás. Az eredeti projektjeid a helyükön maradnak.
+
 ### Mit indít el a gomb?
 
 A **Hozzáadás** után még válogathatsz. A fájlok behúzása sem indít vágást. USB-nél előbb helyi másolat készül a kiválasztott fájlokról.
@@ -23,10 +27,11 @@ A **Hozzáadás** után még válogathatsz. A fájlok behúzása sem indít vág
 
 1. Nyisd meg az **Előzetes** lapon a kívánt videóverziót. A fejlécben válaszd a **Reels** gombot. A hosszú videó és a YouTube-csatorna érintetlen marad.
 2. Válassz a **Vázlatok** közül, és játszd le a részletet. A Studio legfeljebb három, egymástól különálló történetet keres a magyar feliratban. Ha mást szeretnél, a **Saját részlet** gomb a hosszú videó lejátszási helyéhez közeli mondattól indít vázlatot.
-3. A **Mondatok…** listában az **Innen** és az **Eddig** gombbal módosíthatod a határokat. A sor végi **+** új részletet kezd. Fél másodpercenként is igazíthatsz, a célkereszt pedig az aktuális lejátszási helyhez igazít. Egy vágás 3–90 másodperc hosszú lehet.
+3. A **Mondatok…** listában az **Innen** és az **Eddig** gombbal módosíthatod a határokat. A sor végi **+** új részletet kezd. Fél másodpercenként is igazíthatsz, a célkereszt pedig az aktuális lejátszási helyhez igazít. Egy vágás 3–90 másodperc hosszú lehet. Ha félbemaradna egy feliratsor, az **Igazítás** gomb a sor széléig bővíti a vágást. Ha így túllépnéd a 90 másodpercet, a **Mondatok…** listában válassz rövidebb részletet.
 4. Ellenőrizd az első és utolsó szót, a címet és a kísérőszöveget. Ha látszódnia kell a terméknek vagy az árnak, maradjon a **Teljes kép**. A **Középre vágva** nagyobb arcot mutat, a két szélt levágja. A szerkesztési kép tájékoztató jellegű, a pontos feliratot és a hátteret a kész fájlban látod. A magyar SRT a képre írt felirat kikapcsolása után is elkészül.
 5. A **Reels-videó készítése** helyben dolgozik. Az új projektek technikai előzetese és a végleges videó nélküli változat csak próba jelölésű exportot ad. Egyik művelet sem indít feltöltést. A szövegjavaslatok a feliratból és az adatlapból származnak. Ellenőrizd őket és a zene felhasználhatóságát a célfelületen.
-6. A **Kész** lapon nézd meg az eredményt. A **Mutasd a Finderben** gombbal megtalálod az álló MP4-et, a magyar feliratot, a borítóképet és a szöveget. A mappa egy kész változatot tartalmaz. Az **Új vágás ebből** megőrzi a korábbit.
+6. A **Kész** lapon nézd meg az eredményt. A **Mutasd a Finderben** gombbal megtalálod az álló MP4-et, a magyar feliratot, a borítóképet és a szöveget. A mappa egy kész változatot tartalmaz. A **Vissza a vázlathoz** az adott részletre és a vágáson belül ugyanahhoz a pillanathoz visz. Az **Új vázlat ebből** önálló másolatot készít szerkesztéshez.
+7. Ha utólag átírod a címet vagy a kísérőszöveget, megváltoztatod a képkivágást, a felirat megjelenítését vagy a vágást, az előző csomag **Korábbi változat** jelzést kap. Az új fájlhoz válaszd újra a **Reels-videó készítése** gombot. A friss csomagot az **Aktuális változat** felirat jelzi.
 
 Az **Archív** fülről a vázlat visszaállítható. A **Mentés** és a **Mentés és bezárás** az adott projekt és videóverzió vázlatait őrzi meg. A **Mappa** gomb az összes helyi Reels-mappát megnyitja. Ezek a projektek mellett maradnak akkor is, ha a hosszú videó projektje a Kukába kerül. Külön gondoskodj a megtartandó kész részletek mentéséről.
 

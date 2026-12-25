@@ -159,7 +159,7 @@ import CryptoKit
         precondition(bytes==after)
         print("Manual import override → pending selection protected → camera analysis OK · automatic path equivalent")
     }
-    static func checkReels(_ sample:URL) throws {
+    @MainActor static func checkReels(_ sample:URL) throws {
         // The native bridge must be able to save, render and re-open a marked
         // technical clip without starting the app, using any account or posting.
         let projects=sandbox.appendingPathComponent("reel-test/projects")
@@ -186,6 +186,56 @@ import CryptoKit
         let rendered=try ReelWorker.call("export",source:source,library:saved,clips:[c],selected:c.id,progress:{_ in})
         let again=try ReelWorker.call("load",source:source,library:nil,clips:[],selected:"",progress:{_ in})
         precondition(rendered.exports.count==1 && again.exports.first?.clip==c && again.exports.first?.current==true)
+        // The second draft stays selected, including its absolute subtitle time.
+        var quiet=source
+        quiet.volume=0.25
+        let model=ReelsModel(source:quiet)
+        defer {model.stop()}
+        precondition(model.player.volume==0.25)
+        let other=ReelClip(title:"Másik",caption:"",reason:"Kézi",startMs:0,endMs:4000)
+        let row=again.exports[0]
+        let earlier=ReelOutput(id:"earlier",path:row.path,created:"",encoder:"",seconds:3,current:false,clip:other)
+        model.library=ReelLibrary(movie:again.movie,folder:again.folder,library:again.library,identity:again.identity,
+            generation:again.generation,durationMs:again.durationMs,technical:true,skipped:0,
+            clips:[other,c],cues:again.cues,exports:[earlier,row])
+        model.clips=[other,c]
+        model.select(c)
+        model.seek(1700)
+        model.changeSection(1)
+        precondition(model.output?.id==row.id && model.position==1700 && model.isCurrent(row))
+        model.changeSection(0)
+        precondition(model.clip==c && model.position==1700 && model.current?.id==row.id)
+        model.trim(start:true,to:800)
+        precondition(model.cutSentence && model.wholeSentence==500...4000)
+        model.includeWholeSentence()
+        precondition(!model.cutSentence && model.clip?.startMs==500 && model.current==nil)
+        model.seek(1950)
+        model.changeSection(1)
+        precondition(model.position==1950 && model.output?.id==row.id && !model.isCurrent(row))
+        model.changeSection(0)
+        precondition(model.position==1950 && model.clip?.id==c.id)
+        model.clips[1]=c
+        model.clips[1].archived=true
+        precondition(model.isCurrent(row))
+        model.changeSection(2)
+        precondition(model.clip?.id==c.id)
+        model.clips[1].archived=false
+        model.clips[0].caption=String(repeating:"ő",count:2201)
+        model.changeSection(0)
+        model.toggleArchive()
+        precondition(model.selected==other.id && !model.clips[1].archived && !model.busy)
+        model.clips[0].caption=""
+        model.clips[0].title=String(repeating:"a",count:151)
+        model.select(c)
+        model.perform("save")
+        precondition(!model.busy && model.selected==other.id)
+        model.clips[0]=other
+        precondition(model.invalidDraft==nil)
+        let gone=ReelOutput(id:row.id,path:folder.appendingPathComponent("moved.mp4").path,
+                            created:"",encoder:"",seconds:4,current:true,clip:c)
+        model.inspect(gone)
+        precondition(model.output==nil && model.current==nil && model.clip==c && model.available.count==1)
+        print("Reels · selection, matching position, volume, sentence boundaries, validation & recovery OK")
         let readBack=try Data(contentsOf:stateFile)
         precondition(readBack==original)
         print("Reels · native bridge → local 9:16 trial → save, reopen, unchanged source OK")
@@ -224,8 +274,23 @@ import CryptoKit
         let measured=await SourceDurationSummary.measure([a,b,c],decoder:URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent(".local/bin/ffmpeg"))
         precondition(measured?.complete==true && measured?.label=="0:06")
         let originals=try [a,b,c].map{try Data(contentsOf:$0)}
+        // Simulate an unresolved initial read. Only an explicit choice of
+        // the configured root may start another one, never an arbitrary path.
+        model.startupDelayForTest=1
         model.refresh()
+        model.offerFolderHelp(1)
+        precondition(!model.waitingForFolder)
+        model.offerFolderHelp(2)
+        precondition(model.waitingForFolder)
+        model.resumeFolder(sandbox)
+        precondition(!model.folderMessage.isEmpty && model.waitingForFolder)
+        model.startupDelayForTest=0
+        model.resumeFolder(URL(fileURLWithPath:fm.currentDirectoryPath))
+        precondition(!model.waitingForFolder && model.folderMessage.isEmpty)
         try await wait("catalog",model){model.started && !model.legacyProjects.isEmpty}
+        model.offerFolderHelp(2)
+        precondition(!model.waitingForFolder)
+        print("Startup · delayed catalog → wrong folder rejected → explicit recovery OK")
         precondition(!model.startupIssue)
         print("Startup · missing catalog → responsive retry → saved preferences OK")
         precondition(model.preferences.autoPrepare==false)

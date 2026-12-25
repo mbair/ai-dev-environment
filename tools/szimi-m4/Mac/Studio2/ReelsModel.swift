@@ -6,6 +6,7 @@ import Foundation
 struct ReelSource: Identifiable {
     let root: URL, projects: URL, legacyCut: LegacyCut?
     let project: String, version: Int, title: String, position: Int, duration: Double
+    var volume:Double=1
     let id = UUID()
 }
 struct ReelCue: Decodable, Identifiable {
@@ -17,6 +18,18 @@ struct ReelClip: Codable, Equatable, Identifiable {
     var title: String, caption: String, reason: String, startMs: Int, endMs: Int
     var layout = "fit", burn = true, archived = false
     var length: Int { endMs-startMs }
+    var textIssue:String? {
+        if title.contains("\0") || caption.contains("\0") {return "A beillesztett szöveg érvénytelen karaktert tartalmaz."}
+        if title.unicodeScalars.count>150 {return "Túl hosszú a cím. Rövidítsd le 150 karakterre."}
+        if caption.unicodeScalars.count>2200 {return "Rövidítsd le a kísérőszöveget 2200 karakterre."}
+        return nil
+    }
+    // Same fields as signature() in reels.py. Archiving does not change the video.
+    func matches(_ saved:ReelClip)->Bool {
+        id==saved.id && startMs==saved.startMs && endMs==saved.endMs &&
+        layout==saved.layout && burn==saved.burn && title.utf8.elementsEqual(saved.title.utf8) &&
+        caption.utf8.elementsEqual(saved.caption.utf8)
+    }
     static func clock(_ ms: Int) -> String {
         String(format:"%02d:%02d,%03d",ms/60000,(ms/1000)%60,ms%1000)
     }
@@ -105,16 +118,22 @@ enum ReelWorker {
     @Published var discardPrompt=false
     private var tracker:Any?, backgroundTask:Task<Void,Never>?
     private var sequence=UUID()
-    init(source:ReelSource){self.source=source}
+    private var observations=Set<AnyCancellable>()
+    @Published private(set) var missing=Set<String>()
+    init(source:ReelSource){self.source=source;player.volume=Float(source.volume)}
+    var available:[ReelOutput] { (library?.exports ?? []).filter{!missing.contains($0.id)} }
+    func isCurrent(_ row:ReelOutput)->Bool {clips.contains{$0.matches(row.clip)}}
+    var invalidDraft:ReelClip? {clips.first{$0.textIssue != nil}}
+    func showDraft(_ c:ReelClip) {
+        section=c.archived ? 2:0
+        select(c)
+    }
     var index:Int? {clips.firstIndex{$0.id==selected}}
     var clip:ReelClip? {index.map{clips[$0]}}
     var changed:Bool {library.map{$0.clips != clips} ?? false}
     var current:ReelOutput? {
         guard let c=clip else{return nil}
-        return library?.exports.first{ row in
-            var saved=row.clip;saved.archived=c.archived
-            return saved==c
-        }
+        return available.first{c.matches($0.clip)}
     }
     var activeCue:String {
         guard output==nil,clip?.burn==true else{return ""}
@@ -133,12 +152,17 @@ enum ReelWorker {
     var issue:String? {
         guard let c=clip,let l=library else{return nil}
         if c.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {return "Adj címet a részletnek."}
-        if c.title.unicodeScalars.count>150 || c.caption.unicodeScalars.count>2200 {return "Legfeljebb 150 karakteres cím és 2200 karakteres szöveg menthető."}
+        if let issue=c.textIssue {return issue}
         if !l.cues.contains(where:{$0.startMs<c.endMs && $0.endMs>c.startMs}) {return "A vágásba kerüljön legalább egy feliratos mondat."}
         return nil
     }
     func perform(_ action:String, then:(()->Void)?=nil) {
         guard !busy else{return}
+        if action != "load",let invalid=invalidDraft {
+            if invalid.id != selected || output != nil {showDraft(invalid)}
+            error="Javítsd a jelzett szöveget a mentés előtt."
+            return
+        }
         pause()
         let run=UUID()
         sequence=run; busy=true; operation=action; progress=0; error="";message=""
@@ -154,7 +178,7 @@ enum ReelWorker {
                     try ReelWorker.call(action,source:args.0,library:args.1,clips:args.2,selected:args.3,progress:feedback)
                 }.value
                 guard run==sequence else{return}
-                library=data; clips=data.clips
+                library=data; clips=data.clips;missing.removeAll()
                 busy=false
                 if action=="load" {
                     if let first=clips.first(where:{!$0.archived}) { select(first) }
@@ -162,7 +186,7 @@ enum ReelWorker {
                     else { message="Nincs biztos javaslat. A + gombbal választhatsz saját részletet." }
                 } else if action=="export",let newest=current {
                     message="Elkészült a videó, a magyar felirat és a szöveg."
-                    section=1;inspect(newest)
+                    section=1;inspect(newest,resume:false)
                 } else {message="A részleteket elmentettem."}
                 then?()
             } catch {
@@ -173,19 +197,42 @@ enum ReelWorker {
     }
     func changeSection(_ next:Int) {
         section=next
-        if next==1,let row=library?.exports.first {inspect(row);return}
-        if next != 1,let c=clips.first(where:{$0.archived==(next==2)}) {select(c);return}
+        if next==1 {
+            let rows=available
+            if let row=rows.first(where:{$0.clip.id==selected && isCurrent($0)}) ??
+                       rows.first(where:{$0.clip.id==selected}) ?? rows.first {
+                inspect(row)
+                return
+            }
+        } else if let c=clips.first(where:{$0.id==selected && $0.archived==(next==2)}) ??
+                        clips.first(where:{$0.archived==(next==2)}) {
+            select(c)
+            return
+        }
         stop(); output=nil;selected=""
+    }
+    // Draft time is absolute. MP4 time is relative to the exported cut.
+    private func sourceTime(for id:String)->Int? {
+        guard id==selected else{return nil}
+        return position+(output?.clip.startMs ?? 0)
     }
     func select(_ c:ReelClip) {
         guard let lib=library else{return}
+        let at=sourceTime(for:c.id) ?? c.startMs
         output=nil;selected=c.id
-        open(URL(fileURLWithPath:lib.movie),start:c.startMs,end:c.endMs,background:true)
+        open(URL(fileURLWithPath:lib.movie),start:c.startMs,end:c.endMs,background:true,anchor:at)
     }
-    func inspect(_ row:ReelOutput) {
-        guard FileManager.default.fileExists(atPath:row.path) else{stop();output=nil;error="A fájl már nincs a helyén. Nyisd meg újra a Reelst.";return}
+    func inspect(_ row:ReelOutput,resume:Bool=true) {
+        guard FileManager.default.fileExists(atPath:row.path) else {
+            missing.insert(row.id)
+            if let c=clips.first(where:{$0.id==row.clip.id}) {showDraft(c)}
+            else {changeSection(0)}
+            error="A videó elkerült a mappából. A vázlatból újra elkészítheted."
+            return
+        }
+        let at=resume ? (sourceTime(for:row.clip.id) ?? row.clip.startMs)-row.clip.startMs:0
         output=row;selected=row.clip.id
-        open(URL(fileURLWithPath:row.path),start:0,end:row.clip.length,background:false)
+        open(URL(fileURLWithPath:row.path),start:0,end:row.clip.length,background:false,anchor:at)
     }
     func add(copy:ReelClip?=nil,at:Int?=nil) {
         guard let l=library,clips.count<200 else{return}
@@ -204,11 +251,33 @@ enum ReelWorker {
     }
     func toggleArchive() {
         guard let i=index else{return}
+        if !clips[i].archived,let invalid=invalidDraft {
+            showDraft(invalid);error="Archiválás előtt javítsd a szöveget."
+            return
+        }
         clips[i].archived.toggle()
         let c=clips[i]
         changeSection(section)
         if !c.archived { section=0;select(c) }
         perform("save")
+    }
+    var cutSentence:Bool {
+        guard let c=clip,let l=library else{return false}
+        return l.cues.contains{ ($0.startMs<c.startMs && c.startMs<$0.endMs) ||
+                                ($0.startMs<c.endMs && c.endMs<$0.endMs) }
+    }
+    var wholeSentence:ClosedRange<Int>? {
+        guard let c=clip,let l=library,cutSentence else{return nil}
+        let a=l.cues.first(where:{$0.endMs>c.startMs}).map{min(c.startMs,$0.startMs)} ?? c.startMs
+        let b=l.cues.last(where:{$0.startMs<c.endMs}).map{max(c.endMs,$0.endMs)} ?? c.endMs
+        guard b-a<=90000,b<=l.durationMs else{return nil}
+        return a...b
+    }
+    func includeWholeSentence() {
+        guard let bounds=wholeSentence else{return}
+        trim(start:true,to:bounds.lowerBound)
+        trim(start:false,to:bounds.upperBound)
+        seek(bounds.lowerBound)
     }
     func trim(start:Bool,to ms:Int) {
         guard let i=index,let l=library else{return}
@@ -220,12 +289,22 @@ enum ReelWorker {
         player.currentItem?.forwardPlaybackEndTime=CMTime(value:Int64(c.endMs),timescale:1000)
         seek(start ? c.startMs:max(c.startMs,c.endMs-1500))
     }
-    func open(_ url:URL,start:Int,end:Int,background:Bool) {
+    func open(_ url:URL,start:Int,end:Int,background:Bool,anchor:Int) {
         stop()
         let item=AVPlayerItem(url:url)
         player.replaceCurrentItem(with:item)
         item.forwardPlaybackEndTime=CMTime(value:Int64(end),timescale:1000)
-        seek(start)
+        seek(min(max(anchor,start),end-1))
+        NotificationCenter.default.publisher(for:.AVPlayerItemDidPlayToEndTime,object:item)
+            .receive(on:DispatchQueue.main).sink { [weak self,weak item] _ in
+                guard let self,let item,self.player.currentItem===item else{return}
+                self.pause()
+            }.store(in:&observations)
+        item.publisher(for:\.status).receive(on:DispatchQueue.main).sink { [weak self,weak item] state in
+            guard let self,let item,self.player.currentItem===item,state == .failed else{return}
+            self.pause()
+            self.error="A videó nem játszható le. Ellenőrizd a fájlt a Finderben."
+        }.store(in:&observations)
         if background {
             backgroundTask=Task { [weak self] in
                 let gen=AVAssetImageGenerator(asset:AVURLAsset(url:url))
@@ -256,7 +335,7 @@ enum ReelWorker {
         player.play();playing=true
     }
     func stop(){
-        pause();backgroundTask?.cancel();backdrop=nil
+        pause();observations.removeAll();backgroundTask?.cancel();backdrop=nil
         if let tracker {player.removeTimeObserver(tracker);self.tracker=nil}
         player.replaceCurrentItem(with:nil)
     }

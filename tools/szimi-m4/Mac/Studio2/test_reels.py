@@ -173,6 +173,47 @@ class ReelsTests(unittest.TestCase):
         self.assertEqual(saved,self.call())
         self.renderer.assert_not_called()
 
+    def test_finder_metadata_keeps_legacy_drafts_and_cached_reopens(self):
+        saved = self.call(self.draft(), "export")
+        before = (Path(saved["folder"])/"reszletek.json").read_bytes()
+        original = r.stamp
+        def reclassified(path):
+            values = original(path)
+            if path in (self.movie, self.sub):
+                values[-1] += 100
+            return values
+        with patch.object(r, "stamp", side_effect=reclassified):
+            with patch.object(r.e, "digest", wraps=r.e.digest) as digests:
+                self.assertEqual(self.call(), saved)
+                self.assertEqual(digests.call_count, 2)
+                self.assertEqual(self.call(), saved)
+                self.assertEqual(digests.call_count, 2)
+            self.assertEqual((Path(saved["folder"])/"reszletek.json").read_bytes(), before)
+            self.assertEqual(self.call(saved, "save")["generation"], saved["generation"]+1)
+
+    def test_same_size_same_mtime_but_different_film_is_isolated(self):
+        saved = self.draft()
+        original = r.stamp
+        before = original(self.movie)
+        self.movie.write_bytes(b"X"*before[2])
+        def changed(path):
+            return before[:4]+[before[4]+1] if path == self.movie else original(path)
+        with patch.object(r, "stamp", side_effect=changed):
+            with self.assertRaises(ValueError):
+                self.call(saved, "export")
+            fresh = self.call()
+            self.assertNotEqual(saved["identity"], fresh["identity"])
+            self.assertFalse(fresh["clips"])
+            self.assertEqual(r.read_json(Path(saved["folder"])/"reszletek.json")["clips"], saved["clips"])
+
+    def test_old_library_without_cache_preserves_directory_and_exports(self):
+        saved = self.call(self.draft(), "export")
+        folder = Path(saved["folder"])
+        cache = next(folder.parent.glob(".forras-*.json"))
+        backup = cache.rename(self.root/"saved-index.json")
+        self.assertEqual(self.call(), saved)
+        self.assertEqual(cache.read_bytes(), backup.read_bytes())
+
     def test_source_changes_do_not_reuse_an_old_draft(self):
         for file in (self.movie,self.sub):
             with self.subTest(file=file.name):
