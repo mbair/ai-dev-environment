@@ -897,10 +897,34 @@ private struct UnavailableSheet:View {
  }
 }
 private struct StageButtonStyle:ButtonStyle {
+ let selected:Bool
  func makeBody(configuration:Configuration)->some View {
-  configuration.label
-   .background(configuration.isPressed ? StudioPalette.rose.opacity(0.16) : Color.clear,in:RoundedRectangle(cornerRadius:10))
-   .contentShape(Rectangle())
+  StageSurface(label:configuration.label,selected:selected,pressed:configuration.isPressed)
+ }
+}
+private final class StageHover:ObservableObject {
+ @Published var inside=false
+}
+private struct StageSurface:View {
+ let label:ButtonStyleConfiguration.Label
+ let selected,pressed:Bool
+ @StateObject private var hover=StageHover()
+ var body:some View {
+  let shape=RoundedRectangle(cornerRadius:10,style:.continuous)
+  let rose=StudioPalette.rose
+  label
+   .foregroundStyle(selected ? Color.white:Color.primary)
+   .background(selected ? rose:StudioPalette.paper,in:shape)
+   .overlay{
+    shape.fill(selected ? Color.black.opacity(pressed ? 0.13:0):rose.opacity(pressed ? 0.15:hover.inside ? 0.06:0))
+     .allowsHitTesting(false)
+   }
+   .overlay{
+    shape.strokeBorder(rose.opacity(selected ? 1:hover.inside || pressed ? 0.56:0.19),lineWidth:1)
+     .allowsHitTesting(false)
+   }
+   .padding(.vertical,5).contentShape(Rectangle())
+   .onHover{hover.inside=$0}
  }
 }
 struct StudioView:View {
@@ -929,14 +953,13 @@ struct StudioView:View {
    TransferBanner()
    HStack(spacing:8){ForEach(Stage.allCases,id:\.rawValue){s in
     Button{m.stage=s;if s != .review{m.player.pause()};if s != .processing{m.auditionPlayer.pause()}}label:{
-     VStack(spacing:8){
-      HStack(spacing:6){Image(systemName:completed(s) ? "checkmark.circle.fill":s.icon).accessibilityHidden(true);Text(s.title).lineLimit(1)}
-       .font(.callout.weight(m.stage==s ? .semibold:.regular))
-       .padding(.vertical,10).frame(maxWidth:.infinity)
-       .foregroundStyle(m.stage==s ? Color.white : Color.primary)
-       .background(m.stage==s ? brand : Color.clear,in:RoundedRectangle(cornerRadius:10))
-     }.padding(.vertical,5).frame(maxWidth:.infinity).contentShape(Rectangle())
-    }.buttonStyle(StageButtonStyle())
+     HStack(spacing:6){
+      Image(systemName:completed(s) ? "checkmark.circle.fill":s.icon)
+       .foregroundStyle(m.stage==s ? Color.white:brand).accessibilityHidden(true)
+      Text(s.title).lineLimit(1)
+     }.font(.callout.weight(m.stage==s ? .semibold:.medium))
+      .padding(.vertical,10).frame(maxWidth:.infinity)
+    }.buttonStyle(StageButtonStyle(selected:m.stage==s))
      .accessibilityLabel(s.title)
      .accessibilityValue(completed(s) ? "Elkészült" : "")
      .accessibilityRemoveTraits(m.stage==s ? [] : .isSelected)
