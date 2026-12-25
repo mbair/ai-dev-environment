@@ -195,14 +195,6 @@ struct ProjectShelf:View {
    }
   }
  }
- private var warning:String {
-  guard let r=s.row else{return ""}
-  if s.pending=="discard"{return r.title+" · "+r.size+"\n"+r.date+" · "+URL(fileURLWithPath:r.folder).lastPathComponent+"\nA teljes helyi projekt a Kukába kerül az összes felvétellel és változattal együtt. Ha ez az egyetlen példányod, előbb készíts NAS-másolatot. A Kuka nem ürül ki."}
-  if s.pending=="clean"{return r.title+" · "+r.savings+"\n"+r.cache.joined(separator:"\n")+"\nA hely a Kuka ürítésekor szabadul fel."}
-  if s.pending=="backup"{return r.title+"\nEllenőrzött másolat a Szimi/Studio/Archivum mappába. A telepíthető node_modules függőségeket kihagyjuk."}
-  let keep=s.pending=="close" ? "NAS-másolat nem készül.":(s.pending=="final" ? "A végleges videó és kísérőfájljai a NAS-ra kerülnek.":"A teljes projekt a NAS-ra kerül a telepíthető node_modules függőségek nélkül.")
-  return r.title+" · "+r.size+"\n"+keep+"\nAz összes helyi nyersanyag és minden videóváltozat a Kukába kerül. Az adatlap, indexkép, felirat és videólink megmarad. A Kuka ürítéséig visszaállítható."
- }
  var body:some View{
   VStack(spacing:14){
    HStack{
@@ -223,9 +215,101 @@ struct ProjectShelf:View {
    else if !s.result.isEmpty{Text(s.result).fontWeight(.medium).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}
   }.padding(20).frame(width:850,height:565).background(StudioPalette.canvas).tint(rose)
    .interactiveDismissDisabled(s.busy).onAppear{send("list")}
-   .alert(s.pending=="backup" ? "Másolat készítése?" : "Áthelyezés a Kukába?",isPresented:Binding(get:{!s.pending.isEmpty},set:{if !$0{s.pending=""}}),presenting:s.pending){op in
-    Button("Mégsem",role:.cancel){}
-    if op=="backup"{Button("Másolás"){send(op)}}else{Button("Kukába helyezés",role:.destructive){send(op)}}
-   }message:{_ in Text(warning)}
+   .sheet(item:Binding(get:{
+    guard !s.pending.isEmpty,let row=s.row else{return nil as ShelfConfirmation?}
+    return ShelfConfirmation(row:row,op:s.pending)
+   },set:{if $0==nil{s.pending=""}})){request in
+    ShelfDialog(request:request,cancel:{s.pending=""},confirm:{
+     guard !s.busy,s.pending==request.op,s.row?.id==request.row.id,s.row?.stamp==request.row.stamp else{return}
+     s.pending=""
+     send(request.op)
+    })
+   }
+ }
+}
+
+private struct ShelfConfirmation:Identifiable {
+ let row:ShelfRow
+ let op:String
+ var id:String{row.id+"-"+op}
+ var title:String{
+  switch op {
+  case "discard":return "Kukába teszed a projektet?"
+  case "clean":return "Törlöd az ideiglenes fájlokat?"
+  case "backup":return "Készüljön NAS-másolat?"
+  default:return "Lezárod a projektet?"
+  }
+ }
+ var action:String{
+  switch op {
+  case "backup":return "Másolat készítése"
+  case "full","final":return "Mentés és lezárás"
+  case "close":return "Lezárás mentés nélkül"
+  default:return "Kukába helyezés"
+  }
+ }
+ var icon:String{op=="backup" ? "externaldrive":op=="clean" ? "sparkles":op=="discard" ? "trash":"archivebox"}
+}
+
+private struct ShelfDialog:View {
+ let request:ShelfConfirmation
+ let cancel,confirm:()->Void
+ private var r:ShelfRow{request.row}
+ private var rose:Color{StudioPalette.rose}
+ private func line(_ icon:String,_ text:String)->some View {
+  HStack(alignment:.firstTextBaseline,spacing:10){
+   Image(systemName:icon).foregroundStyle(rose).frame(width:18).accessibilityHidden(true)
+   Text(text).fixedSize(horizontal:false,vertical:true)
+  }
+ }
+ @ViewBuilder private var consequences:some View {
+  switch request.op {
+  case "discard":
+   line("trash","A teljes helyi projekt a Kukába kerül, az összes felvétellel és videóváltozattal együtt.")
+   line("externaldrive","A külső eredetik és a NAS-másolatok megmaradnak. Ha ez az egyetlen példány, előbb készíts mentést.")
+  case "clean":
+   line("trash","Csak a gyorsítótár és a sebességpróbák kerülnek a Kukába. A felvételek és az exportok megmaradnak.")
+   DisclosureGroup("Érintett mappák"){
+    Text(r.cache.joined(separator:"\n")).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+   }
+  case "backup":
+   line("externaldrive","A másolat helye a NAS-on a Szimi/Studio/Archivum mappa. A Studio minden fájlt visszaellenőriz.")
+   line("laptopcomputer","A helyi projekt megmarad. Az újratelepíthető node_modules könyvtárak kimaradnak a mentésből.")
+  default:
+   if request.op=="close"{line("exclamationmark.triangle","Nem készül NAS-másolat.")}
+   else{line("externaldrive",request.op=="final" ? "A végleges videót és kísérőfájljait a NAS-ra mentjük.":"A teljes projektet a NAS-ra mentjük az újratelepíthető node_modules könyvtárak nélkül.")}
+   line("trash","Az összes helyi felvétel és videóváltozat a Kukába kerül. Az adatlap, az indexkép, a felirat és a YouTube-link megmarad.")
+  }
+ }
+ var body:some View {
+  VStack(alignment:.leading,spacing:16){
+   HStack(spacing:12){
+    Image(systemName:request.icon).font(.system(size:19,weight:.medium)).foregroundStyle(rose)
+     .frame(width:40,height:40).background(StudioPalette.secondarySurface,in:Circle()).accessibilityHidden(true)
+    Text(request.title).font(.system(size:21,weight:.bold,design:.serif)).accessibilityAddTraits(.isHeader)
+   }
+   VStack(alignment:.leading,spacing:8){
+    Text(r.title).font(.system(size:15,weight:.semibold)).fixedSize(horizontal:false,vertical:true)
+    HStack(spacing:16){
+     Label(r.date,systemImage:"calendar")
+     Label(request.op=="clean" ? r.savings:r.size,systemImage:"internaldrive")
+     Spacer()
+     DisclosureGroup("Azonosító"){
+      Text(URL(fileURLWithPath:r.folder).lastPathComponent).font(.caption.monospaced()).textSelection(.enabled)
+     }.fixedSize().foregroundStyle(rose)
+    }.font(.callout).foregroundStyle(.secondary)
+   }.padding(14).background(StudioPalette.canvas,in:RoundedRectangle(cornerRadius:12))
+   VStack(alignment:.leading,spacing:10){consequences}.font(.body)
+   if request.op != "backup"{
+    Text("A Kuka ürítéséig visszaállítható.").font(.callout.weight(.medium)).foregroundStyle(rose)
+   }
+   Divider()
+   HStack(spacing:12){
+    Spacer()
+    Button("Mégsem",role:.cancel,action:cancel).keyboardShortcut(.cancelAction).controlSize(.large)
+    Button(action:confirm){Label(request.action,systemImage:request.op=="backup" ? "externaldrive":"trash").fontWeight(.semibold)}
+     .buttonStyle(.borderedProminent).tint(rose).controlSize(.large)
+   }
+  }.padding(24).frame(width:490,alignment:.leading).background(StudioPalette.paper).tint(rose).preferredColorScheme(.light)
  }
 }
